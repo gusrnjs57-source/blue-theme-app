@@ -1088,7 +1088,7 @@ function openRecordEditor(id, kind, startDate) {
     renderSiteForm(true);
   }
   siteEditor.showModal();
-  if (!existing && !draftMatches) siteForm.name.focus();
+  if (!existing && !draftMatches) siteForm.manager.focus();
 }
 
 function deviceHTML(d, i, kind, refKey) {
@@ -1155,12 +1155,14 @@ function renderSiteForm(restored) {
     </div>
     ${restored ? `<div class="restore-banner">📝 임시 저장된 내용을 불러왔어요 <button type="button" class="link-btn" data-rec-discard>원래대로</button></div>` : ''}
 
-    <label class="field"><span>${k.nameLabel} *</span><input name="name" required value="${escapeHTML(d.name)}" placeholder="${k.namePh}" /></label>
-    <label class="field"><span>${k.addrLabel}</span><input name="address" value="${escapeHTML(d.address)}" placeholder="${k.addrPh}" /></label>
     <div class="setting-row">
-      <label class="field"><span>${k.mgrLabel}</span><input name="manager" value="${escapeHTML(d.manager)}" placeholder="이름 / 직함" /></label>
-      <label class="field"><span>연락처</span><input name="phone" type="tel" inputmode="tel" value="${escapeHTML(d.phone)}" placeholder="010-0000-0000" /></label>
+      <label class="field"><span>${k.mgrLabel}</span><input name="manager" value="${escapeHTML(d.manager)}" placeholder="이름 입력 → 자동 입력" autocomplete="off" /></label>
+      <label class="field"><span>연락처</span><input name="phone" type="tel" inputmode="tel" value="${escapeHTML(d.phone)}" placeholder="010-0000-0000" autocomplete="off" /></label>
     </div>
+    <div class="suggest" data-suggest="manager"></div>
+    <label class="field"><span>${k.nameLabel} *</span><input name="name" required value="${escapeHTML(d.name)}" placeholder="${k.namePh}" autocomplete="off" /></label>
+    <div class="suggest" data-suggest="name"></div>
+    <label class="field"><span>${k.addrLabel}</span><input name="address" value="${escapeHTML(d.address)}" placeholder="${k.addrPh}" autocomplete="off" /></label>
 
     <fieldset class="card">
       <legend>${d.kind === 'repair' ? '수리 기간' : '생산 기간'}</legend>
@@ -1199,6 +1201,70 @@ function renderSiteForm(restored) {
       <button type="submit" class="btn btn-primary">저장</button>
     </div>`;
   updateSiteDuration();
+}
+
+/* ---------- 담당자 / 현장 자동 입력 ---------- */
+const CONTACT_FIELDS = ['manager', 'name', 'address', 'phone'];
+let suggestions = { manager: [], name: [] };
+
+/** 이전 기록에서 (담당자, 현장명, 주소, 연락처) 묶음을 모음. 최근 것 우선 */
+function contactBook(kind, excludeId) {
+  const map = new Map();
+  state.sites
+    .filter((s) => s.kind === kind && s.id !== excludeId && (s.manager || s.address || s.phone))
+    .sort((a, b) => b.startDate.localeCompare(a.startDate))
+    .forEach((s) => {
+      const c = { manager: (s.manager || '').trim(), name: (s.name || '').trim(), address: (s.address || '').trim(), phone: (s.phone || '').trim() };
+      const key = CONTACT_FIELDS.map((f) => c[f].toLowerCase()).join('|');
+      if (map.has(key)) map.get(key).count++;
+      else map.set(key, { ...c, last: s.startDate, count: 1 });
+    });
+  return [...map.values()];
+}
+function renderSuggest(field) {
+  const box = siteForm.querySelector(`[data-suggest=${field}]`);
+  if (!box) return;
+  const q = siteForm[field].value.trim().toLowerCase();
+  const list = q ? contactBook(siteDraft.kind, siteDraft.id).filter((c) => c[field].toLowerCase().includes(q)) : [];
+  // 이미 그대로 채워져 있으면 숨김
+  const same = (c) => CONTACT_FIELDS.every((f) => !c[f] || c[f] === siteForm[f].value.trim());
+  suggestions[field] = list.filter((c) => !same(c)).slice(0, 5);
+  box.innerHTML = suggestions[field].map((c, i) => `
+    <button type="button" class="suggest-item" data-fill="${field}" data-idx="${i}">
+      <b>👤 ${escapeHTML(c.manager || '(담당자 없음)')} · ${escapeHTML(c.name)}</b>
+      <small>${c.address ? `${KIND[siteDraft.kind].addrIcon} ${escapeHTML(c.address)} · ` : ''}${c.phone ? `📞 ${escapeHTML(c.phone)} · ` : ''}최근 ${fmtYMD(c.last)}${c.count > 1 ? ` · ${c.count}회` : ''}</small>
+    </button>`).join('');
+  if (suggestions[field].length) box.insertAdjacentHTML('afterbegin', `<span class="suggest-title">이전 기록에서 선택하면 자동으로 채워져요</span>`);
+}
+function clearSuggest() {
+  siteForm.querySelectorAll('[data-suggest]').forEach((b) => { b.innerHTML = ''; });
+  suggestions = { manager: [], name: [] };
+}
+/** 고른 묶음으로 채움. onlyEmpty 면 빈 칸만 */
+function fillContact(c, onlyEmpty) {
+  let n = 0;
+  CONTACT_FIELDS.forEach((f) => {
+    const inp = siteForm[f];
+    if (!c[f] || inp.value.trim() === c[f]) return;
+    if (onlyEmpty && inp.value.trim()) return;
+    inp.value = c[f];
+    inp.classList.remove('filled'); void inp.offsetWidth; inp.classList.add('filled');
+    n++;
+  });
+  return n;
+}
+/** 이름을 다 입력했을 때: 정확히 일치하는 기록이 하나면 빈 칸 자동 채움 */
+function autoFillContact(field) {
+  const q = siteForm[field].value.trim().toLowerCase();
+  if (!q) return;
+  const exact = contactBook(siteDraft.kind, siteDraft.id).filter((c) => c[field].toLowerCase() === q);
+  if (exact.length === 1) {
+    const n = fillContact(exact[0], true);
+    if (n) { toast(`이전 기록에서 ${n}개 항목을 불러왔어요`); clearSuggest(); saveRecDraft(); }
+  } else if (exact.length > 1) {
+    if (!suggestions[field].length) renderSuggest(field);
+    toast(`${field === 'manager' ? '담당 현장이' : '같은 이름의 기록이'} ${exact.length}곳이에요. 아래에서 골라주세요`, 2600);
+  }
 }
 
 function readDevicesFromForm() {
@@ -1299,10 +1365,15 @@ function findDuplicateSerials(draft) {
 }
 
 siteForm.addEventListener('input', (ev) => {
+  if (ev.target.name === 'manager' || ev.target.name === 'name') {
+    clearSuggest();
+    renderSuggest(ev.target.name);
+  }
   if (['startDate', 'endDate'].includes(ev.target.name) || ev.target.dataset.dev) updateSiteDuration();
   if (!ev.target.dataset.rp) saveRecDraft();
 });
 siteForm.addEventListener('change', (ev) => {
+  if (ev.target.name === 'manager' || ev.target.name === 'name') autoFillContact(ev.target.name);
   const f = ev.target.dataset.dev;
   if (SERIAL_FIELDS.includes(f) && ev.target.value.trim()) {
     autofillFromSerial(ev.target.closest('.device'), ev.target.value);
@@ -1319,12 +1390,32 @@ siteForm.addEventListener('keydown', (ev) => {
     if (next) next.focus();
     else { syncDraftFromForm(); siteDraft.devices.push(emptyDevice(siteDraft.devices.at(-1), siteDraft.kind)); rerenderDevices(true); }
   }
+  if (ev.key === 'Enter' && (ev.target.name === 'manager' || ev.target.name === 'name')) {
+    ev.preventDefault();
+    if (suggestions[ev.target.name].length === 1) siteForm.querySelector(`[data-fill=${ev.target.name}]`).click();
+    else autoFillContact(ev.target.name);
+    return;
+  }
   if (ev.key === 'Enter' && ev.target.dataset.rp === 'serial') { ev.preventDefault(); ev.target.closest('.device').querySelector('[data-rp-apply]').click(); }
 });
+
+// 추천 목록을 누를 때 입력칸 포커스가 빠지지 않게 (목록이 다시 그려져 클릭이 사라지는 것 방지)
+siteForm.addEventListener('pointerdown', (ev) => { if (ev.target.closest('.suggest-item')) ev.preventDefault(); });
+siteForm.addEventListener('mousedown', (ev) => { if (ev.target.closest('.suggest-item')) ev.preventDefault(); });
 
 siteForm.addEventListener('click', (ev) => {
   const t = ev.target;
   if (t.closest('[data-site-close]')) { closeRecordEditor(); return; }
+  const fill = t.closest('[data-fill]');
+  if (fill) {
+    const c = suggestions[fill.dataset.fill][Number(fill.dataset.idx)];
+    const n = fillContact(c, false);
+    clearSuggest();
+    saveRecDraft();
+    toast(n ? `'${c.name}' 정보를 채웠어요` : '이미 같은 내용이에요');
+    if (!siteForm.name.value.trim()) siteForm.name.focus();
+    return;
+  }
   if (t.closest('[data-rec-discard]')) {
     localStorage.removeItem(DRAFT_REC_KEY);
     const id = siteDraft.id, kind = siteDraft.kind;

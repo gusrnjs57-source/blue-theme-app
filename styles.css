@@ -265,7 +265,7 @@ dialog.sheet {
 dialog.sheet::backdrop { background: rgba(20, 40, 80, 0.35); backdrop-filter: blur(2px); }
 dialog.sheet[open] { animation: up 0.22s ease-out; }
 @keyframes up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
-#editorForm { padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); overflow-y: auto; max-height: 92dvh; }
+#editorForm, #siteForm { padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); overflow-y: auto; max-height: 92dvh; }
 .sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .sheet-head h2 { margin: 0; font-size: 1.15rem; color: var(--navy); }
 .sheet-actions { display: flex; gap: 10px; justify-content: space-between; margin-top: 6px; }
@@ -650,3 +650,22 @@ dialog.sheet::backdrop { animation: fadeIn 0.2s ease; }
 .backup-remind span { font-size: 0.8rem; color: var(--muted); }
 .backup-remind .btn { flex: none; }
 .repair-warranty { margin: 8px 0 0; }
+
+/* ---------- 담당자 / 현장 자동 입력 ---------- */
+.suggest { display: flex; flex-direction: column; gap: 6px; margin: -4px 0 12px; }
+.suggest:empty { display: none; }
+.suggest-title { font-size: 0.75rem; font-weight: 700; color: var(--muted); }
+.suggest-item {
+  text-align: left; border: 1.5px solid var(--blue-200); background: #fff; border-radius: 12px;
+  padding: 8px 12px; cursor: pointer; display: flex; flex-direction: column; gap: 2px;
+  animation: fadeUp 0.2s ease both; transition: background 0.15s, transform 0.1s;
+}
+.suggest-item:hover { background: var(--blue-50); border-color: var(--blue-400); }
+.suggest-item:active { transform: scale(0.98); }
+.suggest-item b { color: var(--navy); font-size: 0.9rem; }
+.suggest-item small { color: var(--muted); font-size: 0.78rem; }
+.field input.filled { animation: filled 1.2s ease; }
+@keyframes filled { 0% { background: #e3f7ef; border-color: #2fb37f; } 100% { background: #fff; } }
+.suggest-item { width: 100%; min-width: 0; }
+.suggest-item b, .suggest-item small { overflow-wrap: anywhere; word-break: keep-all; }
+#siteForm, #editorForm, .sheet-body { overflow-x: hidden; }
