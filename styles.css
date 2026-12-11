@@ -613,3 +613,40 @@ dialog.sheet::backdrop { animation: fadeIn 0.2s ease; }
 }
 .history-row .link-btn { white-space: nowrap; flex: none; }
 .toast { width: max-content; max-width: calc(100vw - 40px); text-align: center; }
+
+/* =========================================================
+ * v6: 백업 화면, 수리 보증
+ * ========================================================= */
+.backup-card { border: 2px solid var(--blue-200); }
+.dropzone {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  border: 2px dashed var(--blue-300); background: var(--blue-50); border-radius: 16px;
+  padding: 22px 12px; cursor: pointer; text-align: center;
+  transition: background 0.2s, border-color 0.2s, transform 0.12s;
+}
+.dropzone:hover, .dropzone.over { background: var(--blue-100); border-color: var(--blue-500); }
+.dropzone:active { transform: scale(0.98); }
+.dropzone .dz-icon { font-size: 2rem; }
+.dropzone b { color: var(--blue-700); font-size: 1.05rem; }
+.dropzone small { color: var(--muted); font-size: 0.8rem; }
+.bk-file { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }
+.bk-file b { display: block; color: var(--navy); word-break: break-all; }
+.bk-file span { font-size: 0.82rem; color: var(--muted); }
+.bk-sec { background: #fff; border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; overflow: hidden; }
+.bk-sec summary { padding: 12px 14px; font-weight: 800; color: var(--navy); cursor: pointer; list-style: none; display: flex; justify-content: space-between; }
+.bk-sec summary::-webkit-details-marker { display: none; }
+.bk-sec summary::after { content: "▾"; color: var(--muted); transition: transform 0.2s; }
+.bk-sec[open] summary::after { transform: rotate(180deg); }
+.bk-sec summary b { margin-left: auto; margin-right: 8px; color: var(--blue-600); }
+.bk-row { display: flex; justify-content: space-between; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 0.85rem; animation: fadeUp 0.25s ease both; }
+.bk-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-row small { color: var(--muted); flex: none; }
+.bk-compare { margin: 12px 0; padding: 10px 12px; border-radius: 12px; background: #fffaf0; color: #8a5a00; font-size: 0.85rem; font-weight: 700; }
+.bk-actions { display: flex; flex-direction: column; gap: 8px; }
+.bk-actions .btn { display: flex; flex-direction: column; align-items: center; gap: 2px; border-radius: 16px; }
+.bk-actions .btn small { font-weight: 600; font-size: 0.75rem; opacity: 0.85; }
+.backup-remind { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 2px solid var(--blue-200); }
+.backup-remind b { display: block; color: var(--navy); }
+.backup-remind span { font-size: 0.8rem; color: var(--muted); }
+.backup-remind .btn { flex: none; }
+.repair-warranty { margin: 8px 0 0; }

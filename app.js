@@ -14,6 +14,7 @@ const SITES_KEY = 'worklog.sites.v1';
 const SETTINGS_KEY = 'worklog.settings.v1';
 const DRAFT_REC_KEY = 'worklog.draft.record';
 const DRAFT_ENTRY_KEY = 'worklog.draft.entry';
+const LAST_BACKUP_KEY = 'worklog.lastBackup';
 
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 const TYPE_LABEL = { work: '근무', remote: '재택', trip: '출장', leave: '휴가', half: '반차' };
@@ -44,7 +45,7 @@ const KIND = {
   },
 };
 
-const DEFAULT_SETTINGS = { start: '09:00', end: '18:00', breakMin: 60, dailyTarget: 8, calMode: 'summary', warrantyMonths: 12 };
+const DEFAULT_SETTINGS = { start: '09:00', end: '18:00', breakMin: 60, dailyTarget: 8, calMode: 'summary', warrantyMonths: 12, repairWarrantyMonths: 1 };
 
 /* ---------- storage ---------- */
 function loadJSON(key, fallback) {
@@ -155,6 +156,7 @@ state.sites.forEach((s) => { if (!s.kind) s.kind = 'repair'; });
 const DEVICE_FIELDS = ['model', 'maker', 'camera', 'router', 'usim', 'openDate', 'note'];
 const SERIAL_FIELDS = ['camera', 'router', 'usim'];
 const INFO_FIELDS = ['model', 'maker', 'camera', 'router', 'usim', 'openDate'];
+function partsOf(kind) { return kind === 'production' ? ['camera', 'router', 'usim'] : ['camera', 'router']; }
 
 function K(s) { return KIND[s.kind || 'repair']; }
 function siteById(id) { return state.sites.find((s) => s.id === id); }
@@ -228,25 +230,56 @@ function warrantyEnd(openDate, months = state.settings.warrantyMonths) {
   t.setDate(t.getDate() - 1);
   return toKey(t);
 }
-/** 기준일(수리는 입고일, 생산은 오늘)에 무상인지 판단 */
-function warrantyInfo(dev, refKey) {
-  if (!dev.openDate) return { state: 'none' };
-  const end = warrantyEnd(dev.openDate);
-  return { state: refKey <= end ? 'free' : 'paid', end, left: daysBetween(todayKey(), end) };
+/** 수리 보증 종료일: 출고일 + N개월 - 1일 (기본 1개월) */
+function repairWarrantyEnd(endDate) { return warrantyEnd(endDate, state.settings.repairWarrantyMonths); }
+/** 이 제품이 이전 수리의 보증기간 안에 다시 들어왔는지 */
+function repairCoverage(dev, refKey, excludeId) {
+  for (const f of ['camera', 'router']) {
+    for (const h of findSerial(dev[f], excludeId)) {
+      const r = h.rec;
+      if (r.kind === 'repair' && r.endDate && r.endDate <= refKey && refKey <= repairWarrantyEnd(r.endDate)) {
+        return { end: repairWarrantyEnd(r.endDate), rec: r };
+      }
+    }
+  }
+  return null;
+}
+/**
+ * 기준일(수리는 입고일, 생산은 오늘)에 무상인지 판단
+ *  1) 라우터 개통일 + 12개월 이내 → 무상 (제품 보증)
+ *  2) 이전 수리 출고일 + 1개월 이내에 다시 입고 → 무상 (수리 보증)
+ */
+function warrantyInfo(dev, refKey, excludeId) {
+  const prodEnd = dev.openDate ? warrantyEnd(dev.openDate) : null;
+  if (prodEnd && refKey <= prodEnd) return { state: 'free', why: 'product', end: prodEnd };
+  const rc = repairCoverage(dev, refKey, excludeId);
+  if (rc) return { state: 'free', why: 'repair', end: rc.end, rec: rc.rec };
+  if (!prodEnd) return { state: 'none' };
+  return { state: 'paid', end: prodEnd };
 }
 function warrantyRef(s, startOverride) {
   return s.kind === 'production' ? todayKey() : (startOverride || s.startDate || todayKey());
 }
-function warrantyChip(dev, refKey) {
-  const w = warrantyInfo(dev, refKey);
+function warrantyChip(dev, refKey, excludeId) {
+  const w = warrantyInfo(dev, refKey, excludeId);
   if (w.state === 'none') return `<span class="w-chip none">개통일 미입력</span>`;
+  if (w.state === 'free' && w.why === 'repair') return `<span class="w-chip free" title="${escapeHTML(w.rec.name)} 수리 보증">무상(수리보증) · ~${fmtYMD(w.end)}</span>`;
   if (w.state === 'free') return `<span class="w-chip free">무상 · ~${fmtYMD(w.end)}</span>`;
   return `<span class="w-chip paid">유상 · ${fmtYMD(w.end)} 만료</span>`;
 }
 function warrantyCounts(s) {
   const c = { free: 0, paid: 0, none: 0 };
-  siteDevices(s).forEach((d) => c[warrantyInfo(d, warrantyRef(s)).state]++);
+  siteDevices(s).forEach((d) => c[warrantyInfo(d, warrantyRef(s), s.id).state]++);
   return c;
+}
+function repairWarrantyHTML(s, long) {
+  if (s.kind !== 'repair') return '';
+  const months = state.settings.repairWarrantyMonths;
+  if (!s.endDate) return long ? `<span class="muted">🧾 출고일을 넣으면 수리 보증(출고일로부터 ${months}개월)이 계산돼요</span>` : '';
+  const end = repairWarrantyEnd(s.endDate);
+  const left = daysBetween(todayKey(), end);
+  if (left < 0) return `🧾 수리 보증 <span class="w-chip none">${fmtYMD(end)} 만료</span>`;
+  return `🧾 수리 보증 <span class="w-chip free">~${fmtYMD(end)} · ${left === 0 ? '오늘까지' : `D-${left}`}</span>${long ? ` <span class="muted">(출고일로부터 ${months}개월)</span>` : ''}`;
 }
 function warrantyCountsHTML(c) {
   const parts = [];
@@ -362,6 +395,17 @@ function draftsCardHTML() {
   }
   return `<section class="card draft-card"><h3>📝 작성 중이던 내용 (임시 저장됨)</h3>${rows.join('')}</section>`;
 }
+function backupReminderHTML() {
+  const has = state.sites.length || Object.keys(state.entries).length;
+  if (!has) return '';
+  const last = Number(localStorage.getItem(LAST_BACKUP_KEY) || 0);
+  const days = last ? Math.floor((Date.now() - last) / 86400000) : null;
+  if (days !== null && days < 7) return '';
+  return `<section class="card backup-remind">
+    <div><b>💾 ${days === null ? '아직 백업한 적이 없어요' : `백업한 지 ${days}일 지났어요`}</b><span>휴대폰을 바꾸거나 데이터가 지워져도 백업 파일로 되살릴 수 있어요.</span></div>
+    <button class="btn btn-primary" data-action="go-backup">백업하기</button>
+  </section>`;
+}
 function timeAgo(ts) {
   if (!ts) return '';
   const m = Math.round((Date.now() - ts) / 60000);
@@ -382,6 +426,7 @@ function renderHome() {
   viewEl.innerHTML = `
     ${todayCardHTML()}
     ${draftsCardHTML()}
+    ${backupReminderHTML()}
     <section class="quick-grid">
       <button class="quick" data-go="repair"><span>🔧 수리 중</span><b>${repActive.length}곳</b><small>제품 ${devCount(repActive)}대</small></button>
       <button class="quick" data-go="production"><span>🏭 생산 중</span><b>${prodActive.length}건</b><small>제품 ${devCount(prodActive)}대</small></button>
@@ -631,7 +676,8 @@ function renderRecords(kind) {
           ${s.address ? `<div class="site-line">${k.addrIcon} ${escapeHTML(s.address)}${kind === 'repair' ? ` <a class="mini-link" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(s.address)}">지도</a>` : ''}</div>` : ''}
           ${s.manager || s.phone ? `<div class="site-line">👤 ${escapeHTML(s.manager || '')} ${s.phone ? `<a class="mini-link" href="tel:${escapeHTML(s.phone.replace(/[^0-9+]/g, ''))}">${escapeHTML(s.phone)}</a>` : ''}</div>` : ''}
           <div class="site-line">📦 <b>총 ${siteDeviceCount(s)}대</b>${siteDeviceCount(s) ? ` <span class="muted">(${escapeHTML(breakdownText(siteDevices(s), 'model'))})</span>` : ''}</div>
-          ${siteDeviceCount(s) ? `<div class="site-line">🛡️ ${warrantyCountsHTML(wc)}</div>` : ''}
+          ${siteDeviceCount(s) ? `<div class="site-line">🛡️ 입고 시 ${warrantyCountsHTML(wc)}</div>` : ''}
+          ${s.kind === 'repair' && s.endDate ? `<div class="site-line">${repairWarrantyHTML(s)}</div>` : ''}
           ${hits.map(({ i, d }) => `<div class="serial-hit">제품 ${i + 1} · ${escapeHTML(d.model || '-')} · 카메라 ${escapeHTML(d.camera || '-')} / 라우터 ${escapeHTML(d.router || '-')}${d.usim ? ` / 유심 ${escapeHTML(d.usim)}` : ''}${(d.history || []).length ? ` · 교체 ${(d.history || []).length}회` : ''}</div>`).join('')}
         </article>`;
       }).join('')
@@ -753,7 +799,7 @@ function renderStats() {
         <div class="warranty-bar">
           <div class="free" style="flex:${wc.free}"></div><div class="paid" style="flex:${wc.paid}"></div><div class="none" style="flex:${wc.none}"></div>
         </div>
-        <p class="hint" style="margin:6px 0 12px">${warrantyCountsHTML(wc)} <span class="muted">(입고일 기준, 개통일 + ${state.settings.warrantyMonths}개월)</span></p>
+        <p class="hint" style="margin:6px 0 12px">${warrantyCountsHTML(wc)} <span class="muted">(입고일 기준 · 개통일 + ${state.settings.warrantyMonths}개월, 또는 이전 수리 출고일 + ${state.settings.repairWarrantyMonths}개월)</span></p>
         <div class="bd-grid">
           <div><h4>제품명별</h4>${bdRows(activeDevs, 'model', '제품명 없음')}</div>
           <div><h4>카메라 제조사별</h4>${bdRows(activeDevs, 'maker', '제조사 없음')}</div>
@@ -795,10 +841,45 @@ function renderStats() {
 /* ---------- 설정 · 백업 ---------- */
 function renderSettings() {
   const st = state.settings;
+  const last = Number(localStorage.getItem(LAST_BACKUP_KEY) || 0);
   viewEl.innerHTML = `
     ${subHead('설정 · 백업')}
+    <section class="card backup-card">
+      <h3>💾 백업 파일 저장</h3>
+      <p class="hint" style="margin:0 0 12px">일지·수리·생산 기록 전체를 파일 하나로 저장해요. 파일 이름에 저장한 날짜와 시간이 들어가요.<br>예) <b>backup_${fileStamp()}.json</b> → ${fileStamp().replace(/^(\d+)-(\d+)-(\d+)_(\d+)-(\d+)$/, '$1년 $2월 $3일 $4시 $5분')}</p>
+      <div class="setting-row">
+        <button class="btn btn-primary" data-action="export-json">⬇️ 파일로 저장</button>
+        ${canShareFiles() ? '<button class="btn btn-primary alt" data-action="share-json">📤 카톡·메일로 보내기</button>' : ''}
+      </div>
+      <p class="hint">마지막 백업: <b>${last ? fmtDateTime(new Date(last)) : '아직 없음'}</b></p>
+    </section>
+    <section class="card">
+      <h3>📂 백업 파일 불러오기</h3>
+      <label class="dropzone" for="importFile">
+        <span class="dz-icon">📄</span>
+        <b>백업 파일 선택</b>
+        <small>여기를 누르거나, PC에서는 파일을 끌어다 놓으세요</small>
+      </label>
+      <input type="file" id="importFile" accept="application/json,.json" hidden />
+      <p class="hint">파일을 올리면 <b>안에 저장된 내용을 먼저 보여드려요.</b> 확인한 뒤 "합치기" 또는 "바꾸기"를 눌러야 적용돼요.</p>
+    </section>
+    <section class="card">
+      <h3>📊 엑셀로 내보내기 (CSV)</h3>
+      <div class="setting-row">
+        <button class="btn btn-ghost" data-action="export-records-csv" data-kind="repair">🔧 수리</button>
+        <button class="btn btn-ghost" data-action="export-records-csv" data-kind="production">🏭 생산</button>
+        <button class="btn btn-ghost" data-action="export-csv">📒 업무일지</button>
+      </div>
+      <p class="hint">보고용으로 엑셀에서 바로 열 수 있어요. 다시 불러오는 건 위의 백업 파일로 해요.</p>
+    </section>
     <section class="card">
       <form id="settingsForm">
+        <h3>무상기간</h3>
+        <div class="setting-row">
+          <label class="field"><span>제품 무상 (라우터 개통일로부터, 개월)</span><input type="number" name="warrantyMonths" min="1" max="120" value="${st.warrantyMonths}" /></label>
+          <label class="field"><span>수리 보증 (출고일로부터, 개월)</span><input type="number" name="repairWarrantyMonths" min="1" max="60" value="${st.repairWarrantyMonths}" /></label>
+        </div>
+        <p class="hint" style="margin:0 0 12px">수리 입고 시 ① 개통일 + ${st.warrantyMonths}개월 이내이거나 ② 이전 수리 출고일 + ${st.repairWarrantyMonths}개월 이내에 다시 들어오면 무상으로 표시해요.</p>
         <h3>기본 근무시간</h3>
         <div class="setting-row">
           <label class="field"><span>출근</span><input type="time" name="start" value="${st.start}" /></label>
@@ -808,25 +889,8 @@ function renderSettings() {
           <label class="field"><span>휴게시간 (분)</span><input type="number" name="breakMin" min="0" step="5" value="${st.breakMin}" /></label>
           <label class="field"><span>하루 목표 (시간)</span><input type="number" name="dailyTarget" min="1" max="24" step="0.5" value="${st.dailyTarget}" /></label>
         </div>
-        <h3 style="margin-top:6px">무상기간</h3>
-        <label class="field"><span>라우터 개통일로부터 (개월)</span><input type="number" name="warrantyMonths" min="1" max="120" value="${st.warrantyMonths}" /></label>
-        <button class="btn btn-primary btn-block" type="submit">저장</button>
-        <p class="hint">무상 여부는 수리는 입고일, 생산은 오늘을 기준으로 판단해요.</p>
+        <button class="btn btn-primary btn-block" type="submit">설정 저장</button>
       </form>
-    </section>
-    <section class="card">
-      <h3>백업 / 내보내기</h3>
-      <div class="setting-row">
-        <button class="btn btn-ghost" data-action="export-json">전체 백업 (JSON)</button>
-        <button class="btn btn-ghost" data-action="import">백업 불러오기</button>
-      </div>
-      <div class="setting-row" style="margin-top:8px">
-        <button class="btn btn-ghost" data-action="export-records-csv" data-kind="repair">수리 엑셀(CSV)</button>
-        <button class="btn btn-ghost" data-action="export-records-csv" data-kind="production">생산 엑셀(CSV)</button>
-        <button class="btn btn-ghost" data-action="export-csv">업무일지 엑셀(CSV)</button>
-      </div>
-      <input type="file" id="importFile" accept="application/json,.json" hidden />
-      <p class="hint">데이터는 이 기기의 브라우저에만 저장돼요. 브라우저 데이터를 지우거나 휴대폰을 바꾸면 사라지니 자주 백업해 두세요.</p>
     </section>
     <section class="card">
       <h3>데이터</h3>
@@ -1034,7 +1098,7 @@ function deviceHTML(d, i, kind, refKey) {
     <div class="device" data-idx="${i}">
       <div class="device-head">
         <b>제품 ${i + 1}</b>
-        <span class="w-slot">${warrantyChip(d, refKey)}</span>
+        <span class="w-slot">${warrantyChip(d, refKey, siteDraft.id)}</span>
         <span class="spacer"></span>
         <button type="button" class="link-btn" data-dev-replace="${i}">🔁 부품 교체</button>
         <button type="button" class="link-btn danger" data-dev-remove="${i}" ${siteDraft.devices.length === 1 ? 'hidden' : ''}>삭제</button>
@@ -1044,7 +1108,7 @@ function deviceHTML(d, i, kind, refKey) {
         <label class="field"><span>🏭 카메라 제조사</span><input data-dev="maker" list="dl-maker" value="${escapeHTML(d.maker)}" autocomplete="off" placeholder="제조사" /></label>
         <label class="field"><span>📷 카메라 S/N</span><input class="mono" data-dev="camera" value="${escapeHTML(d.camera)}" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="카메라 시리얼" /></label>
         <label class="field"><span>📶 라우터 S/N</span><input class="mono" data-dev="router" value="${escapeHTML(d.router)}" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="라우터 시리얼" /></label>
-        <label class="field"><span>💳 유심 번호${kind === 'repair' ? ' (선택)' : ''}</span><input class="mono" data-dev="usim" value="${escapeHTML(d.usim)}" inputmode="numeric" spellcheck="false" autocomplete="off" placeholder="유심(ICCID) 번호" /></label>
+        ${kind === 'production' ? `<label class="field"><span>💳 유심 번호</span><input class="mono" data-dev="usim" value="${escapeHTML(d.usim)}" inputmode="numeric" spellcheck="false" autocomplete="off" placeholder="유심(ICCID) 번호" /></label>` : ''}
         <label class="field"><span>📅 라우터 개통일</span><input type="date" data-dev="openDate" value="${escapeHTML(d.openDate)}" /></label>
       </div>
       ${kind === 'repair' ? `<label class="field"><span>🛠️ 증상 / 수리 내용</span><textarea data-dev="note" rows="2" placeholder="고장 증상, 조치 내용">${escapeHTML(d.note)}</textarea></label>` : ''}
@@ -1062,7 +1126,7 @@ function deviceHTML(d, i, kind, refKey) {
         <b>부품 교체</b>
         <div class="serial-row">
           <label class="field"><span>교체 부품</span>
-            <select data-rp="part"><option value="camera">카메라</option><option value="router">라우터</option><option value="usim">유심</option></select></label>
+            <select data-rp="part">${partsOf(kind).map((pt) => `<option value="${pt}">${PART_LABEL[pt]}</option>`).join('')}</select></label>
           <label class="field"><span>교체일</span><input type="date" data-rp="date" value="${todayKey()}" /></label>
           <label class="field"><span>새 시리얼</span><input class="mono" data-rp="serial" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="새로 단 부품 번호" /></label>
           <label class="field"><span>사유 (선택)</span><input data-rp="reason" autocomplete="off" placeholder="예) 영상 불량" /></label>
@@ -1108,6 +1172,7 @@ function renderSiteForm(restored) {
         <span id="siteDuration"></span>
         <button type="button" class="chip" data-site-finish>${k.finish}</button>
       </div>
+      ${d.kind === 'repair' ? '<p class="hint repair-warranty" id="repairWarranty"></p>' : ''}
       ${!isNew && logs.days ? `<p class="hint">일지 기준 작업 ${logs.days}일 · 근무 ${fmtLong(logs.minutes)}</p>` : ''}
       <div class="color-row">${SITE_COLORS.map((c, i) => `<button type="button" class="color-dot ${d.color === i ? 'on' : ''}" data-color="${i}" style="background:${c}" aria-label="색 ${i + 1}"></button>`).join('')}</div>
     </fieldset>
@@ -1178,11 +1243,14 @@ function updateSiteDuration() {
   document.getElementById('devCount').textContent = `· 총 ${filled.length}대`;
   const ref = warrantyRef(tmp, f.startDate.value);
   const wc = { free: 0, paid: 0, none: 0 };
-  filled.forEach((d) => wc[warrantyInfo(d, ref).state]++);
+  filled.forEach((d) => wc[warrantyInfo(d, ref, siteDraft.id).state]++);
   document.getElementById('devBreakdown').innerHTML = filled.length
     ? `${escapeHTML(breakdownText(filled, 'model', 5))} &nbsp; ${warrantyCountsHTML(wc)}` : '';
   // 제품별 무상/유상 표시 갱신
-  siteForm.querySelectorAll('.device').forEach((row, i) => { row.querySelector('.w-slot').innerHTML = warrantyChip(devs[i], ref); });
+  siteForm.querySelectorAll('.device').forEach((row, i) => { row.querySelector('.w-slot').innerHTML = warrantyChip(devs[i], ref, siteDraft.id); });
+  // 수리 보증 (출고일 기준)
+  const rw = document.getElementById('repairWarranty');
+  if (rw) rw.innerHTML = repairWarrantyHTML({ kind: siteDraft.kind, endDate: f.endDate.value }, true);
 }
 
 function rerenderDevices(focusLast) {
@@ -1203,7 +1271,7 @@ function autofillFromSerial(row, value) {
   const best = hits.find((h) => !h.old) || hits[0];
   let filled = 0;
   INFO_FIELDS.forEach((f) => {
-    const inp = row.querySelector(`[data-dev=${f}]`);
+    const inp = row.querySelector(`[data-dev=${f}]`); // 수리에는 유심 칸이 없어서 건너뜀
     if (inp && !inp.value && best.dev[f]) { inp.value = best.dev[f]; filled++; }
   });
   if (filled) {
@@ -1287,7 +1355,8 @@ siteForm.addEventListener('click', (ev) => {
     }
     syncDraftFromForm();
     const prev = siteDraft.devices.at(-1);
-    const blankFirst = siteDraft.devices.length === 1 && !deviceFilled(prev);
+    // '여러 대 추가'로 N대를 입력했을 때 첫 줄이 비어 있으면 그 줄을 포함해 N대가 되게 함
+    const blankFirst = add.dataset.devAdd === 'ask' && siteDraft.devices.length === 1 && !deviceFilled(prev);
     for (let i = 0; i < n - (blankFirst ? 1 : 0); i++) siteDraft.devices.push(emptyDevice(prev, siteDraft.kind));
     rerenderDevices(true);
     return;
@@ -1395,13 +1464,45 @@ function download(filename, content, type) {
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+/**
+ * 파일명용 날짜·시간: 2026-12-11_18-30 (년-월-일_시-분)
+ * 일부 브라우저는 한글 파일명을 무시하고 "download"로 저장해서 숫자·영문만 씀
+ */
+function fileStamp(d = new Date()) {
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}_${pad(d.getHours())}-${pad(d.getMinutes())}`;
+}
+const FILE_PREFIX = { backup: 'backup', repair: 'repair', production: 'production', log: 'worklog' };
 function toCSV(rows) {
   const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   return '﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n'); // BOM: 엑셀 한글 깨짐 방지
 }
-function exportJSON() {
+function backupPayload() {
   const data = { app: 'worklog', version: 3, exportedAt: new Date().toISOString(), settings: state.settings, entries: state.entries, sites: state.sites };
-  download(`업무일지_백업_${todayKey()}.json`, JSON.stringify(data, null, 2), 'application/json');
+  return { name: `${FILE_PREFIX.backup}_${fileStamp()}.json`, text: JSON.stringify(data, null, 2) };
+}
+function markBackedUp() { localStorage.setItem(LAST_BACKUP_KEY, String(Date.now())); }
+function exportJSON() {
+  const { name, text } = backupPayload();
+  download(name, text, 'application/json');
+  markBackedUp();
+  toast(`백업 파일을 저장했어요 · ${name}`, 3500);
+  if (state.view === 'settings') render();
+}
+/** 휴대폰 공유 (카카오톡, 메일, 드라이브 등으로 바로 보내기) */
+async function shareJSON() {
+  const { name, text } = backupPayload();
+  const file = new File([text], name, { type: 'application/json' });
+  try {
+    await navigator.share({ files: [file], title: '업무일지 백업' });
+    markBackedUp();
+    if (state.view === 'settings') render();
+  } catch (e) {
+    if (e && e.name !== 'AbortError') { exportJSON(); }
+  }
+}
+function canShareFiles() {
+  try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['{}'], 'a.json', { type: 'application/json' })] })); }
+  catch { return false; }
 }
 function exportCSV() {
   const rows = [['날짜', '요일', '유형', '출근', '퇴근', '휴게(분)', '근무(분)', '근무시간', '현장/생산', '오늘 한 일', '내일 할 일', '메모']];
@@ -1410,51 +1511,145 @@ function exportCSV() {
     const sites = (e.siteIds || []).map((id) => siteById(id)?.name).filter(Boolean).join(', ');
     rows.push([e.date, DOW[fromKey(e.date).getDay()], TYPE_LABEL[e.type || 'work'], e.start, e.end, e.breakMin, min, fmtLong(min), sites, e.done, e.plan, e.note]);
   });
-  download(`업무일지_${todayKey()}.csv`, toCSV(rows), 'text/csv;charset=utf-8');
+  download(`${FILE_PREFIX.log}_${fileStamp()}.csv`, toCSV(rows), 'text/csv;charset=utf-8');
 }
 function exportRecordsCSV(kind) {
   const k = KIND[kind];
-  const rows = [[k.nameLabel, k.addrLabel, k.mgrLabel, '연락처', k.startLabel, k.endLabel, '상태', '기간(일)', '총 대수', '제품번호', '제품명', '카메라 제조사', '카메라 S/N', '라우터 S/N', '유심 번호', '라우터 개통일', '무상 종료일', '무상/유상', '증상/수리 내용', '부품 교체 이력', '메모']];
+  const isRep = kind === 'repair';
+  const head = [k.nameLabel, k.addrLabel, k.mgrLabel, '연락처', k.startLabel, k.endLabel, '상태', '기간(일)', '총 대수', '제품번호', '제품명', '카메라 제조사', '카메라 S/N', '라우터 S/N'];
+  if (!isRep) head.push('유심 번호');
+  head.push('라우터 개통일', '무상 종료일', '무상/유상');
+  if (isRep) head.push('수리 보증 종료일', '증상/수리 내용');
+  head.push('부품 교체 이력', '메모');
+  const rows = [head];
   const wLabel = { free: '무상', paid: '유상', none: '개통일 미입력' };
   sitesOfKind(kind).sort((a, b) => a.startDate.localeCompare(b.startDate)).forEach((s) => {
     const devs = siteDevices(s);
     const base = [s.name, s.address, s.manager, s.phone, s.startDate, s.endDate, k.status[siteStatus(s)], siteDays(s), devs.length];
-    if (!devs.length) rows.push([...base, '', '', '', '', '', '', '', '', '', '', '', s.memo]);
+    if (!devs.length) rows.push([...base, ...Array(head.length - base.length - 1).fill(''), s.memo]);
     devs.forEach((d, i) => {
-      const w = warrantyInfo(d, warrantyRef(s));
+      const w = warrantyInfo(d, warrantyRef(s), s.id);
       const hist = (d.history || []).map((h) => `${h.date} ${PART_LABEL[h.part]} ${h.from || '(없음)'}→${h.to}${h.reason ? ` (${h.reason})` : ''}`).join(' / ');
-      rows.push([...base, i + 1, d.model, d.maker, d.camera, d.router, d.usim, d.openDate, w.end || '', wLabel[w.state], d.note, hist, i === 0 ? s.memo : '']);
+      const row = [...base, i + 1, d.model, d.maker, d.camera, d.router];
+      if (!isRep) row.push(d.usim);
+      row.push(d.openDate, w.end || '', w.why === 'repair' ? '무상(수리보증)' : wLabel[w.state]);
+      if (isRep) row.push(s.endDate ? repairWarrantyEnd(s.endDate) : '', d.note);
+      row.push(hist, i === 0 ? s.memo : '');
+      rows.push(row);
     });
   });
-  download(`${k.label}_${todayKey()}.csv`, toCSV(rows), 'text/csv;charset=utf-8');
+  download(`${FILE_PREFIX[kind]}_${fileStamp()}.csv`, toCSV(rows), 'text/csv;charset=utf-8');
 }
-function importJSON(file) {
+/* ---------- 백업 불러오기: 파일 내용 미리보기 → 합치기 / 바꾸기 ---------- */
+const backupSheet = document.getElementById('backupSheet');
+let pendingBackup = null;
+
+function openBackupPreview(file) {
   const reader = new FileReader();
   reader.onload = () => {
+    let data;
     try {
-      const data = JSON.parse(reader.result);
+      data = JSON.parse(reader.result);
       if (!data || typeof data.entries !== 'object') throw new Error('형식 오류');
-      const nE = Object.keys(data.entries).length;
-      const nS = Array.isArray(data.sites) ? data.sites.length : 0;
-      if (!confirm(`일지 ${nE}개, 수리·생산 ${nS}건을 불러올까요?\n같은 날짜의 일지와 같은 기록은 덮어써져요.`)) return;
-      for (const [k, e] of Object.entries(data.entries)) {
-        if (/^\d{4}-\d{2}-\d{2}$/.test(k) && e && typeof e === 'object') state.entries[k] = { ...e, date: k };
-      }
-      if (nS) {
-        const byId = new Map(state.sites.map((s) => [s.id, s]));
-        data.sites.forEach((s) => { if (s && s.id && s.name && s.startDate) byId.set(s.id, { ...s, kind: s.kind || 'repair' }); });
-        state.sites = [...byId.values()];
-      }
-      if (data.settings) state.settings = { ...DEFAULT_SETTINGS, ...data.settings };
-      saveEntries(); saveSites(); saveSettings();
-      render();
-      toast('백업을 불러왔어요');
     } catch {
-      alert('백업 파일을 읽을 수 없어요.');
+      alert('업무일지 백업 파일이 아니에요.\n"backup_날짜_시간.json" 파일을 선택해 주세요.');
+      return;
     }
+    const sites = (Array.isArray(data.sites) ? data.sites : [])
+      .filter((s) => s && s.id && s.name && s.startDate)
+      .map((s) => ({ ...s, kind: s.kind || 'repair' }));
+    const entries = Object.fromEntries(Object.entries(data.entries)
+      .filter(([k, e]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && e && typeof e === 'object')
+      .map(([k, e]) => [k, { ...e, date: k }]));
+    pendingBackup = { fileName: file.name, exportedAt: data.exportedAt, settings: data.settings, entries, sites };
+    renderBackupPreview();
+    backupSheet.showModal();
   };
   reader.readAsText(file);
 }
+
+function fmtDateTime(d) {
+  return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function renderBackupPreview() {
+  const b = pendingBackup;
+  const dates = Object.keys(b.entries).sort();
+  const byKind = (kind) => b.sites.filter((s) => s.kind === kind).sort((x, y) => y.startDate.localeCompare(x.startDate));
+  const devs = (list) => list.reduce((a, s) => a + (s.devices || []).filter(deviceFilled).length, 0);
+  const rep = byKind('repair');
+  const prod = byKind('production');
+  const exp = b.exportedAt ? new Date(b.exportedAt) : null;
+  const expText = exp && !isNaN(exp) ? fmtDateTime(exp) : '알 수 없음';
+  const recRow = (s) => `
+    <div class="bk-row">
+      <span>${KIND[s.kind].icon} ${escapeHTML(s.name)}</span>
+      <small>${fmtYMD(s.startDate)} ~ ${s.endDate ? fmtYMD(s.endDate) : ''} · ${(s.devices || []).filter(deviceFilled).length}대</small>
+    </div>`;
+  const entryRow = (e) => `
+    <div class="bk-row">
+      <span>📒 ${fmtYMD(e.date)} ${e.start ? `${e.start}~${e.end || ''}` : ''}</span>
+      <small>${escapeHTML((e.done || e.note || '').split('\n')[0].slice(0, 30))}</small>
+    </div>`;
+  const section = (title, items, rowFn, open) => items.length
+    ? `<details class="bk-sec" ${open ? 'open' : ''}><summary>${title} <b>${items.length}</b></summary>${items.map(rowFn).join('')}</details>` : '';
+
+  document.getElementById('backupBody').innerHTML = `
+    <div class="sheet-head">
+      <h2>📂 백업 파일 내용</h2>
+      <button type="button" class="icon-btn" data-bk-close aria-label="닫기">✕</button>
+    </div>
+    <div class="bk-file"><b>${escapeHTML(b.fileName)}</b><span>백업한 날짜: ${expText}</span></div>
+    <div class="summary">
+      <div class="stat"><b>${dates.length}개</b><span>업무일지</span></div>
+      <div class="stat"><b>${rep.length}건</b><span>수리 · ${devs(rep)}대</span></div>
+      <div class="stat"><b>${prod.length}건</b><span>생산 · ${devs(prod)}대</span></div>
+    </div>
+    ${dates.length ? `<p class="hint">일지 기간: ${fmtYMD(dates[0])} ~ ${fmtYMD(dates.at(-1))}</p>` : ''}
+    <p class="hint" style="margin-bottom:6px">아래를 눌러 저장된 내용을 확인하세요.</p>
+    ${section('🔧 수리', rep, recRow, true)}
+    ${section('🏭 생산', prod, recRow)}
+    ${section('📒 업무일지', dates.slice().reverse().map((k) => b.entries[k]), entryRow)}
+    <div class="bk-compare">지금 이 기기: 일지 ${Object.keys(state.entries).length}개 · 수리 ${sitesOfKind('repair').length}건 · 생산 ${sitesOfKind('production').length}건</div>
+    <div class="bk-actions">
+      <button type="button" class="btn btn-primary btn-block" data-bk-apply="merge">합치기<small>지금 기록은 그대로 두고 백업 내용을 더해요</small></button>
+      <button type="button" class="btn btn-danger btn-block" data-bk-apply="replace">백업으로 바꾸기<small>지금 기록을 지우고 백업 내용만 남겨요</small></button>
+      <button type="button" class="btn btn-ghost btn-block" data-bk-close>그냥 보기만 하고 닫기</button>
+    </div>`;
+}
+
+function applyBackup(mode) {
+  const b = pendingBackup;
+  if (!b) return;
+  if (mode === 'replace') {
+    if (!confirm('지금 이 기기에 있는 기록을 모두 지우고 백업 내용으로 바꿀까요?\n되돌릴 수 없으니, 필요하면 먼저 지금 기록을 백업하세요.')) return;
+    state.entries = { ...b.entries };
+    state.sites = [...b.sites];
+    if (b.settings) state.settings = { ...DEFAULT_SETTINGS, ...b.settings };
+  } else {
+    // 같은 날짜 / 같은 기록이 양쪽에 있으면 더 최근에 고친 쪽을 남김
+    for (const [k, e] of Object.entries(b.entries)) {
+      const cur = state.entries[k];
+      if (!cur || (e.updatedAt || 0) >= (cur.updatedAt || 0)) state.entries[k] = e;
+    }
+    const byId = new Map(state.sites.map((s) => [s.id, s]));
+    b.sites.forEach((s) => {
+      const cur = byId.get(s.id);
+      if (!cur || (s.updatedAt || 0) >= (cur.updatedAt || 0)) byId.set(s.id, s);
+    });
+    state.sites = [...byId.values()];
+  }
+  saveEntries(); saveSites(); saveSettings();
+  pendingBackup = null;
+  backupSheet.close();
+  render();
+  toast(mode === 'replace' ? '백업 내용으로 바꿨어요' : '백업 내용을 합쳤어요');
+}
+backupSheet.addEventListener('click', (ev) => {
+  if (ev.target === backupSheet || ev.target.closest('[data-bk-close]')) { backupSheet.close(); return; }
+  const a = ev.target.closest('[data-bk-apply]');
+  if (a) applyBackup(a.dataset.bkApply);
+});
 
 /* =========================================================
  * 전역 이벤트
@@ -1496,9 +1691,10 @@ viewEl.addEventListener('click', (ev) => {
     case 'clock-in': clockIn(); break;
     case 'clock-out': clockOut(); break;
     case 'export-json': exportJSON(); break;
+    case 'share-json': shareJSON(); break;
+    case 'go-backup': go('settings'); break;
     case 'export-csv': exportCSV(); break;
     case 'export-records-csv': exportRecordsCSV(a.dataset.kind); break;
-    case 'import': document.getElementById('importFile').click(); break;
     case 'wipe':
       if (confirm('모든 일지와 수리·생산 기록을 삭제할까요? 되돌릴 수 없어요.')) {
         state.entries = {}; state.sites = []; saveEntries(); saveSites(); render(); toast('모두 삭제했어요');
@@ -1531,7 +1727,17 @@ viewEl.addEventListener('input', (ev) => {
   }
 });
 viewEl.addEventListener('change', (ev) => {
-  if (ev.target.id === 'importFile' && ev.target.files[0]) importJSON(ev.target.files[0]);
+  if (ev.target.id === 'importFile' && ev.target.files[0]) { openBackupPreview(ev.target.files[0]); ev.target.value = ''; }
+});
+// 백업 파일 끌어다 놓기
+viewEl.addEventListener('dragover', (ev) => { const z = ev.target.closest('.dropzone'); if (z) { ev.preventDefault(); z.classList.add('over'); } });
+viewEl.addEventListener('dragleave', (ev) => { const z = ev.target.closest('.dropzone'); if (z) z.classList.remove('over'); });
+viewEl.addEventListener('drop', (ev) => {
+  const z = ev.target.closest('.dropzone');
+  if (!z) return;
+  ev.preventDefault();
+  z.classList.remove('over');
+  if (ev.dataTransfer.files[0]) openBackupPreview(ev.dataTransfer.files[0]);
 });
 viewEl.addEventListener('submit', (ev) => {
   if (ev.target.id !== 'settingsForm') return;
@@ -1544,12 +1750,13 @@ viewEl.addEventListener('submit', (ev) => {
     breakMin: Number(f.breakMin.value) || 0,
     dailyTarget: Number(f.dailyTarget.value) || DEFAULT_SETTINGS.dailyTarget,
     warrantyMonths: Math.max(1, Number(f.warrantyMonths.value) || DEFAULT_SETTINGS.warrantyMonths),
+    repairWarrantyMonths: Math.max(1, Number(f.repairWarrantyMonths.value) || DEFAULT_SETTINGS.repairWarrantyMonths),
   };
   saveSettings();
   toast('설정을 저장했어요');
 });
 
-function anyDialogOpen() { return editor.open || siteEditor.open || daySheet.open; }
+function anyDialogOpen() { return editor.open || siteEditor.open || daySheet.open || backupSheet.open; }
 
 // 근무 중일 때 홈의 경과 시간 갱신
 setInterval(() => {
