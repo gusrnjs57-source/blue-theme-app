@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#3b9cff" />
+  <meta name="description" content="근무시간과 업무 내용을 기록하는 개인 업무일지" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="업무일지" />
+  <title>업무일지</title>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icons/icon-180.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="icons/icon.svg" alt="" width="28" height="28" />
+      <h1>업무일지</h1>
+    </div>
+    <span class="topbar-date" id="topbarDate"></span>
+  </header>
+
+  <main id="view" class="view" aria-live="polite"></main>
+
+  <nav class="tabbar" aria-label="메뉴">
+    <button class="tab" data-view="calendar" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+      <span>캘린더</span>
+    </button>
+    <button class="tab" data-view="list" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>
+      <span>목록</span>
+    </button>
+    <button class="tab tab-write" id="writeToday" type="button" aria-label="오늘 일지 쓰기">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+    </button>
+    <button class="tab" data-view="stats" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+      <span>통계</span>
+    </button>
+    <button class="tab" data-view="settings" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+      <span>설정</span>
+    </button>
+  </nav>
+
+  <dialog id="editor" class="sheet">
+    <form id="editorForm" method="dialog">
+      <div class="sheet-head">
+        <h2 id="editorTitle">업무일지</h2>
+        <button type="button" class="icon-btn" id="editorClose" aria-label="닫기">✕</button>
+      </div>
+
+      <label class="field">
+        <span>날짜</span>
+        <input type="date" name="date" required />
+      </label>
+
+      <fieldset class="card work-time">
+        <legend>근무시간</legend>
+        <div class="time-row">
+          <label class="field">
+            <span>출근</span>
+            <div class="with-btn">
+              <input type="time" name="start" />
+              <button type="button" class="chip" data-now="start">지금</button>
+            </div>
+          </label>
+          <label class="field">
+            <span>퇴근</span>
+            <div class="with-btn">
+              <input type="time" name="end" />
+              <button type="button" class="chip" data-now="end">지금</button>
+            </div>
+          </label>
+        </div>
+        <label class="field">
+          <span>휴게시간 (분)</span>
+          <input type="number" name="breakMin" min="0" max="720" step="5" inputmode="numeric" />
+        </label>
+        <label class="field">
+          <span>근무 유형</span>
+          <select name="type">
+            <option value="work">근무</option>
+            <option value="remote">재택</option>
+            <option value="trip">출장</option>
+            <option value="leave">휴가</option>
+            <option value="half">반차</option>
+          </select>
+        </label>
+        <p class="worked" id="workedPreview">근무 0시간 0분</p>
+      </fieldset>
+
+      <label class="field">
+        <span>오늘 한 일</span>
+        <textarea name="done" rows="4" placeholder="- 회의 자료 정리&#10;- 거래처 미팅"></textarea>
+      </label>
+      <label class="field">
+        <span>내일 할 일</span>
+        <textarea name="plan" rows="3"></textarea>
+      </label>
+      <label class="field">
+        <span>메모 / 특이사항</span>
+        <textarea name="note" rows="2"></textarea>
+      </label>
+
+      <div class="sheet-actions">
+        <button type="button" class="btn btn-danger" id="editorDelete">삭제</button>
+        <button type="submit" class="btn btn-primary">저장</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
