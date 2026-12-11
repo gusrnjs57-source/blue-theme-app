@@ -669,3 +669,33 @@ dialog.sheet::backdrop { animation: fadeIn 0.2s ease; }
 .suggest-item { width: 100%; min-width: 0; }
 .suggest-item b, .suggest-item small { overflow-wrap: anywhere; word-break: keep-all; }
 #siteForm, #editorForm, .sheet-body { overflow-x: hidden; }
+
+/* ---------- v8: 거래처 · 담당자 ---------- */
+.contact-card {
+  background: var(--card, #fff); border-radius: 16px; padding: 14px; margin-bottom: 10px;
+  box-shadow: 0 2px 10px rgba(30, 80, 160, 0.08); cursor: pointer;
+  animation: fadeUp 0.35s ease both; animation-delay: calc(var(--i, 0) * 30ms);
+  transition: transform 0.15s ease;
+}
+.contact-card:active { transform: scale(0.985); }
+.contact-top { display: flex; align-items: center; gap: 10px; }
+.contact-avatar {
+  flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+  background: linear-gradient(135deg, var(--blue-400, #4aa3ff), var(--blue-600, #1f6fd1)); color: #fff; font-weight: 700;
+}
+.contact-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.contact-main b { color: var(--navy); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.contact-main span { font-size: 0.85rem; color: var(--muted); }
+.contact-links { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 10px 0 2px; }
+.contact-links .mini-link { overflow-wrap: anywhere; }
+.contact-meta { margin-top: 8px; font-size: 0.78rem; color: var(--muted); border-top: 1px dashed rgba(30, 80, 160, 0.15); padding-top: 8px; }
+.ct-badge {
+  display: inline-block; font-size: 0.68rem; font-weight: 700; padding: 1px 6px; margin-right: 6px; border-radius: 999px;
+  background: var(--blue-100, #dcebff); color: var(--blue-600, #1f6fd1); vertical-align: 1px;
+}
+.check-row { display: flex; gap: 10px; align-items: flex-start; padding: 12px; margin: 4px 0 10px; border-radius: 12px; background: var(--blue-50, #f0f7ff); cursor: pointer; }
+.check-row input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--blue-600, #1f6fd1); flex: none; }
+.check-row span { display: flex; flex-direction: column; font-weight: 600; color: var(--navy); }
+.check-row small { font-weight: 400; color: var(--muted); margin-top: 2px; }
+button.bk-row.ct-rec { width: 100%; background: none; border: 0; border-top: 1px solid var(--line); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+#contactForm { overflow-x: hidden; }

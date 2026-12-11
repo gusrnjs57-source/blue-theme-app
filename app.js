@@ -15,6 +15,7 @@ const SETTINGS_KEY = 'worklog.settings.v1';
 const DRAFT_REC_KEY = 'worklog.draft.record';
 const DRAFT_ENTRY_KEY = 'worklog.draft.entry';
 const LAST_BACKUP_KEY = 'worklog.lastBackup';
+const CONTACTS_KEY = 'worklog.contacts.v1';
 
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 const TYPE_LABEL = { work: '근무', remote: '재택', trip: '출장', leave: '휴가', half: '반차' };
@@ -60,6 +61,8 @@ function loadJSON(key, fallback) {
 const state = {
   entries: loadJSON(ENTRIES_KEY, {}),
   sites: loadJSON(SITES_KEY, []),
+  contacts: loadJSON(CONTACTS_KEY, null),     // 거래처 · 담당자 (null 이면 아직 한 번도 안 만듦)
+  contactQuery: '',
   settings: { ...DEFAULT_SETTINGS, ...loadJSON(SETTINGS_KEY, {}) },
   view: 'home',
   month: startOfMonth(new Date()),
@@ -71,6 +74,7 @@ const state = {
 
 function saveEntries() { localStorage.setItem(ENTRIES_KEY, JSON.stringify(state.entries)); }
 function saveSites() { localStorage.setItem(SITES_KEY, JSON.stringify(state.sites)); }
+function saveContacts() { localStorage.setItem(CONTACTS_KEY, JSON.stringify(state.contacts)); }
 function saveSettings() { localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings)); }
 
 /* ---------- date / time helpers ---------- */
@@ -317,8 +321,8 @@ function priorRecordsHTML(dev, excludeId) {
  * 화면 (Views)
  * ========================================================= */
 const viewEl = document.getElementById('view');
-const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', menu: 'menu', logs: 'menu', stats: 'menu', settings: 'menu' };
-const TITLE_OF = { home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', menu: '메뉴', logs: '업무일지 목록', stats: '통계', settings: '설정 · 백업' };
+const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', menu: 'menu', logs: 'menu', stats: 'menu', settings: 'menu', contacts: 'menu' };
+const TITLE_OF = { home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', menu: '메뉴', logs: '업무일지 목록', stats: '통계', settings: '설정 · 백업', contacts: '거래처 · 담당자' };
 let lastView = null;
 let enterTimer;
 
@@ -330,7 +334,7 @@ function render() {
   document.getElementById('pageTitle').textContent = TITLE_OF[state.view];
   ({
     home: renderHome, calendar: renderCalendar, repair: () => renderRecords('repair'), production: () => renderRecords('production'),
-    menu: renderMenu, logs: renderLogs, stats: renderStats, settings: renderSettings,
+    menu: renderMenu, logs: renderLogs, stats: renderStats, settings: renderSettings, contacts: renderContacts,
   })[state.view]();
   if (animate) {
     viewEl.classList.remove('enter');
@@ -654,7 +658,7 @@ function renderRecords(kind) {
     .filter((s) => filter === 'all' || siteStatus(s) === filter)
     .map((s) => {
       if (!q) return { s, hits: [] };
-      const hay = normSerial([s.name, s.address, s.manager, s.phone, s.memo].join(' '));
+      const hay = normSerial([s.name, s.address, s.manager, s.phone, s.email, s.memo].join(' '));
       const hits = (s.devices || []).map((d, i) => ({ i, d })).filter(({ d }) =>
         ['model', 'maker', ...SERIAL_FIELDS, 'note'].some((f) => normSerial(d[f]).includes(q)) ||
         (d.history || []).some((h) => normSerial(h.from).includes(q)));
@@ -674,7 +678,7 @@ function renderRecords(kind) {
           </div>
           <div class="site-meta">${escapeHTML(siteDurationText(s))} · ${sitePeriodText(s)}</div>
           ${s.address ? `<div class="site-line">${k.addrIcon} ${escapeHTML(s.address)}${kind === 'repair' ? ` <a class="mini-link" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(s.address)}">지도</a>` : ''}</div>` : ''}
-          ${s.manager || s.phone ? `<div class="site-line">👤 ${escapeHTML(s.manager || '')} ${s.phone ? `<a class="mini-link" href="tel:${escapeHTML(s.phone.replace(/[^0-9+]/g, ''))}">${escapeHTML(s.phone)}</a>` : ''}</div>` : ''}
+          ${s.manager || s.phone || s.email ? `<div class="site-line">👤 ${escapeHTML(s.manager || '')} ${s.phone ? `<a class="mini-link" href="tel:${escapeHTML(s.phone.replace(/[^0-9+]/g, ''))}">${escapeHTML(s.phone)}</a>` : ''} ${s.email ? `<a class="mini-link" href="mailto:${escapeHTML(s.email)}">✉️ ${escapeHTML(s.email)}</a>` : ''}</div>` : ''}
           <div class="site-line">📦 <b>총 ${siteDeviceCount(s)}대</b>${siteDeviceCount(s) ? ` <span class="muted">(${escapeHTML(breakdownText(siteDevices(s), 'model'))})</span>` : ''}</div>
           ${siteDeviceCount(s) ? `<div class="site-line">🛡️ 입고 시 ${warrantyCountsHTML(wc)}</div>` : ''}
           ${s.kind === 'repair' && s.endDate ? `<div class="site-line">${repairWarrantyHTML(s)}</div>` : ''}
@@ -710,6 +714,7 @@ function renderMenu() {
     </button>`;
   viewEl.innerHTML = `
     <section class="card menu-list">
+      ${item('contacts', '📇', '거래처 · 담당자', `${state.contacts.length}곳 · 연락처, 이메일, 주소 관리`)}
       ${item('logs', '📒', '업무일지', '날짜별 일지 목록과 검색')}
       ${item('stats', '📊', '통계', '근무시간, 수리·생산 현황, 무상/유상')}
       ${item('settings', '⚙️', '설정 · 백업', '기본 근무시간, 무상기간, 백업과 엑셀 내보내기')}
@@ -721,6 +726,129 @@ function renderMenu() {
     </section>
     <p class="hint" style="text-align:center">데이터는 이 기기에만 저장돼요. 설정 · 백업에서 자주 백업해 두세요.</p>`;
 }
+
+/* ---------- 거래처 · 담당자 ---------- */
+function renderContacts() {
+  const q = state.contactQuery.trim().toLowerCase();
+  const list = state.contacts
+    .map((c) => {
+      const rel = relatedRecords(c);
+      return { c, rel, last: rel.reduce((m, s) => (s.startDate > m ? s.startDate : m), '') };
+    })
+    .filter(({ c }) => !q || [c.company, c.manager, c.phone, c.email, c.address, c.memo].join(' ').toLowerCase().includes(q))
+    .sort((a, b) => b.last.localeCompare(a.last) || (a.c.company || '').localeCompare(b.c.company || ''));
+  const tel = (p) => p.replace(/[^0-9+]/g, '');
+  const cards = list.map(({ c, rel, last }, i) => {
+    const rep = rel.filter((s) => s.kind === 'repair').length;
+    const prod = rel.length - rep;
+    const active = rel.filter((s) => s.kind === 'repair' && !s.endDate).length;
+    return `
+      <article class="contact-card" data-contact="${c.id}" style="--i:${Math.min(i, 12)}">
+        <div class="contact-top">
+          <span class="contact-avatar">${escapeHTML((c.manager || c.company || '?').trim().charAt(0))}</span>
+          <div class="contact-main">
+            <b>${escapeHTML(c.company || '(거래처명 없음)')}</b>
+            <span>👤 ${escapeHTML(c.manager || '담당자 미입력')}</span>
+          </div>
+          ${active ? `<span class="w-chip none">수리 중 ${active}</span>` : ''}
+        </div>
+        <div class="contact-links">
+          ${c.phone ? `<a class="mini-link" href="tel:${escapeHTML(tel(c.phone))}">📞 ${escapeHTML(c.phone)}</a>` : ''}
+          ${c.email ? `<a class="mini-link" href="mailto:${escapeHTML(c.email)}">✉️ ${escapeHTML(c.email)}</a>` : ''}
+        </div>
+        ${c.address ? `<div class="site-line">📍 ${escapeHTML(c.address)}</div>` : ''}
+        <div class="contact-meta">${rel.length ? `수리 ${rep}건 · 생산 ${prod}건 · 최근 ${fmtYMD(last)}` : '연결된 기록 없음'}</div>
+      </article>`;
+  }).join('');
+  viewEl.innerHTML = `
+    ${subHead('📇 거래처 · 담당자')}
+    <input id="contactSearch" class="search" type="search" placeholder="🔍 거래처, 담당자, 전화, 이메일 검색" value="${escapeHTML(state.contactQuery)}" />
+    <button class="btn btn-primary btn-block" data-action="new-contact" style="margin-bottom:12px">＋ 새 거래처</button>
+    <p class="hint">수리·생산 기록을 저장하면 처음 보는 담당자는 자동으로 여기에 추가돼요. 담당자 이름을 입력하면 연락처와 이메일이 자동으로 채워져요.</p>
+    ${cards || `<p class="empty">${q ? '검색 결과가 없어요.' : '아직 거래처가 없어요.'}</p>`}`;
+}
+
+const contactSheet = document.getElementById('contactSheet');
+const contactForm = document.getElementById('contactForm');
+let editingContactId = null;
+
+function openContactEditor(id) {
+  const c = id ? state.contacts.find((x) => x.id === id) : null;
+  editingContactId = c ? c.id : null;
+  const d = c || { company: '', manager: '', phone: '', email: '', address: '', memo: '' };
+  const rel = c ? relatedRecords(c).sort((a, b) => b.startDate.localeCompare(a.startDate)) : [];
+  contactForm.innerHTML = `
+    <div class="sheet-head">
+      <h2>${c ? `📇 ${escapeHTML(c.company || c.manager)}` : '📇 새 거래처'}</h2>
+      <button type="button" class="icon-btn" data-ct-close aria-label="닫기">✕</button>
+    </div>
+    <label class="field"><span>거래처 / 현장명 *</span><input name="company" required value="${escapeHTML(d.company)}" placeholder="예) 강남 OO빌딩, OO건설" /></label>
+    <div class="setting-row">
+      <label class="field"><span>담당자</span><input name="manager" value="${escapeHTML(d.manager)}" placeholder="이름" /></label>
+      <label class="field"><span>연락처</span><input name="phone" type="tel" inputmode="tel" value="${escapeHTML(d.phone)}" placeholder="010-0000-0000" /></label>
+    </div>
+    <label class="field"><span>이메일</span><input name="email" type="email" inputmode="email" autocapitalize="off" spellcheck="false" value="${escapeHTML(d.email)}" placeholder="name@company.com" /></label>
+    <label class="field"><span>주소</span><input name="address" value="${escapeHTML(d.address)}" placeholder="현장 / 회사 주소" /></label>
+    <label class="field"><span>메모</span><textarea name="memo" rows="2" placeholder="예) 오전에만 통화 가능, 세금계산서 이메일">${escapeHTML(d.memo || '')}</textarea></label>
+    ${rel.length ? `
+      <label class="check-row"><input type="checkbox" name="applyRelated" checked /> <span>관련 기록 ${rel.length}건에도 바뀐 내용 반영<small>담당자 · 연락처 · 이메일${rel.some((s) => s.kind === 'repair') ? ' · 주소' : ''}가 함께 바뀌어요</small></span></label>
+      <details class="bk-sec" open><summary>관련 기록 <b>${rel.length}</b></summary>
+        ${rel.slice(0, 30).map((s) => `<button type="button" class="bk-row ct-rec" data-ct-rec="${s.id}"><span>${KIND[s.kind].icon} ${escapeHTML(s.name)}</span><small>${fmtYMD(s.startDate)} ~ ${s.endDate ? fmtYMD(s.endDate) : KIND[s.kind].status[siteStatus(s)]} · ${(s.devices || []).filter(deviceFilled).length}대</small></button>`).join('')}
+      </details>` : ''}
+    <div class="sheet-actions">
+      ${c ? '<button type="button" class="btn btn-danger" data-ct-delete>삭제</button>' : '<span></span>'}
+      <button type="submit" class="btn btn-primary">저장</button>
+    </div>`;
+  contactSheet.showModal();
+  if (!c) contactForm.company.focus();
+}
+
+contactForm.addEventListener('submit', (ev) => {
+  ev.preventDefault();
+  const f = contactForm;
+  const v = Object.fromEntries(['company', 'manager', 'phone', 'email', 'address', 'memo'].map((k) => [k, f[k].value.trim()]));
+  if (!v.company) { f.company.focus(); return; }
+  if (v.email && !isEmail(v.email) && !confirm(`이메일 형식이 맞지 않아요: ${v.email}\n그래도 저장할까요?`)) { f.email.focus(); return; }
+  const dup = state.contacts.find((c) => c.id !== editingContactId && contactKey(c.company, c.manager) === contactKey(v.company, v.manager));
+  if (dup && !confirm(`'${v.company} · ${v.manager || '담당자 없음'}'은(는) 이미 있어요. 그래도 저장할까요?`)) return;
+  const old = state.contacts.find((c) => c.id === editingContactId);
+  let applied = 0;
+  if (old) {
+    const rel = relatedRecords(old);
+    if (f.applyRelated?.checked && rel.length) {
+      rel.forEach((s) => {
+        s.manager = v.manager; s.phone = v.phone; s.email = v.email;
+        if (s.kind === 'production') s.address = v.company;
+        else { s.name = v.company; if (v.address) s.address = v.address; }
+        s.updatedAt = Date.now();
+      });
+      applied = rel.length;
+      saveSites();
+    }
+    Object.assign(old, v, { updatedAt: Date.now() });
+  } else {
+    state.contacts.push({ id: uid(), ...v, createdAt: Date.now(), updatedAt: Date.now() });
+  }
+  saveContacts();
+  contactSheet.close();
+  render();
+  toast(old ? (applied ? `저장했어요 · 관련 기록 ${applied}건에도 반영` : '저장했어요') : `'${v.company}' 거래처를 추가했어요`, 2400);
+});
+contactForm.addEventListener('click', (ev) => {
+  if (ev.target.closest('[data-ct-close]')) { contactSheet.close(); return; }
+  const r = ev.target.closest('[data-ct-rec]');
+  if (r) { contactSheet.close(); openRecordEditor(r.dataset.ctRec); return; }
+  if (ev.target.closest('[data-ct-delete]')) {
+    const c = state.contacts.find((x) => x.id === editingContactId);
+    if (!c || !confirm(`'${c.company}' 거래처를 삭제할까요?\n(수리·생산 기록은 그대로 남아요)`)) return;
+    state.contacts = state.contacts.filter((x) => x.id !== c.id);
+    saveContacts();
+    contactSheet.close();
+    render();
+    toast('거래처를 삭제했어요');
+  }
+});
+contactSheet.addEventListener('click', (ev) => { if (ev.target === contactSheet) contactSheet.close(); });
 
 /* ---------- 업무일지 목록 ---------- */
 function renderLogs() {
@@ -1053,7 +1181,7 @@ let recOriginal = '';
 function normalizeRecord(r) {
   const kind = r.kind || 'repair';
   const devices = (r.devices || []).map((d) => ({ ...emptyDevice(null, kind), ...d, history: [...(d.history || [])] }));
-  return { ...r, kind, devices: devices.length ? devices : [emptyDevice(null, kind)] };
+  return { ...r, kind, email: r.email || '', devices: devices.length ? devices : [emptyDevice(null, kind)] };
 }
 
 /**
@@ -1159,10 +1287,12 @@ function renderSiteForm(restored) {
       <label class="field"><span>${k.mgrLabel}</span><input name="manager" value="${escapeHTML(d.manager)}" placeholder="이름 입력 → 자동 입력" autocomplete="off" /></label>
       <label class="field"><span>연락처</span><input name="phone" type="tel" inputmode="tel" value="${escapeHTML(d.phone)}" placeholder="010-0000-0000" autocomplete="off" /></label>
     </div>
+    <label class="field"><span>이메일</span><input name="email" type="email" inputmode="email" value="${escapeHTML(d.email || '')}" placeholder="name@company.com" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
     <div class="suggest" data-suggest="manager"></div>
     <label class="field"><span>${k.nameLabel} *</span><input name="name" required value="${escapeHTML(d.name)}" placeholder="${k.namePh}" autocomplete="off" /></label>
-    <div class="suggest" data-suggest="name"></div>
+    ${d.kind === 'repair' ? '<div class="suggest" data-suggest="name"></div>' : ''}
     <label class="field"><span>${k.addrLabel}</span><input name="address" value="${escapeHTML(d.address)}" placeholder="${k.addrPh}" autocomplete="off" /></label>
+    ${d.kind === 'production' ? '<div class="suggest" data-suggest="address"></div>' : ''}
 
     <fieldset class="card">
       <legend>${d.kind === 'repair' ? '수리 기간' : '생산 기간'}</legend>
@@ -1203,69 +1333,134 @@ function renderSiteForm(restored) {
   updateSiteDuration();
 }
 
-/* ---------- 담당자 / 현장 자동 입력 ---------- */
-const CONTACT_FIELDS = ['manager', 'name', 'address', 'phone'];
-let suggestions = { manager: [], name: [] };
+/* ---------- 담당자 / 거래처 자동 입력 ---------- */
+// 거래처(contact) 하나 = { company, manager, phone, email, address }
+// 수리: 거래처명 ↔ 현장명, 주소 ↔ 현장 주소 / 생산: 거래처명 ↔ 납품처
+const CONTACT_FIELDS = ['manager', 'company', 'address', 'phone', 'email'];
+let suggestions = {};
 
-/** 이전 기록에서 (담당자, 현장명, 주소, 연락처) 묶음을 모음. 최근 것 우선 */
+function isEmail(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v); }
+function contactCompanyOf(rec) { return ((rec.kind === 'production' ? rec.address : rec.name) || '').trim(); }
+function contactKey(company, manager) { return `${(company || '').trim().toLowerCase()}|${(manager || '').trim().toLowerCase()}`; }
+/** 폼 칸 → 거래처 항목 */
+function formMap(kind) {
+  return kind === 'production'
+    ? { manager: 'manager', address: 'company', phone: 'phone', email: 'email' }
+    : { manager: 'manager', name: 'company', address: 'address', phone: 'phone', email: 'email' };
+}
+function suggestFields(kind) { return kind === 'production' ? ['manager', 'address'] : ['manager', 'name']; }
+
+/** 이 거래처와 연결된 수리·생산 기록 */
+function relatedRecords(c, exceptId) {
+  const ck = (c.company || '').trim().toLowerCase();
+  const mk = (c.manager || '').trim().toLowerCase();
+  if (!ck && !mk) return [];
+  return state.sites.filter((s) => s.id !== exceptId
+    && contactCompanyOf(s).toLowerCase() === ck
+    && (!mk || (s.manager || '').trim().toLowerCase() === mk));
+}
+
+/** 거래처 목록 + 이전 기록에서 (담당자, 거래처, 주소, 연락처, 이메일) 묶음. 거래처 먼저, 그다음 최근 기록 */
 function contactBook(kind, excludeId) {
   const map = new Map();
+  state.contacts.forEach((c) => {
+    const rel = relatedRecords(c, excludeId);
+    const last = rel.reduce((m, s) => (s.startDate > m ? s.startDate : m), '');
+    map.set(contactKey(c.company, c.manager), { manager: c.manager || '', company: c.company || '', address: c.address || '', phone: c.phone || '', email: c.email || '', contactId: c.id, last, count: rel.length });
+  });
   state.sites
-    .filter((s) => s.kind === kind && s.id !== excludeId && (s.manager || s.address || s.phone))
+    .filter((s) => s.id !== excludeId && (s.manager || s.phone || s.email))
     .sort((a, b) => b.startDate.localeCompare(a.startDate))
     .forEach((s) => {
-      const c = { manager: (s.manager || '').trim(), name: (s.name || '').trim(), address: (s.address || '').trim(), phone: (s.phone || '').trim() };
-      const key = CONTACT_FIELDS.map((f) => c[f].toLowerCase()).join('|');
-      if (map.has(key)) map.get(key).count++;
-      else map.set(key, { ...c, last: s.startDate, count: 1 });
+      const company = contactCompanyOf(s);
+      const key = contactKey(company, s.manager);
+      if (map.has(key)) return;
+      map.set(key, { manager: (s.manager || '').trim(), company, address: s.kind === 'repair' ? (s.address || '').trim() : '', phone: (s.phone || '').trim(), email: (s.email || '').trim(), last: s.startDate, count: relatedRecords({ company, manager: s.manager }, excludeId).length });
     });
   return [...map.values()];
+}
+function currentOf(c, kind) {
+  const m = formMap(kind);
+  return Object.keys(m).every((f) => !c[m[f]] || c[m[f]] === siteForm[f].value.trim());
 }
 function renderSuggest(field) {
   const box = siteForm.querySelector(`[data-suggest=${field}]`);
   if (!box) return;
+  const kind = siteDraft.kind;
+  const key = formMap(kind)[field];
   const q = siteForm[field].value.trim().toLowerCase();
-  const list = q ? contactBook(siteDraft.kind, siteDraft.id).filter((c) => c[field].toLowerCase().includes(q)) : [];
-  // 이미 그대로 채워져 있으면 숨김
-  const same = (c) => CONTACT_FIELDS.every((f) => !c[f] || c[f] === siteForm[f].value.trim());
-  suggestions[field] = list.filter((c) => !same(c)).slice(0, 5);
+  const list = q ? contactBook(kind, siteDraft.id).filter((c) => c[key].toLowerCase().includes(q)) : [];
+  suggestions[field] = list.filter((c) => !currentOf(c, kind)).slice(0, 5);
   box.innerHTML = suggestions[field].map((c, i) => `
     <button type="button" class="suggest-item" data-fill="${field}" data-idx="${i}">
-      <b>👤 ${escapeHTML(c.manager || '(담당자 없음)')} · ${escapeHTML(c.name)}</b>
-      <small>${c.address ? `${KIND[siteDraft.kind].addrIcon} ${escapeHTML(c.address)} · ` : ''}${c.phone ? `📞 ${escapeHTML(c.phone)} · ` : ''}최근 ${fmtYMD(c.last)}${c.count > 1 ? ` · ${c.count}회` : ''}</small>
+      <b>${c.contactId ? '<span class="ct-badge">거래처</span>' : ''}👤 ${escapeHTML(c.manager || '(담당자 없음)')} · ${escapeHTML(c.company || '-')}</b>
+      <small>${[
+        c.address && kind === 'repair' ? `📍 ${escapeHTML(c.address)}` : '',
+        c.phone ? `📞 ${escapeHTML(c.phone)}` : '',
+        c.email ? `✉️ ${escapeHTML(c.email)}` : '',
+        c.last ? `최근 ${fmtYMD(c.last)}${c.count > 1 ? ` · ${c.count}회` : ''}` : '',
+      ].filter(Boolean).join(' · ')}</small>
     </button>`).join('');
-  if (suggestions[field].length) box.insertAdjacentHTML('afterbegin', `<span class="suggest-title">이전 기록에서 선택하면 자동으로 채워져요</span>`);
+  if (suggestions[field].length) box.insertAdjacentHTML('afterbegin', `<span class="suggest-title">선택하면 연락처 · 이메일까지 자동으로 채워져요</span>`);
 }
 function clearSuggest() {
   siteForm.querySelectorAll('[data-suggest]').forEach((b) => { b.innerHTML = ''; });
-  suggestions = { manager: [], name: [] };
+  suggestions = {};
 }
 /** 고른 묶음으로 채움. onlyEmpty 면 빈 칸만 */
 function fillContact(c, onlyEmpty) {
   let n = 0;
-  CONTACT_FIELDS.forEach((f) => {
+  Object.entries(formMap(siteDraft.kind)).forEach(([f, key]) => {
     const inp = siteForm[f];
-    if (!c[f] || inp.value.trim() === c[f]) return;
+    if (!c[key] || inp.value.trim() === c[key]) return;
     if (onlyEmpty && inp.value.trim()) return;
-    inp.value = c[f];
+    inp.value = c[key];
     inp.classList.remove('filled'); void inp.offsetWidth; inp.classList.add('filled');
     n++;
   });
+  c.label = c.company || c.manager;
   return n;
 }
-/** 이름을 다 입력했을 때: 정확히 일치하는 기록이 하나면 빈 칸 자동 채움 */
+/** 이름을 다 입력했을 때: 정확히 일치하는 게 하나면 빈 칸 자동 채움 */
 function autoFillContact(field) {
   const q = siteForm[field].value.trim().toLowerCase();
   if (!q) return;
-  const exact = contactBook(siteDraft.kind, siteDraft.id).filter((c) => c[field].toLowerCase() === q);
+  const key = formMap(siteDraft.kind)[field];
+  const exact = contactBook(siteDraft.kind, siteDraft.id).filter((c) => c[key].toLowerCase() === q);
   if (exact.length === 1) {
     const n = fillContact(exact[0], true);
-    if (n) { toast(`이전 기록에서 ${n}개 항목을 불러왔어요`); clearSuggest(); saveRecDraft(); }
+    if (n) { toast(`${exact[0].contactId ? '거래처' : '이전 기록'}에서 ${n}개 항목을 불러왔어요`); clearSuggest(); saveRecDraft(); }
   } else if (exact.length > 1) {
-    if (!suggestions[field].length) renderSuggest(field);
-    toast(`${field === 'manager' ? '담당 현장이' : '같은 이름의 기록이'} ${exact.length}곳이에요. 아래에서 골라주세요`, 2600);
+    if (!(suggestions[field] || []).length) renderSuggest(field);
+    toast(`${field === 'manager' ? '담당 거래처가' : '같은 이름의 담당자가'} ${exact.length}곳이에요. 아래에서 골라주세요`, 2600);
   }
 }
+
+/** 기록을 저장할 때: 처음 보는 담당자면 거래처에 추가, 있으면 빈 칸만 보완 */
+function upsertContactFromRecord(rec) {
+  const company = contactCompanyOf(rec);
+  const manager = (rec.manager || '').trim();
+  if (!manager && !rec.phone && !rec.email) return null;
+  const info = { phone: (rec.phone || '').trim(), email: (rec.email || '').trim(), address: rec.kind === 'repair' ? (rec.address || '').trim() : '' };
+  const cur = state.contacts.find((c) => contactKey(c.company, c.manager) === contactKey(company, manager));
+  if (!cur) {
+    state.contacts.push({ id: uid(), company, manager, ...info, memo: '', createdAt: Date.now(), updatedAt: Date.now() });
+    saveContacts();
+    return 'added';
+  }
+  let changed = false;
+  Object.entries(info).forEach(([f, v]) => { if (v && !cur[f]) { cur[f] = v; changed = true; } });
+  if (changed) { cur.updatedAt = Date.now(); saveContacts(); return 'updated'; }
+  return null;
+}
+/** 처음 실행 시 기존 기록으로 거래처 목록을 만듦 */
+function migrateContacts() {
+  if (Array.isArray(state.contacts)) return;
+  state.contacts = [];
+  [...state.sites].sort((a, b) => b.startDate.localeCompare(a.startDate)).forEach((s) => upsertContactFromRecord(s));
+  saveContacts();
+}
+migrateContacts();
 
 function readDevicesFromForm() {
   return [...siteForm.querySelectorAll('.device')].map((el, i) => {
@@ -1278,7 +1473,7 @@ function readDevicesFromForm() {
 function syncDraftFromForm() {
   const f = siteForm;
   Object.assign(siteDraft, {
-    name: f.name.value.trim(), address: f.address.value.trim(), manager: f.manager.value.trim(), phone: f.phone.value.trim(),
+    name: f.name.value.trim(), address: f.address.value.trim(), manager: f.manager.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(),
     startDate: f.startDate.value, endDate: f.endDate.value, memo: f.memo.value.trim(),
   });
   siteDraft.devices = readDevicesFromForm();
@@ -1365,7 +1560,7 @@ function findDuplicateSerials(draft) {
 }
 
 siteForm.addEventListener('input', (ev) => {
-  if (ev.target.name === 'manager' || ev.target.name === 'name') {
+  if (suggestFields(siteDraft.kind).includes(ev.target.name)) {
     clearSuggest();
     renderSuggest(ev.target.name);
   }
@@ -1373,7 +1568,7 @@ siteForm.addEventListener('input', (ev) => {
   if (!ev.target.dataset.rp) saveRecDraft();
 });
 siteForm.addEventListener('change', (ev) => {
-  if (ev.target.name === 'manager' || ev.target.name === 'name') autoFillContact(ev.target.name);
+  if (suggestFields(siteDraft.kind).includes(ev.target.name)) autoFillContact(ev.target.name);
   const f = ev.target.dataset.dev;
   if (SERIAL_FIELDS.includes(f) && ev.target.value.trim()) {
     autofillFromSerial(ev.target.closest('.device'), ev.target.value);
@@ -1390,9 +1585,9 @@ siteForm.addEventListener('keydown', (ev) => {
     if (next) next.focus();
     else { syncDraftFromForm(); siteDraft.devices.push(emptyDevice(siteDraft.devices.at(-1), siteDraft.kind)); rerenderDevices(true); }
   }
-  if (ev.key === 'Enter' && (ev.target.name === 'manager' || ev.target.name === 'name')) {
+  if (ev.key === 'Enter' && suggestFields(siteDraft.kind).includes(ev.target.name)) {
     ev.preventDefault();
-    if (suggestions[ev.target.name].length === 1) siteForm.querySelector(`[data-fill=${ev.target.name}]`).click();
+    if ((suggestions[ev.target.name] || []).length === 1) siteForm.querySelector(`[data-fill=${ev.target.name}]`).click();
     else autoFillContact(ev.target.name);
     return;
   }
@@ -1412,7 +1607,7 @@ siteForm.addEventListener('click', (ev) => {
     const n = fillContact(c, false);
     clearSuggest();
     saveRecDraft();
-    toast(n ? `'${c.name}' 정보를 채웠어요` : '이미 같은 내용이에요');
+    toast(n ? `'${c.label}' 정보를 채웠어요` : '이미 같은 내용이에요');
     if (!siteForm.name.value.trim()) siteForm.name.focus();
     return;
   }
@@ -1520,6 +1715,7 @@ siteForm.addEventListener('submit', (ev) => {
   if (!d.name) { siteForm.name.focus(); return; }
   if (!d.startDate) { siteForm.startDate.focus(); return; }
   if (d.endDate && d.endDate < d.startDate) { alert(`${k.endLabel}이 ${k.startLabel}보다 빨라요.`); return; }
+  if (d.email && !isEmail(d.email) && !confirm(`이메일 형식이 맞지 않아요: ${d.email}\n그래도 저장할까요?`)) { siteForm.email.focus(); return; }
 
   const devices = d.devices.filter((x) => deviceFilled(x) || (x.history || []).length);
   const dups = findDuplicateSerials({ ...d, devices });
@@ -1533,11 +1729,13 @@ siteForm.addEventListener('submit', (ev) => {
   else state.sites = state.sites.map((s) => (s.id === rec.id ? rec : s));
   rec.updatedAt = Date.now();
   saveSites();
+  const ct = upsertContactFromRecord(rec);
   localStorage.removeItem(DRAFT_REC_KEY);
   siteEditor.close();
   if (state.view === 'calendar') state.month = startOfMonth(fromKey(rec.startDate));
   render();
-  toast(isNew ? `${k.addBtn} 완료 · 제품 ${devices.length}대` : '저장했어요');
+  const msg = isNew ? `${k.addBtn} 완료 · 제품 ${devices.length}대` : '저장했어요';
+  toast(ct === 'added' ? `${msg} · 거래처에 '${rec.manager || contactCompanyOf(rec)}' 추가` : ct === 'updated' ? `${msg} · 거래처 정보 보완` : msg, 2600);
 });
 siteEditor.addEventListener('click', (ev) => { if (ev.target === siteEditor) closeRecordEditor(); });
 siteEditor.addEventListener('cancel', (ev) => { ev.preventDefault(); closeRecordEditor(); });
@@ -1568,7 +1766,7 @@ function toCSV(rows) {
   return '﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n'); // BOM: 엑셀 한글 깨짐 방지
 }
 function backupPayload() {
-  const data = { app: 'worklog', version: 3, exportedAt: new Date().toISOString(), settings: state.settings, entries: state.entries, sites: state.sites };
+  const data = { app: 'worklog', version: 4, exportedAt: new Date().toISOString(), settings: state.settings, entries: state.entries, sites: state.sites, contacts: state.contacts };
   return { name: `${FILE_PREFIX.backup}_${fileStamp()}.json`, text: JSON.stringify(data, null, 2) };
 }
 function markBackedUp() { localStorage.setItem(LAST_BACKUP_KEY, String(Date.now())); }
@@ -1607,7 +1805,7 @@ function exportCSV() {
 function exportRecordsCSV(kind) {
   const k = KIND[kind];
   const isRep = kind === 'repair';
-  const head = [k.nameLabel, k.addrLabel, k.mgrLabel, '연락처', k.startLabel, k.endLabel, '상태', '기간(일)', '총 대수', '제품번호', '제품명', '카메라 제조사', '카메라 S/N', '라우터 S/N'];
+  const head = [k.nameLabel, k.addrLabel, k.mgrLabel, '연락처', '이메일', k.startLabel, k.endLabel, '상태', '기간(일)', '총 대수', '제품번호', '제품명', '카메라 제조사', '카메라 S/N', '라우터 S/N'];
   if (!isRep) head.push('유심 번호');
   head.push('라우터 개통일', '무상 종료일', '무상/유상');
   if (isRep) head.push('수리 보증 종료일', '증상/수리 내용');
@@ -1616,7 +1814,7 @@ function exportRecordsCSV(kind) {
   const wLabel = { free: '무상', paid: '유상', none: '개통일 미입력' };
   sitesOfKind(kind).sort((a, b) => a.startDate.localeCompare(b.startDate)).forEach((s) => {
     const devs = siteDevices(s);
-    const base = [s.name, s.address, s.manager, s.phone, s.startDate, s.endDate, k.status[siteStatus(s)], siteDays(s), devs.length];
+    const base = [s.name, s.address, s.manager, s.phone, s.email || '', s.startDate, s.endDate, k.status[siteStatus(s)], siteDays(s), devs.length];
     if (!devs.length) rows.push([...base, ...Array(head.length - base.length - 1).fill(''), s.memo]);
     devs.forEach((d, i) => {
       const w = warrantyInfo(d, warrantyRef(s), s.id);
@@ -1652,7 +1850,8 @@ function openBackupPreview(file) {
     const entries = Object.fromEntries(Object.entries(data.entries)
       .filter(([k, e]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && e && typeof e === 'object')
       .map(([k, e]) => [k, { ...e, date: k }]));
-    pendingBackup = { fileName: file.name, exportedAt: data.exportedAt, settings: data.settings, entries, sites };
+    const contacts = (Array.isArray(data.contacts) ? data.contacts : []).filter((c) => c && c.id && (c.company || c.manager));
+    pendingBackup = { fileName: file.name, exportedAt: data.exportedAt, settings: data.settings, entries, sites, contacts };
     renderBackupPreview();
     backupSheet.showModal();
   };
@@ -1696,12 +1895,15 @@ function renderBackupPreview() {
       <div class="stat"><b>${rep.length}건</b><span>수리 · ${devs(rep)}대</span></div>
       <div class="stat"><b>${prod.length}건</b><span>생산 · ${devs(prod)}대</span></div>
     </div>
+    ${b.contacts.length ? `<p class="hint" style="margin:8px 0 0">거래처 · 담당자 ${b.contacts.length}곳</p>` : ''}
     ${dates.length ? `<p class="hint">일지 기간: ${fmtYMD(dates[0])} ~ ${fmtYMD(dates.at(-1))}</p>` : ''}
     <p class="hint" style="margin-bottom:6px">아래를 눌러 저장된 내용을 확인하세요.</p>
     ${section('🔧 수리', rep, recRow, true)}
     ${section('🏭 생산', prod, recRow)}
+    ${section('📇 거래처 · 담당자', [...b.contacts].sort((x, y) => (x.company || '').localeCompare(y.company || '')), (c) => `
+      <div class="bk-row"><span>📇 ${escapeHTML(c.company || '-')} · ${escapeHTML(c.manager || '')}</span><small>${escapeHTML(c.phone || c.email || '')}</small></div>`)}
     ${section('📒 업무일지', dates.slice().reverse().map((k) => b.entries[k]), entryRow)}
-    <div class="bk-compare">지금 이 기기: 일지 ${Object.keys(state.entries).length}개 · 수리 ${sitesOfKind('repair').length}건 · 생산 ${sitesOfKind('production').length}건</div>
+    <div class="bk-compare">지금 이 기기: 일지 ${Object.keys(state.entries).length}개 · 수리 ${sitesOfKind('repair').length}건 · 생산 ${sitesOfKind('production').length}건 · 거래처 ${state.contacts.length}곳</div>
     <div class="bk-actions">
       <button type="button" class="btn btn-primary btn-block" data-bk-apply="merge">합치기<small>지금 기록은 그대로 두고 백업 내용을 더해요</small></button>
       <button type="button" class="btn btn-danger btn-block" data-bk-apply="replace">백업으로 바꾸기<small>지금 기록을 지우고 백업 내용만 남겨요</small></button>
@@ -1716,6 +1918,7 @@ function applyBackup(mode) {
     if (!confirm('지금 이 기기에 있는 기록을 모두 지우고 백업 내용으로 바꿀까요?\n되돌릴 수 없으니, 필요하면 먼저 지금 기록을 백업하세요.')) return;
     state.entries = { ...b.entries };
     state.sites = [...b.sites];
+    state.contacts = [...b.contacts];
     if (b.settings) state.settings = { ...DEFAULT_SETTINGS, ...b.settings };
   } else {
     // 같은 날짜 / 같은 기록이 양쪽에 있으면 더 최근에 고친 쪽을 남김
@@ -1729,8 +1932,14 @@ function applyBackup(mode) {
       if (!cur || (s.updatedAt || 0) >= (cur.updatedAt || 0)) byId.set(s.id, s);
     });
     state.sites = [...byId.values()];
+    const cById = new Map(state.contacts.map((c) => [c.id, c]));
+    b.contacts.forEach((c) => {
+      const cur = cById.get(c.id);
+      if (!cur || (c.updatedAt || 0) >= (cur.updatedAt || 0)) cById.set(c.id, c);
+    });
+    state.contacts = [...cById.values()];
   }
-  saveEntries(); saveSites(); saveSettings();
+  saveEntries(); saveSites(); saveContacts(); saveSettings();
   pendingBackup = null;
   backupSheet.close();
   render();
@@ -1748,7 +1957,7 @@ backupSheet.addEventListener('click', (ev) => {
 document.querySelectorAll('.tab[data-view]').forEach((t) => t.addEventListener('click', () => go(t.dataset.view)));
 
 viewEl.addEventListener('click', (ev) => {
-  if (ev.target.closest('a.mini-link')) return; // 지도 / 전화 링크
+  if (ev.target.closest('a.mini-link')) return; // 지도 / 전화 / 메일 링크
   const g = ev.target.closest('[data-go]');
   if (g) {
     if (g.dataset.filterGo) state.recFilter[g.dataset.go] = g.dataset.filterGo;
@@ -1757,6 +1966,8 @@ viewEl.addEventListener('click', (ev) => {
   }
   const site = ev.target.closest('[data-site]');
   if (site) { openRecordEditor(site.dataset.site); return; }
+  const ctc = ev.target.closest('[data-contact]');
+  if (ctc) { openContactEditor(ctc.dataset.contact); return; }
   const entry = ev.target.closest('[data-entry]');
   if (entry) { openEditor(entry.dataset.entry); return; }
   const day = ev.target.closest('.cal-day[data-date]');
@@ -1774,6 +1985,7 @@ viewEl.addEventListener('click', (ev) => {
     case 'next-month': state.month = new Date(state.month.getFullYear(), state.month.getMonth() + 1, 1); state.monthDir = 'next'; render(); break;
     case 'this-month': state.month = startOfMonth(new Date()); render(); break;
     case 'new-repair': openRecordEditor(null, 'repair'); break;
+    case 'new-contact': openContactEditor(null); break;
     case 'new-production': openRecordEditor(null, 'production'); break;
     case 'write-today': case 'edit-today': openEditor(todayKey()); break;
     case 'edit-yesterday': openEditor(addDaysKey(todayKey(), -1)); break;
@@ -1787,8 +1999,8 @@ viewEl.addEventListener('click', (ev) => {
     case 'export-csv': exportCSV(); break;
     case 'export-records-csv': exportRecordsCSV(a.dataset.kind); break;
     case 'wipe':
-      if (confirm('모든 일지와 수리·생산 기록을 삭제할까요? 되돌릴 수 없어요.')) {
-        state.entries = {}; state.sites = []; saveEntries(); saveSites(); render(); toast('모두 삭제했어요');
+      if (confirm('모든 일지, 수리·생산 기록, 거래처를 삭제할까요? 되돌릴 수 없어요.')) {
+        state.entries = {}; state.sites = []; state.contacts = []; saveEntries(); saveSites(); saveContacts(); render(); toast('모두 삭제했어요');
       }
       break;
   }
@@ -1810,6 +2022,7 @@ function keepFocus(id) {
 }
 viewEl.addEventListener('input', (ev) => {
   if (ev.target.id === 'searchInput') { state.query = ev.target.value; keepFocus('searchInput'); }
+  if (ev.target.id === 'contactSearch') { state.contactQuery = ev.target.value; keepFocus('contactSearch'); }
   if (ev.target.id === 'recSearch') {
     const kind = ev.target.dataset.kind;
     state.recQuery[kind] = ev.target.value;
@@ -1847,7 +2060,7 @@ viewEl.addEventListener('submit', (ev) => {
   toast('설정을 저장했어요');
 });
 
-function anyDialogOpen() { return editor.open || siteEditor.open || daySheet.open || backupSheet.open; }
+function anyDialogOpen() { return editor.open || siteEditor.open || daySheet.open || backupSheet.open || contactSheet.open; }
 
 // 근무 중일 때 홈의 경과 시간 갱신
 setInterval(() => {
