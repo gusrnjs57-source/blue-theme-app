@@ -63,6 +63,7 @@ const state = {
   sites: loadJSON(SITES_KEY, []),
   contacts: loadJSON(CONTACTS_KEY, null),     // 거래처 · 담당자 (null 이면 아직 한 번도 안 만듦)
   contactQuery: '',
+  contactKind: 'repair',
   settings: { ...DEFAULT_SETTINGS, ...loadJSON(SETTINGS_KEY, {}) },
   view: 'home',
   month: startOfMonth(new Date()),
@@ -714,7 +715,7 @@ function renderMenu() {
     </button>`;
   viewEl.innerHTML = `
     <section class="card menu-list">
-      ${item('contacts', '📇', '거래처 · 담당자', `${state.contacts.length}곳 · 연락처, 이메일, 주소 관리`)}
+      ${item('contacts', '📇', '거래처 · 담당자', `수리 ${state.contacts.filter((c) => c.kind === 'repair').length}곳 · 생산 ${state.contacts.filter((c) => c.kind === 'production').length}곳 · 마지막 수리일, 연락처, 이메일`)}
       ${item('logs', '📒', '업무일지', '날짜별 일지 목록과 검색')}
       ${item('stats', '📊', '통계', '근무시간, 수리·생산 현황, 무상/유상')}
       ${item('settings', '⚙️', '설정 · 백업', '기본 근무시간, 무상기간, 백업과 엑셀 내보내기')}
@@ -730,18 +731,20 @@ function renderMenu() {
 /* ---------- 거래처 · 담당자 ---------- */
 function renderContacts() {
   const q = state.contactQuery.trim().toLowerCase();
+  const kind = state.contactKind;
+  const count = (k) => state.contacts.filter((c) => c.kind === k).length;
   const list = state.contacts
+    .filter((c) => c.kind === kind)
     .map((c) => {
       const rel = relatedRecords(c);
-      return { c, rel, last: rel.reduce((m, s) => (s.startDate > m ? s.startDate : m), '') };
+      const lastRec = latestRecord(rel);
+      return { c, rel, lastRec, last: lastRec ? (lastRec.endDate || lastRec.startDate) : '' };
     })
     .filter(({ c }) => !q || [c.company, c.manager, c.phone, c.email, c.address, c.memo].join(' ').toLowerCase().includes(q))
     .sort((a, b) => b.last.localeCompare(a.last) || (a.c.company || '').localeCompare(b.c.company || ''));
   const tel = (p) => p.replace(/[^0-9+]/g, '');
-  const cards = list.map(({ c, rel, last }, i) => {
-    const rep = rel.filter((s) => s.kind === 'repair').length;
-    const prod = rel.length - rep;
-    const active = rel.filter((s) => s.kind === 'repair' && !s.endDate).length;
+  const cards = list.map(({ c, rel, lastRec }, i) => {
+    const active = rel.filter((s) => siteStatus(s) === 'active').length;
     return `
       <article class="contact-card" data-contact="${c.id}" style="--i:${Math.min(i, 12)}">
         <div class="contact-top">
@@ -750,21 +753,25 @@ function renderContacts() {
             <b>${escapeHTML(c.company || '(거래처명 없음)')}</b>
             <span>👤 ${escapeHTML(c.manager || '담당자 미입력')}</span>
           </div>
-          ${active ? `<span class="w-chip none">수리 중 ${active}</span>` : ''}
+          ${active ? `<span class="w-chip none">${KIND[kind].status.active} ${active}</span>` : ''}
         </div>
         <div class="contact-links">
           ${c.phone ? `<a class="mini-link" href="tel:${escapeHTML(tel(c.phone))}">📞 ${escapeHTML(c.phone)}</a>` : ''}
           ${c.email ? `<a class="mini-link" href="mailto:${escapeHTML(c.email)}">✉️ ${escapeHTML(c.email)}</a>` : ''}
         </div>
         ${c.address ? `<div class="site-line">📍 ${escapeHTML(c.address)}</div>` : ''}
-        <div class="contact-meta">${rel.length ? `수리 ${rep}건 · 생산 ${prod}건 · 최근 ${fmtYMD(last)}` : '연결된 기록 없음'}</div>
+        <div class="contact-meta">${lastRec ? `<b>${lastDoneText(lastRec)}</b><span>${escapeHTML(lastRec.name)} · 총 ${rel.length}건</span>` : `<span>아직 ${KIND[kind].label} 기록 없음</span>`}</div>
       </article>`;
   }).join('');
   viewEl.innerHTML = `
     ${subHead('📇 거래처 · 담당자')}
+    <div class="seg">
+      <button type="button" class="seg-btn ${kind === 'repair' ? 'on' : ''}" data-ctkind="repair">🔧 수리 거래처 ${count('repair')}</button>
+      <button type="button" class="seg-btn ${kind === 'production' ? 'on' : ''}" data-ctkind="production">🏭 생산 거래처 ${count('production')}</button>
+    </div>
     <input id="contactSearch" class="search" type="search" placeholder="🔍 거래처, 담당자, 전화, 이메일 검색" value="${escapeHTML(state.contactQuery)}" />
-    <button class="btn btn-primary btn-block" data-action="new-contact" style="margin-bottom:12px">＋ 새 거래처</button>
-    <p class="hint">수리·생산 기록을 저장하면 처음 보는 담당자는 자동으로 여기에 추가돼요. 담당자 이름을 입력하면 연락처와 이메일이 자동으로 채워져요.</p>
+    <button class="btn btn-primary btn-block ${kind === 'production' ? 'alt' : ''}" data-action="new-contact" style="margin-bottom:12px">＋ 새 ${KIND[kind].label} 거래처</button>
+    <p class="hint">${KIND[kind].label} 거래처는 ${KIND[kind].label} 입력에서만 자동 입력돼요. ${KIND[kind].label} 기록을 저장하면 처음 보는 담당자는 자동으로 추가돼요.</p>
     ${cards || `<p class="empty">${q ? '검색 결과가 없어요.' : '아직 거래처가 없어요.'}</p>`}`;
 }
 
@@ -775,14 +782,16 @@ let editingContactId = null;
 function openContactEditor(id) {
   const c = id ? state.contacts.find((x) => x.id === id) : null;
   editingContactId = c ? c.id : null;
-  const d = c || { company: '', manager: '', phone: '', email: '', address: '', memo: '' };
+  const d = c || { kind: state.contactKind, company: '', manager: '', phone: '', email: '', address: '', memo: '' };
+  const k = KIND[d.kind];
   const rel = c ? relatedRecords(c).sort((a, b) => b.startDate.localeCompare(a.startDate)) : [];
   contactForm.innerHTML = `
     <div class="sheet-head">
-      <h2>${c ? `📇 ${escapeHTML(c.company || c.manager)}` : '📇 새 거래처'}</h2>
+      <h2>${c ? `📇 ${escapeHTML(c.company || c.manager)}` : `📇 새 ${k.label} 거래처`}</h2>
       <button type="button" class="icon-btn" data-ct-close aria-label="닫기">✕</button>
     </div>
-    <label class="field"><span>거래처 / 현장명 *</span><input name="company" required value="${escapeHTML(d.company)}" placeholder="예) 강남 OO빌딩, OO건설" /></label>
+    <p class="ct-kind ${d.kind}">${k.icon} ${k.label} 거래처</p>
+    <label class="field"><span>${d.kind === 'production' ? '납품처 *' : '거래처 / 현장명 *'}</span><input name="company" required value="${escapeHTML(d.company)}" placeholder="예) 강남 OO빌딩, OO건설" /></label>
     <div class="setting-row">
       <label class="field"><span>담당자</span><input name="manager" value="${escapeHTML(d.manager)}" placeholder="이름" /></label>
       <label class="field"><span>연락처</span><input name="phone" type="tel" inputmode="tel" value="${escapeHTML(d.phone)}" placeholder="010-0000-0000" /></label>
@@ -791,7 +800,8 @@ function openContactEditor(id) {
     <label class="field"><span>주소</span><input name="address" value="${escapeHTML(d.address)}" placeholder="현장 / 회사 주소" /></label>
     <label class="field"><span>메모</span><textarea name="memo" rows="2" placeholder="예) 오전에만 통화 가능, 세금계산서 이메일">${escapeHTML(d.memo || '')}</textarea></label>
     ${rel.length ? `
-      <label class="check-row"><input type="checkbox" name="applyRelated" checked /> <span>관련 기록 ${rel.length}건에도 바뀐 내용 반영<small>담당자 · 연락처 · 이메일${rel.some((s) => s.kind === 'repair') ? ' · 주소' : ''}가 함께 바뀌어요</small></span></label>
+      <div class="ct-last">${lastDoneText(rel[0])}<small>${escapeHTML(rel[0].name)}</small></div>
+      <label class="check-row"><input type="checkbox" name="applyRelated" checked /> <span>관련 ${k.label} 기록 ${rel.length}건에도 바뀐 내용 반영<small>담당자 · 연락처 · 이메일${d.kind === 'repair' ? ' · 주소' : ''}가 함께 바뀌어요</small></span></label>
       <details class="bk-sec" open><summary>관련 기록 <b>${rel.length}</b></summary>
         ${rel.slice(0, 30).map((s) => `<button type="button" class="bk-row ct-rec" data-ct-rec="${s.id}"><span>${KIND[s.kind].icon} ${escapeHTML(s.name)}</span><small>${fmtYMD(s.startDate)} ~ ${s.endDate ? fmtYMD(s.endDate) : KIND[s.kind].status[siteStatus(s)]} · ${(s.devices || []).filter(deviceFilled).length}대</small></button>`).join('')}
       </details>` : ''}
@@ -809,7 +819,8 @@ contactForm.addEventListener('submit', (ev) => {
   const v = Object.fromEntries(['company', 'manager', 'phone', 'email', 'address', 'memo'].map((k) => [k, f[k].value.trim()]));
   if (!v.company) { f.company.focus(); return; }
   if (v.email && !isEmail(v.email) && !confirm(`이메일 형식이 맞지 않아요: ${v.email}\n그래도 저장할까요?`)) { f.email.focus(); return; }
-  const dup = state.contacts.find((c) => c.id !== editingContactId && contactKey(c.company, c.manager) === contactKey(v.company, v.manager));
+  const kind = state.contacts.find((c) => c.id === editingContactId)?.kind || state.contactKind;
+  const dup = state.contacts.find((c) => c.id !== editingContactId && c.kind === kind && contactKey(c.company, c.manager) === contactKey(v.company, v.manager));
   if (dup && !confirm(`'${v.company} · ${v.manager || '담당자 없음'}'은(는) 이미 있어요. 그래도 저장할까요?`)) return;
   const old = state.contacts.find((c) => c.id === editingContactId);
   let applied = 0;
@@ -827,12 +838,12 @@ contactForm.addEventListener('submit', (ev) => {
     }
     Object.assign(old, v, { updatedAt: Date.now() });
   } else {
-    state.contacts.push({ id: uid(), ...v, createdAt: Date.now(), updatedAt: Date.now() });
+    state.contacts.push({ id: uid(), kind, ...v, createdAt: Date.now(), updatedAt: Date.now() });
   }
   saveContacts();
   contactSheet.close();
   render();
-  toast(old ? (applied ? `저장했어요 · 관련 기록 ${applied}건에도 반영` : '저장했어요') : `'${v.company}' 거래처를 추가했어요`, 2400);
+  toast(old ? (applied ? `저장했어요 · 관련 기록 ${applied}건에도 반영` : '저장했어요') : `'${v.company}' ${KIND[kind].label} 거래처를 추가했어요`, 2400);
 });
 contactForm.addEventListener('click', (ev) => {
   if (ev.target.closest('[data-ct-close]')) { contactSheet.close(); return; }
@@ -1356,26 +1367,43 @@ function relatedRecords(c, exceptId) {
   const mk = (c.manager || '').trim().toLowerCase();
   if (!ck && !mk) return [];
   return state.sites.filter((s) => s.id !== exceptId
+    && (!c.kind || s.kind === c.kind)
     && contactCompanyOf(s).toLowerCase() === ck
     && (!mk || (s.manager || '').trim().toLowerCase() === mk));
+}
+
+/** 가장 최근 기록 (입고/시작일 기준) */
+function latestRecord(list) {
+  return list.reduce((m, s) => (!m || s.startDate > m.startDate ? s : m), null);
+}
+/** '마지막 수리 26.11.10 출고' 같은 한 줄 */
+function lastDoneText(rec) {
+  if (!rec) return '';
+  if (rec.kind === 'production') {
+    return rec.endDate ? `🏭 마지막 생산 ${fmtYMD(rec.endDate)} 완료` : `🏭 마지막 생산 ${fmtYMD(rec.startDate)} 시작 · 생산 중`;
+  }
+  return rec.endDate
+    ? `🔧 마지막 수리 ${fmtYMD(rec.endDate)} 출고 (${fmtYMD(rec.startDate)} 입고)`
+    : `🔧 마지막 수리 ${fmtYMD(rec.startDate)} 입고 · 수리 중`;
 }
 
 /** 거래처 목록 + 이전 기록에서 (담당자, 거래처, 주소, 연락처, 이메일) 묶음. 거래처 먼저, 그다음 최근 기록 */
 function contactBook(kind, excludeId) {
   const map = new Map();
-  state.contacts.forEach((c) => {
+  state.contacts.filter((c) => c.kind === kind).forEach((c) => {
     const rel = relatedRecords(c, excludeId);
-    const last = rel.reduce((m, s) => (s.startDate > m ? s.startDate : m), '');
-    map.set(contactKey(c.company, c.manager), { manager: c.manager || '', company: c.company || '', address: c.address || '', phone: c.phone || '', email: c.email || '', contactId: c.id, last, count: rel.length });
+    const lastRec = latestRecord(rel);
+    map.set(contactKey(c.company, c.manager), { manager: c.manager || '', company: c.company || '', address: c.address || '', phone: c.phone || '', email: c.email || '', contactId: c.id, lastRec, count: rel.length });
   });
   state.sites
-    .filter((s) => s.id !== excludeId && (s.manager || s.phone || s.email))
+    .filter((s) => s.kind === kind && s.id !== excludeId && (s.manager || s.phone || s.email))
     .sort((a, b) => b.startDate.localeCompare(a.startDate))
     .forEach((s) => {
       const company = contactCompanyOf(s);
       const key = contactKey(company, s.manager);
       if (map.has(key)) return;
-      map.set(key, { manager: (s.manager || '').trim(), company, address: s.kind === 'repair' ? (s.address || '').trim() : '', phone: (s.phone || '').trim(), email: (s.email || '').trim(), last: s.startDate, count: relatedRecords({ company, manager: s.manager }, excludeId).length });
+      const rel = relatedRecords({ kind, company, manager: s.manager }, excludeId);
+      map.set(key, { manager: (s.manager || '').trim(), company, address: s.kind === 'repair' ? (s.address || '').trim() : '', phone: (s.phone || '').trim(), email: (s.email || '').trim(), lastRec: latestRecord(rel), count: rel.length });
     });
   return [...map.values()];
 }
@@ -1398,8 +1426,8 @@ function renderSuggest(field) {
         c.address && kind === 'repair' ? `📍 ${escapeHTML(c.address)}` : '',
         c.phone ? `📞 ${escapeHTML(c.phone)}` : '',
         c.email ? `✉️ ${escapeHTML(c.email)}` : '',
-        c.last ? `최근 ${fmtYMD(c.last)}${c.count > 1 ? ` · ${c.count}회` : ''}` : '',
       ].filter(Boolean).join(' · ')}</small>
+      ${c.lastRec ? `<small class="suggest-last">${lastDoneText(c.lastRec)}${c.count > 1 ? ` · 총 ${c.count}회` : ''}</small>` : ''}
     </button>`).join('');
   if (suggestions[field].length) box.insertAdjacentHTML('afterbegin', `<span class="suggest-title">선택하면 연락처 · 이메일까지 자동으로 채워져요</span>`);
 }
@@ -1442,9 +1470,9 @@ function upsertContactFromRecord(rec) {
   const manager = (rec.manager || '').trim();
   if (!manager && !rec.phone && !rec.email) return null;
   const info = { phone: (rec.phone || '').trim(), email: (rec.email || '').trim(), address: rec.kind === 'repair' ? (rec.address || '').trim() : '' };
-  const cur = state.contacts.find((c) => contactKey(c.company, c.manager) === contactKey(company, manager));
+  const cur = state.contacts.find((c) => c.kind === rec.kind && contactKey(c.company, c.manager) === contactKey(company, manager));
   if (!cur) {
-    state.contacts.push({ id: uid(), company, manager, ...info, memo: '', createdAt: Date.now(), updatedAt: Date.now() });
+    state.contacts.push({ id: uid(), kind: rec.kind, company, manager, ...info, memo: '', createdAt: Date.now(), updatedAt: Date.now() });
     saveContacts();
     return 'added';
   }
@@ -1455,7 +1483,18 @@ function upsertContactFromRecord(rec) {
 }
 /** 처음 실행 시 기존 기록으로 거래처 목록을 만듦 */
 function migrateContacts() {
-  if (Array.isArray(state.contacts)) return;
+  if (Array.isArray(state.contacts)) {
+    // 이전 버전: 수리/생산 구분이 없던 거래처 → 관련 기록 종류로 나눔 (둘 다면 양쪽에)
+    if (!state.contacts.some((c) => !c.kind)) return;
+    state.contacts = state.contacts.flatMap((c) => {
+      if (c.kind) return [c];
+      const kinds = [...new Set(relatedRecords(c).map((s) => s.kind))];
+      if (!kinds.length) kinds.push('repair');
+      return kinds.map((kind, i) => ({ ...c, kind, id: i ? uid() : c.id }));
+    });
+    saveContacts();
+    return;
+  }
   state.contacts = [];
   [...state.sites].sort((a, b) => b.startDate.localeCompare(a.startDate)).forEach((s) => upsertContactFromRecord(s));
   saveContacts();
@@ -1901,7 +1940,7 @@ function renderBackupPreview() {
     ${section('🔧 수리', rep, recRow, true)}
     ${section('🏭 생산', prod, recRow)}
     ${section('📇 거래처 · 담당자', [...b.contacts].sort((x, y) => (x.company || '').localeCompare(y.company || '')), (c) => `
-      <div class="bk-row"><span>📇 ${escapeHTML(c.company || '-')} · ${escapeHTML(c.manager || '')}</span><small>${escapeHTML(c.phone || c.email || '')}</small></div>`)}
+      <div class="bk-row"><span>${c.kind ? KIND[c.kind].icon : '📇'} ${escapeHTML(c.company || '-')} · ${escapeHTML(c.manager || '')}</span><small>${escapeHTML(c.phone || c.email || '')}</small></div>`)}
     ${section('📒 업무일지', dates.slice().reverse().map((k) => b.entries[k]), entryRow)}
     <div class="bk-compare">지금 이 기기: 일지 ${Object.keys(state.entries).length}개 · 수리 ${sitesOfKind('repair').length}건 · 생산 ${sitesOfKind('production').length}건 · 거래처 ${state.contacts.length}곳</div>
     <div class="bk-actions">
@@ -1939,6 +1978,7 @@ function applyBackup(mode) {
     });
     state.contacts = [...cById.values()];
   }
+  migrateContacts();
   saveEntries(); saveSites(); saveContacts(); saveSettings();
   pendingBackup = null;
   backupSheet.close();
@@ -1972,6 +2012,8 @@ viewEl.addEventListener('click', (ev) => {
   if (entry) { openEditor(entry.dataset.entry); return; }
   const day = ev.target.closest('.cal-day[data-date]');
   if (day) { openDaySheet(day.dataset.date); return; }
+  const ctk = ev.target.closest('[data-ctkind]');
+  if (ctk) { state.contactKind = ctk.dataset.ctkind; render(); return; }
   const filter = ev.target.closest('[data-filter]');
   if (filter) { state.recFilter[state.view] = filter.dataset.filter; render(); return; }
   const cm = ev.target.closest('[data-calmode]');

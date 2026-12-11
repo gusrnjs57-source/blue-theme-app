@@ -699,3 +699,13 @@ dialog.sheet::backdrop { animation: fadeIn 0.2s ease; }
 .check-row small { font-weight: 400; color: var(--muted); margin-top: 2px; }
 button.bk-row.ct-rec { width: 100%; background: none; border: 0; border-top: 1px solid var(--line); color: inherit; font: inherit; text-align: left; cursor: pointer; }
 #contactForm { overflow-x: hidden; }
+
+/* ---------- v9: 수리/생산 거래처 구분, 마지막 날짜 ---------- */
+.suggest-item .suggest-last { display: block; margin-top: 3px; color: var(--blue-700); font-weight: 600; }
+.contact-meta { display: flex; flex-direction: column; gap: 2px; }
+.contact-meta b { color: var(--blue-700); font-size: 0.85rem; }
+.contact-meta span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ct-kind { display: inline-block; margin: -4px 0 10px; padding: 3px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; background: var(--blue-100); color: var(--blue-700); }
+.ct-kind.production { background: #efe6ff; color: #6b3fd1; }
+.ct-last { display: flex; flex-direction: column; padding: 10px 12px; margin: 4px 0 8px; border-radius: 12px; border: 1px solid var(--line); font-weight: 700; color: var(--blue-700); font-size: 0.9rem; }
+.ct-last small { font-weight: 400; color: var(--muted); margin-top: 2px; }
