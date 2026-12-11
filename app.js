@@ -117,8 +117,8 @@ function todayCardHTML() {
   let headline, range;
   if (e?.start && !e?.end) {
     const running = workedMinutes({ ...e, end: nowHM() });
-    headline = `근무 중 · ${fmtLong(running)}`;
-    range = `${e.start} 출근`;
+    headline = fmtLong(running);
+    range = `근무 중 · ${e.start} 출근`;
   } else if (e?.start && e?.end) {
     headline = fmtLong(min);
     range = `${e.start} ~ ${e.end} · 휴게 ${e.breakMin || 0}분`;
@@ -159,7 +159,7 @@ function renderCalendar() {
     const min = workedMinutes(e);
     const cls = ['cal-day'];
     if (d.getMonth() !== m.getMonth()) cls.push('other');
-    if (k === tKey) cls.push('today');
+    if (k === tKey) cls.push('is-today');
     if (d.getDay() === 0) cls.push('sun');
     if (d.getDay() === 6) cls.push('sat');
 
