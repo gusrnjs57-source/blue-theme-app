@@ -897,3 +897,20 @@ dialog.dp[open] .dp-card { animation: fadeUp 0.18s ease both; }
 .tl-main small { color: var(--muted); font-size: 0.78rem; overflow-wrap: anywhere; }
 .tl-row.move b { color: var(--blue-600); }
 .tl-row.warn b { color: #d2365a; }
+
+/* ---------- v18: 수리비 · 부가세 ---------- */
+.cost-card .free-row { margin-top: 0; }
+.cost-mode { margin-bottom: 10px; }
+.cost-mode .seg-btn { cursor: pointer; text-align: center; }
+.won-wrap { position: relative; display: block; }
+.field .won-wrap input { width: 100%; padding-right: 36px; text-align: right; font-size: 1.15rem; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--navy); }
+.won-wrap i { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-style: normal; font-weight: 800; color: var(--muted); }
+.cost-quick { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 10px; }
+.cost-quick .chip { padding: 6px 10px; font-size: 0.8rem; }
+.cost-sum { background: var(--blue-50); border-radius: 12px; padding: 8px 12px; margin-bottom: 12px; }
+.cost-sum > div { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; font-size: 0.88rem; color: var(--muted); }
+.cost-sum b { color: var(--navy); font-variant-numeric: tabular-nums; }
+.cost-sum .total { border-top: 1px dashed var(--line); margin-top: 4px; padding-top: 8px; }
+.cost-sum .total span { color: var(--navy); font-weight: 800; }
+.cost-sum .total b { font-size: 1.15rem; color: var(--blue-600); }
+.stat-cost { margin: 12px 0 0; }

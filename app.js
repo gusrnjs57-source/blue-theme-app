@@ -257,6 +257,19 @@ function emptyDevice(from, kind) {
   };
 }
 function deviceFilled(d) { return ['model', 'maker', 'cameraIp', 'camera', 'router', 'usim'].some((f) => d[f]); }
+/* ---------- 수리비 (부가세 10%) ---------- */
+const VAT_RATE = 0.1;
+function won(n) { return `${Math.round(Number(n) || 0).toLocaleString('ko-KR')}원`; }
+function parseWon(v) { const n = Number(String(v ?? '').replace(/[^\d]/g, '')); return Number.isFinite(n) ? n : 0; }
+/** cost: 입력 금액, mode: 'excl'(부가세 별도 = 공급가액 입력) | 'incl'(부가세 포함 금액 입력) */
+function costBreakdown(cost, mode) {
+  const amt = parseWon(cost);
+  if (!amt) return null;
+  if (mode === 'incl') { const supply = Math.round(amt / (1 + VAT_RATE)); return { supply, vat: amt - supply, total: amt }; }
+  const vat = Math.round(amt * VAT_RATE);
+  return { supply: amt, vat, total: amt + vat };
+}
+function costOf(rec) { return rec.kind === 'repair' && !rec.costFree ? costBreakdown(rec.cost, rec.costMode) : null; }
 const FAIL_DISP = { '': '처리 미정', site: '현장 반송', company: '회사 처리' };
 function failSummary(devs) {
   const f = devs.filter((d) => d.failed);
@@ -1066,6 +1079,7 @@ function renderRecords(kind) {
           ${s.address ? `<div class="site-line">${k.addrIcon} ${escapeHTML(s.address)}${kind === 'repair' ? ` <a class="mini-link" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(s.address)}">지도</a>` : ''}</div>` : ''}
           ${s.manager || s.phone || s.email ? `<div class="site-line">👤 ${escapeHTML(s.manager || '')} ${s.phone ? `<a class="mini-link" href="tel:${escapeHTML(s.phone.replace(/[^0-9+]/g, ''))}">${escapeHTML(s.phone)}</a>` : ''} ${s.email ? `<a class="mini-link" href="mailto:${escapeHTML(s.email)}">✉️ ${escapeHTML(s.email)}</a>` : ''}</div>` : ''}
           <div class="site-line">📦 <b>총 ${siteDeviceCount(s)}대</b>${siteDeviceCount(s) ? ` <span class="muted">(${escapeHTML(breakdownText(siteDevices(s), 'model'))})</span>` : ''}</div>
+          ${s.kind === 'repair' && (s.costFree || costOf(s)) ? `<div class="site-line">💰 ${s.costFree ? '<span class="w-chip free">무상 수리</span>' : `수리비 <b>${won(costOf(s).total)}</b> <span class="muted">(부가세 포함 · 공급가 ${won(costOf(s).supply)})</span>`}</div>` : ''}
           ${s.nvrFen ? `<div class="site-line">🖥️ NVR FEN <span class="mono">${escapeHTML(s.nvrFen)}</span></div>` : ''}
           ${siteDeviceCount(s) ? `<div class="site-line">🛡️ 입고 시 ${warrantyCountsHTML(wc)}</div>` : ''}
           ${siteDevices(s).some((d) => (d.moves || []).length) ? `<div class="site-line">🚚 현장 이동 기록 <b>${siteDevices(s).filter((d) => (d.moves || []).length).length}대</b> <span class="muted">(${escapeHTML([...new Set(siteDevices(s).flatMap((d) => (d.moves || []).map((m) => m.from)).filter(Boolean))].slice(0, 2).join(', '))}에서)</span></div>` : ''}
@@ -1323,6 +1337,16 @@ function renderStats() {
         <div class="stat"><b>${repDone.reduce((a, s) => a + siteDeviceCount(s), 0)}대</b><span>출고 제품</span></div>
         <div class="stat"><b>${avgDays}</b><span>평균 기간</span></div>
       </div>
+      ${(() => {
+        const cs = repDone.map(costOf).filter(Boolean);
+        const sum = (f) => cs.reduce((a, c) => a + c[f], 0);
+        const year = reps.filter((s) => s.endDate && s.endDate.startsWith(mPrefix.slice(0, 4)) && siteStatus(s) === 'done').map(costOf).filter(Boolean);
+        return `<div class="cost-sum stat-cost">
+          <div><span>이번 달 출고 수리비 (${cs.length}건)</span><b>${won(sum('total'))}</b></div>
+          <div><span>└ 공급가액 / 부가세</span><b class="muted">${won(sum('supply'))} / ${won(sum('vat'))}</b></div>
+          <div><span>올해 누적 (부가세 포함)</span><b>${won(year.reduce((a, c) => a + c.total, 0))}</b></div>
+        </div>`;
+      })()}
     </section>
     <section class="card">
       <h3>수리 중 제품 · 총 ${activeDevs.length}대</h3>
@@ -1585,7 +1609,7 @@ let curDraftId = null;
 function normalizeRecord(r) {
   const kind = r.kind || 'repair';
   const devices = (r.devices || []).map((d) => ({ ...emptyDevice(null, kind), ...d, history: [...(d.history || [])], moves: [...(d.moves || [])] }));
-  return { ...r, kind, email: r.email || '', nvrFen: r.nvrFen || '', devices: devices.length ? devices : [emptyDevice(null, kind)] };
+  return { ...r, kind, email: r.email || '', nvrFen: r.nvrFen || '', cost: r.cost || '', costMode: r.costMode || 'excl', costFree: !!r.costFree, costMemo: r.costMemo || '', devices: devices.length ? devices : [emptyDevice(null, kind)] };
 }
 
 /**
@@ -1767,6 +1791,22 @@ function renderSiteForm(restored) {
     </fieldset>
 
     <label class="field"><span>메모</span><textarea name="memo" rows="3" placeholder="${k.memoPh}">${escapeHTML(d.memo)}</textarea></label>
+    ${d.kind === 'repair' ? `
+    <fieldset class="card cost-card">
+      <legend>💰 수리비용</legend>
+      <label class="check-row free-row"><input type="checkbox" name="costFree" ${d.costFree ? 'checked' : ''} /> <span>무상 수리 (비용 없음)</span></label>
+      <div class="cost-inputs" ${d.costFree ? 'hidden' : ''}>
+        <div class="seg seg-sm cost-mode">
+          <label class="seg-btn ${d.costMode !== 'incl' ? 'on' : ''}"><input type="radio" name="costMode" value="excl" ${d.costMode !== 'incl' ? 'checked' : ''} hidden />부가세 별도 금액</label>
+          <label class="seg-btn ${d.costMode === 'incl' ? 'on' : ''}"><input type="radio" name="costMode" value="incl" ${d.costMode === 'incl' ? 'checked' : ''} hidden />부가세 포함 금액</label>
+        </div>
+        <label class="field won-field"><span id="costLabel">${d.costMode === 'incl' ? '수리비 (부가세 포함)' : '수리비 (공급가액)'}</span>
+          <span class="won-wrap"><input name="cost" inputmode="numeric" autocomplete="off" placeholder="0" value="${d.cost ? Number(d.cost).toLocaleString('ko-KR') : ''}" /><i>원</i></span></label>
+        <div class="cost-quick">${[50000, 100000, 500000, 1000000].map((v) => `<button type="button" class="chip" data-cost-add="${v}">+${v >= 10000 ? v / 10000 + '만' : v}</button>`).join('')}<button type="button" class="chip off" data-cost-add="0">지우기</button></div>
+        <div class="cost-sum" id="costSum"></div>
+        <label class="field"><span>비용 메모 (선택)</span><input name="costMemo" value="${escapeHTML(d.costMemo || '')}" placeholder="예) 부품비 포함, 출장비 별도" autocomplete="off" /></label>
+      </div>
+    </fieldset>` : ''}
 
     <p class="hint autosave-hint">✍️ 입력하는 내용은 자동으로 임시 저장돼요. 다 못 썼으면 <b>임시저장</b>을 누르세요. 메뉴 › 임시저장글에서 이어서 쓸 수 있어요.</p>
     <div class="sheet-actions">
@@ -1947,6 +1987,7 @@ function syncDraftFromForm() {
   Object.assign(siteDraft, {
     name: f.name.value.trim(), address: f.address.value.trim(), nvrFen: f.nvrFen ? f.nvrFen.value.trim() : (siteDraft.nvrFen || ''), manager: f.manager.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(),
     startDate: f.startDate.value, endDate: f.endDate.value, memo: f.memo.value.trim(),
+    ...(f.cost ? { cost: parseWon(f.cost.value) || '', costMode: f.costMode.value, costFree: f.costFree.checked, costMemo: f.costMemo.value.trim() } : {}),
   });
   siteDraft.devices = readDevicesFromForm();
 }
@@ -1969,6 +2010,21 @@ function closeRecordEditor(goDrafts) {
   else if (['home', 'menu', 'drafts'].includes(state.view)) render();
 }
 
+function updateCostSum() {
+  const f = siteForm;
+  const el = document.getElementById('costSum');
+  if (!el) return;
+  const free = f.costFree.checked;
+  f.querySelector('.cost-inputs').hidden = free;
+  const incl = f.costMode.value === 'incl';
+  document.getElementById('costLabel').textContent = incl ? '수리비 (부가세 포함)' : '수리비 (공급가액)';
+  f.querySelectorAll('.cost-mode .seg-btn').forEach((l) => l.classList.toggle('on', l.querySelector('input').checked));
+  const c = costBreakdown(f.cost.value, f.costMode.value);
+  el.innerHTML = c ? `
+    <div><span>공급가액</span><b>${won(c.supply)}</b></div>
+    <div><span>부가세 (10%)</span><b>${won(c.vat)}</b></div>
+    <div class="total"><span>합계 (부가세 포함)</span><b>${won(c.total)}</b></div>` : '<p class="hint" style="margin:0">금액을 넣으면 부가세와 합계가 계산돼요.</p>';
+}
 function updateSiteDuration() {
   const f = siteForm;
   const el = document.getElementById('siteDuration');
@@ -1976,6 +2032,7 @@ function updateSiteDuration() {
   if (!tmp.startDate) el.textContent = '';
   else if (tmp.endDate && tmp.endDate < tmp.startDate) el.textContent = `⚠️ ${KIND[tmp.kind].endLabel}이 ${KIND[tmp.kind].startLabel}보다 빨라요`;
   else el.textContent = siteDurationText(tmp);
+  updateCostSum();
   const sb = f.querySelector('[data-stage-toggle]');
   if (sb) {
     const st = tmp.startDate ? siteStatus(tmp) : 'waiting';
@@ -2065,6 +2122,15 @@ function refreshPriors() {
 }
 siteForm.addEventListener('change', (ev) => {
   if (ev.target.name === 'name' || ev.target.name === 'address') refreshPriors();
+  if (['costMode', 'costFree'].includes(ev.target.name)) { updateCostSum(); saveRecDraft(); }
+});
+siteForm.addEventListener('input', (ev) => {
+  if (ev.target.name !== 'cost') return;
+  const el = ev.target;
+  const n = parseWon(el.value);
+  el.value = n ? n.toLocaleString('ko-KR') : '';
+  el.setSelectionRange(el.value.length, el.value.length);
+  updateCostSum();
 });
 siteForm.addEventListener('change', (ev) => {
   if (suggestFields(siteDraft.kind).includes(ev.target.name)) autoFillContact(ev.target.name);
@@ -2268,6 +2334,14 @@ siteForm.addEventListener('click', (ev) => {
       panel.querySelector('[data-rp=serial]').placeholder = `새 ${PART_LABEL[part]} 시리얼`;
       panel.querySelector('[data-rp=serial]').focus();
     }
+    return;
+  }
+  const ca = t.closest('[data-cost-add]');
+  if (ca) {
+    const add = Number(ca.dataset.costAdd);
+    const n = add ? parseWon(siteForm.cost.value) + add : 0;
+    siteForm.cost.value = n ? n.toLocaleString('ko-KR') : '';
+    updateCostSum(); saveRecDraft();
     return;
   }
   const mvOpen = t.closest('[data-dev-move]');
@@ -2492,7 +2566,7 @@ function exportRecordsCSV(kind) {
   const head = [k.nameLabel, k.addrLabel, k.mgrLabel, '연락처', '이메일', ...(isRep ? ['NVR FEN'] : []), k.startLabel, k.endLabel, '상태', '기간(일)', '총 대수', '제품번호', '제품명', '카메라 제조사', '카메라 IP', '카메라 S/N', '라우터 S/N'];
   if (!isRep) head.push('유심 번호');
   head.push('라우터 개통일', '무상 종료일', '무상/유상');
-  if (isRep) head.push('수리 보증 종료일', '증상/수리 내용', '수리 불가', '불가 판정일', '불가 사유', '불가 제품 처리');
+  if (isRep) head.push('수리 보증 종료일', '증상/수리 내용', '수리 불가', '불가 판정일', '불가 사유', '불가 제품 처리', '수리비 공급가액', '부가세', '수리비 합계', '비용 메모');
   head.push('부품 교체 이력', '현장 이동 이력', '메모');
   const rows = [head];
   const wLabel = { free: '무상', paid: '유상', none: '개통일 미입력' };
@@ -2506,7 +2580,11 @@ function exportRecordsCSV(kind) {
       const row = [...base, i + 1, d.model, d.maker, d.cameraIp || '', d.camera, d.router];
       if (!isRep) row.push(d.usim);
       row.push(d.openDate || (d.openUnknown ? '없음' : ''), w.end || '', w.why === 'repair' ? '무상(수리보증)' : wLabel[w.state]);
-      if (isRep) row.push(s.endDate ? repairWarrantyEnd(s.endDate) : '', d.note, d.failed ? '수리 불가' : '', d.failed ? d.failDate : '', d.failed ? d.failReason : '', d.failed ? FAIL_DISP[d.failDisp || ''] : '');
+      if (isRep) {
+        const c = costOf(s);
+        row.push(s.endDate ? repairWarrantyEnd(s.endDate) : '', d.note, d.failed ? '수리 불가' : '', d.failed ? d.failDate : '', d.failed ? d.failReason : '', d.failed ? FAIL_DISP[d.failDisp || ''] : '',
+          i === 0 ? (s.costFree ? '무상' : c ? c.supply : '') : '', i === 0 && c ? c.vat : '', i === 0 && c ? c.total : '', i === 0 ? s.costMemo || '' : '');
+      }
       row.push(hist, (d.moves || []).map((m) => `${m.date} ${m.from || '(모름)'}→${m.to || '(모름)'}${m.reason ? ` (${m.reason})` : ''}`).join(' / '), i === 0 ? s.memo : '');
       rows.push(row);
     });
