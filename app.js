@@ -1256,6 +1256,7 @@ function renderRecords(kind) {
           ${s.manager || s.phone || s.email ? `<div class="site-line">👤 ${escapeHTML(s.manager || '')} ${s.phone ? `<a class="mini-link" href="tel:${escapeHTML(s.phone.replace(/[^0-9+]/g, ''))}">${escapeHTML(s.phone)}</a>` : ''} ${s.email ? `<a class="mini-link" href="mailto:${escapeHTML(s.email)}">✉️ ${escapeHTML(s.email)}</a>` : ''}</div>` : ''}
           <div class="site-line">📦 <b>총 ${siteDeviceCount(s)}대</b>${siteDeviceCount(s) ? ` <span class="muted">(${escapeHTML(breakdownText(siteDevices(s), 'model'))})</span>` : ''}</div>
           ${s.kind === 'repair' && (s.costFree || costOf(s)) ? `<div class="site-line">💰 ${s.costFree ? '<span class="w-chip free">무상 수리</span>' : `수리비 <b>${won(costOf(s).total)}</b> <span class="muted">(부가세 포함 · 공급가 ${won(costOf(s).supply)})</span>`}</div>` : ''}
+          ${s.kind === 'repair' && (s.endDate || s.quote) ? `<div class="quote-row"><button type="button" class="btn ${s.quote ? 'btn-ghost' : 'btn-primary'} quote-btn" data-quote="${s.id}">🧾 견적서${s.quote ? ` <span class="mono muted">${escapeHTML(s.quote.no)}</span>` : ' 만들기'}</button></div>` : ''}
           ${s.nvrFen ? `<div class="site-line">🖥️ NVR FEN <span class="mono">${escapeHTML(s.nvrFen)}</span></div>` : ''}
           ${siteDeviceCount(s) ? `<div class="site-line">🛡️ 입고 시 ${warrantyCountsHTML(wc)}</div>` : ''}
           ${siteDevices(s).some((d) => (d.moves || []).length) ? `<div class="site-line">🚚 현장 이동 기록 <b>${siteDevices(s).filter((d) => (d.moves || []).length).length}대</b> <span class="muted">(${escapeHTML([...new Set(siteDevices(s).flatMap((d) => (d.moves || []).map((m) => m.from)).filter(Boolean))].slice(0, 2).join(', '))}에서)</span></div>` : ''}
@@ -1284,7 +1285,6 @@ function renderRecords(kind) {
     <div>${cards}</div>`;
 }
 
-/* ---------- 메뉴 ---------- */
 /* ---------- 거래처 · 담당자 ---------- */
 function renderContacts() {
   const q = state.contactQuery.trim().toLowerCase();
@@ -1550,6 +1550,7 @@ function renderSettings() {
   const last = Number(localStorage.getItem(LAST_BACKUP_KEY) || 0);
   viewEl.innerHTML = `
     ${subHead('설정 · 백업')}
+    ${typeof quoteSettingsCardHTML === 'function' ? quoteSettingsCardHTML() : ''}
     <section class="card backup-card">
       <h3>💾 백업 파일 저장</h3>
       <p class="hint" style="margin:0 0 12px">일지·수리·생산 기록 전체를 파일 하나로 저장해요. 파일 이름에 저장한 날짜와 시간이 들어가요.<br>예) <b>backup_${fileStamp()}.json</b> → ${fileStamp().replace(/^(\d+)-(\d+)-(\d+)_(\d+)-(\d+)$/, '$1년 $2월 $3일 $4시 $5분')}</p>
@@ -2636,6 +2637,7 @@ siteForm.addEventListener('submit', (ev) => {
   }
   const rec = { ...d, devices };
   const isNew = !rec.id;
+  const justDone = rec.kind === 'repair' && rec.endDate && !siteById(rec.id)?.endDate && !rec.quote;
   if (isNew || !siteById(rec.id)) { rec.id = rec.id || uid(); rec.createdAt = Date.now(); state.sites.push(rec); }
   else state.sites = state.sites.map((s) => (s.id === rec.id ? rec : s));
   rec.updatedAt = Date.now();
@@ -2647,6 +2649,8 @@ siteForm.addEventListener('submit', (ev) => {
   render();
   const msg = isNew ? `${k.addBtn} 완료 · 제품 ${devices.length}대` : '저장했어요';
   toast(ct === 'added' ? `${msg} · 거래처에 '${rec.manager || contactCompanyOf(rec)}' 추가` : ct === 'updated' ? `${msg} · 거래처 정보 보완` : msg, 2600);
+  // 수리 완료(출고일 입력) → 견적서 자동 작성
+  if (justDone && typeof openQuote === 'function') { openQuote(rec.id); toast('🧾 수리 완료 · 견적서를 자동으로 채웠어요', 3000); }
 });
 siteEditor.addEventListener('click', (ev) => { if (ev.target === siteEditor) closeRecordEditor(); });
 siteEditor.addEventListener('cancel', (ev) => { ev.preventDefault(); closeRecordEditor(); });
@@ -2898,6 +2902,8 @@ viewEl.addEventListener('click', (ev) => {
     toast(on ? `'${s.name}' 수리 시작` : `'${s.name}' 수리 대기로 바꿨어요`);
     return;
   }
+  const qb = ev.target.closest('[data-quote]');
+  if (qb) { openQuote(qb.dataset.quote); return; }
   const site = ev.target.closest('[data-site]');
   if (site) { openRecordEditor(site.dataset.site); return; }
   const ctc = ev.target.closest('[data-contact]');
@@ -3204,7 +3210,7 @@ siteForm.addEventListener('click', (ev) => {
   if (inp) openQR(inp);
 });
 
-function anyDialogOpen() { return qrSheet.open || drawer.open || notiSheet.open || datePicker.open || traceSheet.open || editor.open || siteEditor.open || daySheet.open || backupSheet.open || contactSheet.open; }
+function anyDialogOpen() { return (typeof quoteSheet !== 'undefined' && quoteSheet.open) || qrSheet.open || drawer.open || notiSheet.open || datePicker.open || traceSheet.open || editor.open || siteEditor.open || daySheet.open || backupSheet.open || contactSheet.open; }
 
 // 근무 중일 때 홈의 경과 시간 갱신
 setInterval(() => {
