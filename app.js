@@ -3621,6 +3621,25 @@ function runLaunchAction() {
 runLaunchAction();
 
 /* ---------- service worker ---------- */
+// 새 버전이 올라오면 자동으로 받아서 새로고침 (앱을 껐다 켤 필요 없음)
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  let swReg = null;
+  let reloadPending = false;
+  const hadController = !!navigator.serviceWorker.controller;
+  const doReload = () => {
+    if (anyDialogOpen()) { reloadPending = true; return; } // 작성 중이면 창을 닫은 뒤에
+    reloadPending = false;
+    location.reload();
+  };
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadController) doReload(); });
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => { swReg = r; r.update().catch(() => {}); }).catch(() => {});
+  });
+  // 앱으로 돌아올 때마다 새 버전 확인 (안드로이드는 앱을 다시 열어도 새로 불러오지 않는 경우가 많음)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    if (reloadPending) { doReload(); return; }
+    swReg?.update().catch(() => {});
+  });
+  document.addEventListener('close', () => { if (reloadPending) setTimeout(doReload, 300); }, true);
 }

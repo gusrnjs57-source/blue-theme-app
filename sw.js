@@ -1,5 +1,5 @@
 // 앱 파일을 바꾼 뒤에는 이 버전을 올려야 사용자 기기에 새 버전이 반영됩니다.
-const CACHE = 'worklog-v30';
+const CACHE = 'worklog-v31';
 const ASSETS = [
   './',
   'index.html',
@@ -33,18 +33,21 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// 캐시 우선, 없으면 네트워크 (오프라인에서도 동작)
+// 인터넷이 되면 항상 최신 파일(네트워크 우선), 안 되면 저장해 둔 파일로 (오프라인 동작)
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
-  event.respondWith(
-    caches.match(event.request, { ignoreSearch: true }).then((hit) =>
-      hit || fetch(event.request).then((res) => {
-        if (res.ok && new URL(event.request.url).origin === location.origin) {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(event.request, copy));
-        }
-        return res;
-      }).catch(() => caches.match('index.html'))
-    )
-  );
+  const req = event.request;
+  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    try {
+      const res = await Promise.race([
+        fetch(req, { cache: 'no-cache' }),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 4000)),
+      ]);
+      if (res.ok) cache.put(req.mode === 'navigate' ? 'index.html' : req, res.clone());
+      return res;
+    } catch {
+      return (await caches.match(req, { ignoreSearch: true })) || (await caches.match('index.html'));
+    }
+  })());
 });
