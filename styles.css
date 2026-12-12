@@ -972,3 +972,22 @@ dialog.noti::backdrop { background: rgba(20, 40, 80, 0.2); }
 .drawer-item .d-text small { font-size: 0.74rem; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .drawer-item.on .d-text small { color: var(--blue-500, var(--muted)); }
 .drawer-item { padding: 9px 10px; }
+
+/* ---------- v21: QR 스캔 ---------- */
+.mini-btn.qr-btn { background: var(--blue-500, #3b9cff); color: #fff; border-color: transparent; }
+dialog.qr { border: 0; padding: 0; background: transparent; margin: auto; width: min(400px, 94vw); max-width: none; }
+dialog.qr::backdrop { background: rgba(10, 25, 55, 0.7); }
+.qr-card { background: #fff; border-radius: 22px; padding: 14px; box-shadow: 0 20px 50px rgba(0, 30, 80, 0.3); }
+dialog.qr[open] .qr-card { animation: fadeUp 0.18s ease both; }
+.qr-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; color: var(--navy); }
+.qr-stage { position: relative; aspect-ratio: 1 / 1; border-radius: 16px; overflow: hidden; background: #0d1b33; }
+.qr-stage video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.qr-frame { position: absolute; inset: 18%; border: 3px solid rgba(255, 255, 255, 0.9); border-radius: 14px; box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.25); }
+dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
+@keyframes qrPulse { 50% { border-color: #7cc4ff; } }
+.qr-msg { margin: 10px 2px; font-size: 0.88rem; color: var(--muted); text-align: center; word-break: break-all; }
+.qr-msg code { color: var(--navy); background: var(--blue-50); padding: 1px 4px; border-radius: 6px; }
+.qr-pick { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 10px; }
+.qr-pick .btn { font-family: ui-monospace, monospace; }
+.qr-actions { display: flex; gap: 8px; }
+.qr-actions .btn { flex: 1; text-align: center; }

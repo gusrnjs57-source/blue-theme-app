@@ -1813,7 +1813,7 @@ function deviceHTML(d, i, kind, refKey) {
         <div class="field"><span>🏷️ 제품명(모델)</span><span class="combo"><input data-dev="model" value="${escapeHTML(d.model)}" autocomplete="off" placeholder="제품명" /><button type="button" class="combo-btn" data-combo tabindex="-1" aria-label="전에 등록한 제품명">▾</button></span><div class="combo-list" hidden></div></div>
         <div class="field"><span class="field-head"><i>🏭 카메라 제조사</i>${rpBtn('camera', '카메라 교체')}</span><span class="combo"><input data-dev="maker" value="${escapeHTML(d.maker)}" autocomplete="off" placeholder="제조사" /><button type="button" class="combo-btn" data-combo tabindex="-1" aria-label="전에 등록한 제조사">▾</button></span><div class="combo-list" hidden></div></div>
         <label class="field"><span>🌐 카메라 IP</span><input class="mono" data-dev="cameraIp" value="${escapeHTML(d.cameraIp || '')}" inputmode="decimal" spellcheck="false" autocomplete="off" placeholder="192.168.0.10" /></label>
-        <label class="field"><span>📷 카메라 S/N</span><input class="mono" data-dev="camera" value="${escapeHTML(d.camera)}" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="카메라 시리얼" /></label>
+        <div class="field"><span class="field-head"><i>📷 카메라 S/N</i><button type="button" class="mini-btn qr-btn" data-qr="camera">▦ QR</button></span><input class="mono" data-dev="camera" value="${escapeHTML(d.camera)}" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="카메라 시리얼" /></div>
         <div class="field"><span class="field-head"><i>📶 라우터 S/N</i>${rpBtn('router')}</span><input class="mono" data-dev="router" value="${escapeHTML(d.router)}" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="라우터 시리얼" /></div>
         ${kind === 'production' ? `<div class="field"><span class="field-head"><i>💳 유심</i>${rpBtn('usim', '유심 교체')}</span><input class="mono" data-dev="usim" value="${escapeHTML(d.usim)}" inputmode="numeric" spellcheck="false" autocomplete="off" placeholder="유심(ICCID) 번호" /></div>` : ''}
         <div class="field"><span class="field-head"><i>📅 라우터 개통일</i><button type="button" class="mini-btn ${d.openUnknown ? 'on' : ''}" data-open-unknown="${i}">${d.openUnknown ? '✓ 없음' : '없음'}</button></span>
@@ -3035,7 +3035,176 @@ viewEl.addEventListener('submit', (ev) => {
   toast('설정을 저장했어요');
 });
 
-function anyDialogOpen() { return drawer.open || notiSheet.open || datePicker.open || traceSheet.open || editor.open || siteEditor.open || daySheet.open || backupSheet.open || contactSheet.open; }
+/* =========================================================
+ * QR 스캔 (제품에 붙은 시리얼 QR → 입력칸 자동 입력)
+ * ========================================================= */
+const qrSheet = document.createElement('dialog');
+qrSheet.className = 'qr';
+qrSheet.innerHTML = `
+  <div class="qr-card">
+    <div class="qr-head"><b>▦ QR 스캔</b><button type="button" class="icon-btn" data-qr-close aria-label="닫기">✕</button></div>
+    <div class="qr-stage"><video playsinline muted></video><span class="qr-frame"></span></div>
+    <p class="qr-msg">QR을 네모 안에 맞춰 주세요</p>
+    <div class="qr-pick" hidden></div>
+    <div class="qr-actions">
+      <label class="btn btn-ghost">📸 사진으로 읽기<input type="file" accept="image/*" capture="environment" hidden /></label>
+      <button type="button" class="btn btn-ghost" data-qr-close>닫기</button>
+    </div>
+  </div>`;
+document.body.appendChild(qrSheet);
+const qrVideo = qrSheet.querySelector('video');
+const qrMsg = qrSheet.querySelector('.qr-msg');
+const qrPick = qrSheet.querySelector('.qr-pick');
+let qrStream = null, qrTimer = null, qrTarget = null, qrBusy = false;
+const qrCanvas = document.createElement('canvas');
+const qrCtx = qrCanvas.getContext('2d', { willReadFrequently: true });
+
+let jsQRReady = null;
+function loadJsQR() {
+  if (window.jsQR) return Promise.resolve();
+  if (!jsQRReady) {
+    jsQRReady = new Promise((ok, fail) => {
+      const sc = document.createElement('script');
+      sc.src = 'vendor/jsQR.min.js';
+      sc.onload = ok; sc.onerror = () => { jsQRReady = null; fail(new Error('jsQR')); };
+      document.head.appendChild(sc);
+    });
+  }
+  return jsQRReady;
+}
+let qrDetector;
+try { if ('BarcodeDetector' in window) qrDetector = new window.BarcodeDetector({ formats: ['qr_code'] }); } catch { qrDetector = null; }
+
+/** 이미지/영상 한 장에서 QR 글자 읽기 */
+async function decodeQR(src, w, h) {
+  if (qrDetector) {
+    try { const r = await qrDetector.detect(src); if (r[0]?.rawValue) return r[0].rawValue; } catch { /* jsQR로 */ }
+  }
+  await loadJsQR();
+  const scale = Math.min(1, 1000 / Math.max(w, h));
+  qrCanvas.width = Math.round(w * scale); qrCanvas.height = Math.round(h * scale);
+  qrCtx.drawImage(src, 0, 0, qrCanvas.width, qrCanvas.height);
+  const img = qrCtx.getImageData(0, 0, qrCanvas.width, qrCanvas.height);
+  const r = window.jsQR(img.data, img.width, img.height, { inversionAttempts: 'attemptBoth' });
+  return r?.data || '';
+}
+
+/** QR 내용에서 시리얼 후보 고르기 (주소·여러 줄·"S/N:" 표기 처리) */
+function serialCandidates(raw) {
+  const text = String(raw || '').trim();
+  const out = [];
+  const add = (v) => { v = String(v || '').trim().replace(/^[:=#\s]+/, ''); if (v && v.length <= 64 && !out.includes(v)) out.push(v); };
+  if (/^https?:\/\//i.test(text)) try {
+    const u = new URL(text);
+    for (const [k, v] of u.searchParams) if (/^(sn|s\/n|serial|serialno|serial_no|serialnumber|sno|id)$/i.test(k)) add(v);
+    add(u.pathname.split('/').filter(Boolean).pop());
+  } catch { /* 주소가 아님 */ }
+  const lab = text.match(/(?:S\/?N|SERIAL(?:\s*NO\.?)?|시리얼)\s*[:=#]?\s*([A-Za-z0-9\-_.]+)/i);
+  if (lab) add(lab[1]);
+  text.split(/[\r\n;,|]+/).map((x) => x.trim()).filter(Boolean).forEach((line) => {
+    const m = line.match(/^[^:=]{1,20}[:=]\s*(.+)$/);
+    add(m ? m[1] : line);
+  });
+  text.split(/[\s,;|]+|\s\/\s/).map((x) => x.trim()).filter((x) => cleanSerial(x)).forEach(add);
+  if (!out.length) add(text);
+  return [...out.filter(cleanSerial), ...out.filter((v) => !cleanSerial(v))].slice(0, 8);
+}
+function cleanSerial(v) { return /^[A-Za-z0-9][A-Za-z0-9\-_.]{2,40}$/.test(v); }
+
+function qrFill(value) {
+  if (!qrTarget || !value) return;
+  qrTarget.value = value;
+  qrTarget.dispatchEvent(new Event('input', { bubbles: true }));
+  qrTarget.dispatchEvent(new Event('change', { bubbles: true }));
+  navigator.vibrate?.(60);
+  closeQR();
+  toast(`QR 입력: ${value}`);
+}
+function qrHandle(raw) {
+  const c = serialCandidates(raw);
+  const text = String(raw).trim();
+  if (c.length === 1 && cleanSerial(c[0]) && c[0] === text) { qrFill(c[0]); return; }
+  // "S/N: ..." 처럼 시리얼이라고 적혀 있으면 바로 입력
+  const lab = text.match(/(?:^|[\s,;|?&])(?:S\/?N|SERIAL(?:\s*NO\.?)?|SERIAL_?NUMBER|시리얼)\s*[:=#]\s*([A-Za-z0-9\-_.]+)/i);
+  if (lab && cleanSerial(lab[1])) { qrFill(lab[1]); return; }
+  // 내용이 길거나 여러 값 → 고르게 하기
+  stopQRCamera();
+  qrMsg.innerHTML = `읽은 내용: <code>${escapeHTML(String(raw).slice(0, 200))}</code><br>입력할 값을 눌러 주세요`;
+  qrPick.hidden = false;
+  qrPick.innerHTML = c.map((v) => `<button type="button" class="btn ${cleanSerial(v) ? 'btn-primary' : 'btn-ghost'}" data-qr-use="${escapeHTML(v)}">${escapeHTML(v)}</button>`).join('')
+    + '<button type="button" class="btn btn-ghost" data-qr-again>↺ 다시 스캔</button>';
+}
+function stopQRCamera() {
+  clearTimeout(qrTimer); qrTimer = null;
+  qrStream?.getTracks().forEach((t) => t.stop());
+  qrStream = null; qrVideo.srcObject = null;
+  qrSheet.classList.remove('live');
+}
+function closeQR() { stopQRCamera(); if (qrSheet.open) qrSheet.close(); }
+async function startQRCamera() {
+  qrPick.hidden = true; qrPick.innerHTML = '';
+  qrMsg.textContent = '카메라를 여는 중…';
+  if (!navigator.mediaDevices?.getUserMedia) { qrMsg.textContent = '이 브라우저는 카메라를 바로 쓸 수 없어요. 📸 사진으로 읽기를 눌러 주세요.'; return; }
+  try {
+    qrStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+  } catch (e) {
+    qrMsg.textContent = e?.name === 'NotAllowedError' ? '카메라 권한이 꺼져 있어요. 설정에서 허용하거나 📸 사진으로 읽기를 써 주세요.' : '카메라를 열 수 없어요. 📸 사진으로 읽기를 써 주세요.';
+    return;
+  }
+  if (!qrSheet.open) { stopQRCamera(); return; }
+  qrVideo.srcObject = qrStream;
+  try { await qrVideo.play(); } catch { /* 자동재생 제한 */ }
+  qrSheet.classList.add('live');
+  qrMsg.textContent = 'QR을 네모 안에 맞춰 주세요';
+  loadJsQR().catch(() => {});
+  const tick = async () => {
+    if (!qrStream) return;
+    if (!qrBusy && qrVideo.readyState >= 2 && qrVideo.videoWidth) {
+      qrBusy = true;
+      let txt = '';
+      try { txt = await decodeQR(qrVideo, qrVideo.videoWidth, qrVideo.videoHeight); } catch { /* 다음 프레임 */ }
+      qrBusy = false;
+      if (txt && qrStream) { qrHandle(txt); return; }
+    }
+    qrTimer = setTimeout(tick, 180);
+  };
+  tick();
+}
+function openQR(input) {
+  qrTarget = input;
+  qrSheet.showModal();
+  startQRCamera();
+}
+qrSheet.addEventListener('click', async (ev) => {
+  const t = ev.target;
+  if (t === qrSheet || t.closest('[data-qr-close]')) { closeQR(); return; }
+  const use = t.closest('[data-qr-use]');
+  if (use) { qrFill(use.dataset.qrUse); return; }
+  if (t.closest('[data-qr-again]')) startQRCamera();
+});
+qrSheet.addEventListener('close', stopQRCamera);
+qrSheet.querySelector('input[type=file]').addEventListener('change', async (ev) => {
+  const file = ev.target.files?.[0];
+  ev.target.value = '';
+  if (!file) return;
+  stopQRCamera();
+  qrMsg.textContent = '사진에서 QR을 찾는 중…';
+  try {
+    const bmp = await createImageBitmap(file);
+    const txt = await decodeQR(bmp, bmp.width, bmp.height);
+    if (txt) qrHandle(txt);
+    else { qrMsg.textContent = 'QR을 찾지 못했어요. 가까이, 흔들리지 않게 다시 찍어 주세요.'; qrPick.hidden = false; qrPick.innerHTML = '<button type="button" class="btn btn-ghost" data-qr-again>↺ 카메라로 다시 스캔</button>'; }
+  } catch { qrMsg.textContent = '사진을 읽지 못했어요.'; }
+});
+siteForm.addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-qr]');
+  if (!b) return;
+  ev.preventDefault();
+  const inp = b.closest('.field').querySelector(`input[data-dev="${b.dataset.qr}"]`);
+  if (inp) openQR(inp);
+});
+
+function anyDialogOpen() { return qrSheet.open || drawer.open || notiSheet.open || datePicker.open || traceSheet.open || editor.open || siteEditor.open || daySheet.open || backupSheet.open || contactSheet.open; }
 
 // 근무 중일 때 홈의 경과 시간 갱신
 setInterval(() => {
