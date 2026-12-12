@@ -76,22 +76,68 @@ function isSiteClosed(k) { return !!state.field.meta[k]?.closed; }
 // 제품 키: 시리얼의 공백·하이픈은 무시 (RT-1 = RT1)
 const unitKeyOf = (d) => (cmpSerial(d?.camera) ? 'C:' + cmpSerial(d.camera) : cmpSerial(d?.router) ? 'R:' + cmpSerial(d.router) : '');
 const normUnitKey = (k) => (k && k[1] === ':' ? k.slice(0, 2) + cmpSerial(k.slice(2)) : k || '');
+/** 기록 시점 (같은 제품 찾을 때 '그때 끼워져 있던 카메라'를 고르는 데 씀) */
+const recT = (r) => `${r.startDate || ''}|${pad15(r.createdAt)}`;
+const evT = (e) => `${e.date || keyDate(e.createdAt)}|${pad15(e.createdAt)}`;
 function unitAliases() {
   // 부품 교체: 예전 카메라 시리얼 → 새 시리얼 (같은 제품)
   const a = new Map();
-  // 카메라와 라우터가 함께 적힌 적이 있으면 라우터만 적은 기록도 같은 제품 (가장 최근 짝 기준)
+  // 카메라와 라우터가 함께 적힌 적이 있으면 라우터만 적은 기록도 같은 제품.
+  // 라우터를 빼서 다른 카메라에 다시 끼운 경우를 위해 시점별 짝을 모두 기억
+  const pm = new Map(); // router → [{ t, c }] (시간순)
   const pairs = [];
-  state.sites.forEach((r) => (r.devices || []).forEach((d) => pairs.push({ t: `${r.startDate || ''}|${pad15(r.createdAt)}`, d })));
-  state.field.events.forEach((e) => e.type === 'add' && e.dev && pairs.push({ t: `${e.date || keyDate(e.createdAt)}|${pad15(e.createdAt)}`, d: e.dev }));
-  pairs.sort((x, y) => x.t.localeCompare(y.t)).forEach(({ d }) => {
+  state.sites.forEach((r) => (r.devices || []).forEach((d) => pairs.push({ t: recT(r), d })));
+  state.field.events.forEach((e) => e.type === 'add' && e.dev && pairs.push({ t: evT(e), d: e.dev }));
+  pairs.sort((x, y) => x.t.localeCompare(y.t)).forEach(({ t, d }) => {
     const c = cmpSerial(d.camera), rt = cmpSerial(d.router);
-    if (c && rt) a.set('R:' + rt, 'C:' + c);
+    if (!c || !rt) return;
+    const list = pm.get(rt) || [];
+    if (list.at(-1)?.c !== c) list.push({ t, c });
+    pm.set(rt, list);
   });
   state.sites.forEach((r) => (r.devices || []).forEach((d) => (d.history || []).forEach((h) => {
     if (h.part === 'camera' && h.from && h.to) a.set('C:' + cmpSerial(h.from), 'C:' + cmpSerial(h.to));
     if (h.part === 'router' && h.from && h.to && !cmpSerial(d.camera) && !a.has('R:' + cmpSerial(h.from))) a.set('R:' + cmpSerial(h.from), 'R:' + cmpSerial(h.to));
   })));
-  return (k) => { k = normUnitKey(k); const seen = new Set(); while (a.has(k) && !seen.has(k)) { seen.add(k); k = a.get(k); } return k; };
+  // t(기록 시점)를 주면 그 시점에 짝이던 카메라 (없으면 그 뒤 첫 짝), 안 주면 가장 최근 짝
+  return (k, t) => {
+    k = normUnitKey(k);
+    const seen = new Set();
+    while (!seen.has(k)) {
+      seen.add(k);
+      if (k.startsWith('R:') && pm.has(k.slice(2))) {
+        const list = pm.get(k.slice(2));
+        let p = list.at(-1);
+        if (t) { const before = list.filter((x) => x.t <= t); p = before.length ? before.at(-1) : list[0]; }
+        k = 'C:' + p.c; continue;
+      }
+      if (a.has(k)) { k = a.get(k); continue; }
+      break;
+    }
+    return k;
+  };
+}
+/** 라우터는 생산·수리 통틀어 한 제품에만 있음 → 다른 카메라와 같이 적힌 기록이 있으면 알려줌
+ *  (그 라우터를 교체로 뺀 기록이 있으면 다시 쓴 걸로 보고 넘어감) */
+function routerConflicts(devs, excludeRecId) {
+  const removed = new Set();
+  const addHist = (d) => (d.history || []).forEach((h) => { if (h.part === 'router' && h.from) removed.add(cmpSerial(h.from)); });
+  state.sites.forEach((r) => (r.devices || []).forEach(addHist));
+  devs.forEach(addHist);
+  const seen = [];
+  state.sites.forEach((r) => { if (r.id && r.id === excludeRecId) return; (r.devices || []).forEach((d) => { const rt = cmpSerial(d.router), c = cmpSerial(d.camera); if (rt && c) seen.push({ rt, c, cam: d.camera, where: `${r.kind === 'production' ? '🏭' : '🔧'} ${r.name} (${fmtYMD(r.startDate)})` }); }); });
+  state.field.events.forEach((e) => { if (e.type !== 'add' || !e.dev) return; const rt = cmpSerial(e.dev.router), c = cmpSerial(e.dev.camera); if (rt && c) seen.push({ rt, c, cam: e.dev.camera, where: `📌 현장 확인 · ${e.site}` }); });
+  const out = [];
+  devs.forEach((d, i) => {
+    const rt = cmpSerial(d.router), c = cmpSerial(d.camera);
+    if (!rt || !c || removed.has(rt)) return;
+    const x = seen.find((y) => y.rt === rt && y.c !== c);
+    if (x) out.push({ i, router: d.router, camera: d.camera, other: x.cam, where: x.where });
+  });
+  return out;
+}
+function routerConflictText(list, withIndex = true) {
+  return `⚠️ 라우터는 한 제품에만 있어야 하는데, 다른 카메라와 같이 적힌 기록이 있어요.\n\n${list.slice(0, 4).map((x) => `• ${withIndex ? `제품${x.i + 1} ` : ''}라우터 ${x.router} + 카메라 ${x.camera}\n   → ${x.where}에는 카메라 ${x.other}`).join('\n')}${list.length > 4 ? `\n…외 ${list.length - 4}건` : ''}\n\n번호를 잘못 적었을 수 있어요. 맞으면 '확인'을 눌러 주세요.\n(라우터를 빼서 다른 카메라에 옮긴 거라면 원래 제품에 🔁 라우터 교체를 기록해 두면 다음부터 안 물어봐요)`;
 }
 /** 아무 시리얼(카메라·라우터·유심·예전 부품)로 그 제품의 키 찾기 */
 function unitKeyForSerial(q) {
@@ -99,8 +145,8 @@ function unitKeyForSerial(q) {
   if (!c) return '';
   const resolve = unitAliases();
   const devMatch = (d) => d && (['camera', 'router', 'usim'].some((f) => cmpSerial(d[f]) === c) || (d.history || []).some((h) => cmpSerial(h.from) === c || cmpSerial(h.to) === c));
-  for (const r of state.sites) for (const d of r.devices || []) if (devMatch(d) && unitKeyOf(d)) return resolve(unitKeyOf(d));
-  for (const e of state.field.events) if (e.type === 'add' && devMatch(e.dev) && unitKeyOf(e.dev)) return resolve(unitKeyOf(e.dev));
+  for (const r of state.sites) for (const d of r.devices || []) if (devMatch(d) && unitKeyOf(d)) return resolve(unitKeyOf(d), recT(r));
+  for (const e of state.field.events) if (e.type === 'add' && devMatch(e.dev) && unitKeyOf(e.dev)) return resolve(unitKeyOf(e.dev), evT(e));
   return '';
 }
 /** 검색어가 들어간 시리얼 후보 (일부만 입력했을 때) */
@@ -123,7 +169,7 @@ function fieldUnits() {
   const units = new Map();
   const push = (key, ev) => {
     if (!key) return;
-    key = resolve(key);
+    key = resolve(key, ev.t);
     let u = units.get(key);
     if (!u) { u = { key, events: [], dev: null, devT: '' }; units.set(key, u); }
     u.events.push(ev);
@@ -352,6 +398,8 @@ function openAddUnit(site) {
     <label class="field"><span>메모 (선택)</span><input name="note" placeholder="예) 3층 복도, 점검 때 확인" /></label>`, (f) => {
     const dev = { model: f.model.value.trim(), camera: normSerial(f.camera.value), router: normSerial(f.router.value) };
     if (!dev.camera && !dev.router) { alert('카메라나 라우터 시리얼 중 하나는 적어 주세요.'); f.camera.focus(); return false; }
+    const rc = routerConflicts([dev], null);
+    if (rc.length && !confirm(routerConflictText(rc, false))) return false;
     const units = fieldUnits();
     const u = units.get(unitAliases()(unitKeyOf(dev)));
     if (u && u.loc === site.key) { alert('이 제품은 이미 이 현장에 있는 걸로 기록돼 있어요.'); return false; }

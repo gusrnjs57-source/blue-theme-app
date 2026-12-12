@@ -1246,10 +1246,11 @@ function traceEvents(serial) {
   // 시리얼 하나로 그 제품 전체(카메라·라우터·예전 부품)를 찾음
   const uk = typeof unitKeyForSerial === 'function' ? unitKeyForSerial(serial) : '';
   const resolve = uk ? unitAliases() : null;
-  const inUnit = (d) => !!uk && !!d && !!unitKeyOf(d) && resolve(unitKeyOf(d)) === uk;
+  const inUnit = (d, t) => !!uk && !!d && !!unitKeyOf(d) && resolve(unitKeyOf(d), t) === uk;
   state.sites.forEach((rec) => (rec.devices || []).forEach((d, idx) => {
-    const cur = SERIAL_FIELDS.find((f) => cmpSer(d[f]) === k) || (inUnit(d) && 'unit');
-    const hist = (d.history || []).filter((h) => cur === 'unit' || cmpSer(h.from) === k || cmpSer(h.to) === k);
+    const cur = SERIAL_FIELDS.find((f) => cmpSer(d[f]) === k) || (inUnit(d, recT(rec)) && 'unit');
+    const whole = cur === 'unit' || inUnit(d, recT(rec));
+    const hist = (d.history || []).filter((h) => whole || cmpSer(h.from) === k || cmpSer(h.to) === k);
     if (!cur && !hist.length) return;
     const site = siteNameOf(rec);
     const label = `${d.model || '제품'}${d.maker ? ` · ${d.maker}` : ''}`;
@@ -1270,7 +1271,7 @@ function traceEvents(serial) {
     state.field.events.forEach((e) => {
       const fake = { id: '', name: e.site || e.to || '' };
       const d0 = e.date || keyDate(e.createdAt);
-      if (e.type === 'add' && (cmpSer(e.dev?.camera) === k || cmpSer(e.dev?.router) === k || inUnit(e.dev))) ev.push({ date: d0, icon: '📌', title: `현장에서 확인 · ${e.site}`, sub: `${e.dev.model || ''}${e.date ? '' : ' · 날짜 모름(적은 날)'}${e.note ? ` · ${e.note}` : ''}`, rec: fake, site: e.site, field: true, evId: e.id });
+      if (e.type === 'add' && (cmpSer(e.dev?.camera) === k || cmpSer(e.dev?.router) === k || inUnit(e.dev, evT(e)))) ev.push({ date: d0, icon: '📌', title: `현장에서 확인 · ${e.site}`, sub: `${e.dev.model || ''}${e.date ? '' : ' · 날짜 모름(적은 날)'}${e.note ? ` · ${e.note}` : ''}`, rec: fake, site: e.site, field: true, evId: e.id });
       if (e.type === 'move' && mine(e.key)) ev.push({ date: d0, icon: '🚚', title: '현장 이동', sub: `${e.from || '(모름)'} → ${e.to}${e.date ? '' : ' · 날짜 모름'}${e.note ? ` · ${e.note}` : ''}`, rec: fake, move: { from: e.from, to: e.to }, field: true, evId: e.id });
       if (e.type === 'dispose' && mine(e.key)) ev.push({ date: d0, icon: '🗑', title: `폐기 · ${e.site}`, sub: `${e.date ? '' : '날짜 모름'}${e.note ? ` ${e.note}` : ''}`, rec: fake, warn: true, field: true, evId: e.id });
     });
@@ -3195,6 +3196,8 @@ siteForm.addEventListener('submit', (ev) => {
     const msg = dups.slice(0, 5).map(([serial, where]) => `• ${serial}\n   ${where.join(', ')}`).join('\n');
     if (!confirm(`중복된 번호가 있어요 (입력 실수일 수 있어요):\n\n${msg}${dups.length > 5 ? `\n…외 ${dups.length - 5}건` : ''}\n\n그래도 저장할까요?`)) return;
   }
+  const rc = typeof routerConflicts === 'function' ? routerConflicts(devices, d.id) : [];
+  if (rc.length && !confirm(routerConflictText(rc))) return;
   const rec = { ...d, devices };
   if (rec.kind === 'repair' && rec.endDate && rec.endDate <= todayKey()) delete rec.hold; // 출고했으면 보류 끝
   if (rec.kind === 'repair') {
