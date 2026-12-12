@@ -774,3 +774,14 @@ button.bk-row.ct-rec { width: 100%; background: none; border: 0; border-top: 1px
 .combo-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .combo-item small { flex: none; font-size: 0.72rem; color: var(--muted); }
 .combo-empty { padding: 10px 8px; font-size: 0.82rem; color: var(--muted); }
+
+/* ---------- v14: 캘린더 토·일 색 구분 ---------- */
+.cal-dow.sun, .cal-dow.sat { border-radius: 8px; font-weight: 800; }
+.cal-dow.sun { background: #ffdbe3; }
+.cal-dow.sat { background: #d3e2ff; }
+.cal-day.sun { background: #ffe4ea; }
+.cal-day.sat { background: #d9e6ff; }
+.cal-day.sun .num, .cal-day.sat .num { font-weight: 900; }
+.cal-day.other.sun { background: #fff8f9; }
+.cal-day.other.sat { background: #f4f8ff; }
+.cal-day.sun:hover { border-color: #ffb3c2; }
