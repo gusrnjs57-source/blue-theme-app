@@ -245,11 +245,6 @@ function breakdownText(devices, field, limit = 3) {
   const head = b.slice(0, limit).map(([k, n]) => `${k} ${n}`).join(' · ');
   return b.length > limit ? `${head} 외 ${b.length - limit}종` : head;
 }
-function knownValues(field) {
-  const set = new Set();
-  state.sites.forEach((s) => (s.devices || []).forEach((d) => { if (d[field]) set.add(d[field]); }));
-  return [...set].sort();
-}
 function sitesOnDate(k) { return state.sites.filter((s) => s.startDate <= k && k <= siteDisplayEnd(s)); }
 function siteWorkLogs(s) {
   const logs = Object.values(state.entries).filter((e) => (e.siteIds || []).includes(s.id));
@@ -1355,8 +1350,8 @@ function deviceHTML(d, i, kind, refKey) {
         <button type="button" class="link-btn danger" data-dev-remove="${i}" ${siteDraft.devices.length === 1 ? 'hidden' : ''}>삭제</button>
       </div>
       <div class="serial-row">
-        <label class="field"><span>🏷️ 제품명(모델)</span><input data-dev="model" list="dl-model" value="${escapeHTML(d.model)}" autocomplete="off" placeholder="제품명" /></label>
-        <div class="field"><span class="field-head"><i>🏭 카메라 제조사</i>${rpBtn('camera', '카메라 교체')}</span><input data-dev="maker" list="dl-maker" value="${escapeHTML(d.maker)}" autocomplete="off" placeholder="제조사" /></div>
+        <div class="field"><span>🏷️ 제품명(모델)</span><span class="combo"><input data-dev="model" value="${escapeHTML(d.model)}" autocomplete="off" placeholder="제품명" /><button type="button" class="combo-btn" data-combo tabindex="-1" aria-label="전에 등록한 제품명">▾</button></span><div class="combo-list" hidden></div></div>
+        <div class="field"><span class="field-head"><i>🏭 카메라 제조사</i>${rpBtn('camera', '카메라 교체')}</span><span class="combo"><input data-dev="maker" value="${escapeHTML(d.maker)}" autocomplete="off" placeholder="제조사" /><button type="button" class="combo-btn" data-combo tabindex="-1" aria-label="전에 등록한 제조사">▾</button></span><div class="combo-list" hidden></div></div>
         <label class="field"><span>🌐 카메라 IP</span><input class="mono" data-dev="cameraIp" value="${escapeHTML(d.cameraIp || '')}" inputmode="decimal" spellcheck="false" autocomplete="off" placeholder="192.168.0.10" /></label>
         <label class="field"><span>📷 카메라 S/N</span><input class="mono" data-dev="camera" value="${escapeHTML(d.camera)}" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="카메라 시리얼" /></label>
         <div class="field"><span class="field-head"><i>📶 라우터 S/N</i>${rpBtn('router')}</span><input class="mono" data-dev="router" value="${escapeHTML(d.router)}" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="라우터 시리얼" /></div>
@@ -1455,8 +1450,6 @@ function renderSiteForm(restored) {
       ${d.kind === 'repair' ? '<p class="hint" style="margin:0 0 4px">💡 시리얼을 입력하면 생산·이전 수리 기록에서 제품명, 개통일 등을 자동으로 불러와요.</p>' : ''}
       <p class="hint" id="devBreakdown" style="margin:0 0 10px"></p>
       <div id="deviceList">${devicesHTML(warrantyRef(d))}</div>
-      <datalist id="dl-model">${knownValues('model').map((v) => `<option value="${escapeHTML(v)}">`).join('')}</datalist>
-      <datalist id="dl-maker">${knownValues('maker').map((v) => `<option value="${escapeHTML(v)}">`).join('')}</datalist>
       <div class="setting-row">
         <button type="button" class="btn btn-ghost" data-dev-add="1">＋ 제품 추가</button>
         <button type="button" class="btn btn-ghost" data-dev-add="ask">여러 대 추가</button>
@@ -1779,8 +1772,88 @@ siteForm.addEventListener('keydown', (ev) => {
 });
 
 // 추천 목록을 누를 때 입력칸 포커스가 빠지지 않게 (목록이 다시 그려져 클릭이 사라지는 것 방지)
-siteForm.addEventListener('pointerdown', (ev) => { if (ev.target.closest('.suggest-item')) ev.preventDefault(); });
-siteForm.addEventListener('mousedown', (ev) => { if (ev.target.closest('.suggest-item')) ev.preventDefault(); });
+siteForm.addEventListener('pointerdown', (ev) => { if (ev.target.closest('.suggest-item, .combo-item, .combo-btn')) ev.preventDefault(); });
+siteForm.addEventListener('mousedown', (ev) => { if (ev.target.closest('.suggest-item, .combo-item, .combo-btn')) ev.preventDefault(); });
+
+/* ---------- 제품명 / 카메라 제조사: 전에 등록한 값 드롭다운 ---------- */
+const COMBO_FIELDS = ['model', 'maker'];
+/** 전에 쓴 값: 최근에 쓴 순서, 같은 값은 몇 대인지 함께 */
+function valueStats(field, model) {
+  const m = new Map();
+  state.sites.forEach((s) => (s.devices || []).forEach((d) => {
+    const v = (d[field] || '').trim();
+    if (!v) return;
+    const key = v.toLowerCase();
+    const t = s.updatedAt || s.createdAt || 0;
+    const cur = m.get(key) || { v, n: 0, last: 0, withModel: 0 };
+    cur.n++; cur.last = Math.max(cur.last, t);
+    if (model && (d.model || '').trim().toLowerCase() === model) cur.withModel++;
+    m.set(key, cur);
+  }));
+  return [...m.values()].sort((a, b) => b.withModel - a.withModel || b.last - a.last || b.n - a.n);
+}
+function closeCombos(except) {
+  siteForm.querySelectorAll('.combo-list:not([hidden])').forEach((el) => { if (el !== except) el.hidden = true; });
+}
+function openCombo(inp, showAll) {
+  const field = inp.dataset.dev;
+  const list = inp.closest('.field').querySelector('.combo-list');
+  const row = inp.closest('.device');
+  const model = field === 'maker' ? row.querySelector('[data-dev=model]').value.trim().toLowerCase() : '';
+  const q = showAll ? '' : inp.value.trim().toLowerCase();
+  let items = valueStats(field, model).filter((x) => !q || x.v.toLowerCase().includes(q));
+  if (!showAll && items.length === 1 && items[0].v.toLowerCase() === q) items = []; // 이미 그대로 입력됨
+  closeCombos(list);
+  list.dataset.all = showAll ? '1' : '';
+  if (!items.length) {
+    list.innerHTML = showAll ? `<div class="combo-empty">아직 등록한 ${field === 'model' ? '제품명' : '제조사'}이 없어요</div>` : '';
+    list.hidden = !showAll;
+    return;
+  }
+  list.innerHTML = `<div class="combo-title">${field === 'model' ? '전에 쓴 제품명' : model ? '전에 쓴 제조사 · ⭐ 이 제품' : '전에 쓴 제조사'}</div>` +
+    items.slice(0, 30).map((x) => `<button type="button" class="combo-item ${x.v === inp.value.trim() ? 'on' : ''}" data-v="${escapeHTML(x.v)}">
+      <span>${x.withModel ? '⭐ ' : ''}${escapeHTML(x.v)}</span><small>${x.n}대</small></button>`).join('');
+  list.hidden = false;
+}
+siteForm.addEventListener('focusin', (ev) => {
+  if (COMBO_FIELDS.includes(ev.target.dataset?.dev)) openCombo(ev.target, !ev.target.value.trim());
+});
+siteForm.addEventListener('input', (ev) => {
+  if (COMBO_FIELDS.includes(ev.target.dataset?.dev)) openCombo(ev.target, false);
+});
+siteForm.addEventListener('focusout', (ev) => {
+  if (COMBO_FIELDS.includes(ev.target.dataset?.dev)) setTimeout(() => { if (!ev.target.closest('.field').contains(document.activeElement)) closeCombos(); }, 120);
+});
+siteForm.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && siteForm.querySelector('.combo-list:not([hidden])')) { ev.stopPropagation(); ev.preventDefault(); closeCombos(); } }, true);
+siteForm.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-combo]');
+  if (btn) {
+    const inp = btn.parentElement.querySelector('input');
+    const list = btn.closest('.field').querySelector('.combo-list');
+    if (!list.hidden && list.dataset.all === '1' && document.activeElement === inp) { list.hidden = true; return; }
+    inp.focus();
+    openCombo(inp, true);
+    return;
+  }
+  const item = ev.target.closest('.combo-item');
+  if (!item) return;
+  const field = item.closest('.field');
+  const inp = field.querySelector('input[data-dev]');
+  inp.value = item.dataset.v;
+  closeCombos();
+  // 제품명을 고르면 제조사가 비어 있을 때 그 제품에 쓰던 제조사를 자동으로 채움
+  if (inp.dataset.dev === 'model') {
+    const mk = inp.closest('.device').querySelector('[data-dev=maker]');
+    if (mk && !mk.value.trim()) {
+      const best = valueStats('maker', item.dataset.v.toLowerCase()).find((x) => x.withModel);
+      if (best) { mk.value = best.v; toast(`제조사 '${best.v}'도 함께 채웠어요`); }
+    }
+  }
+  inp.dispatchEvent(new Event('input', { bubbles: true }));
+  inp.dispatchEvent(new Event('change', { bubbles: true }));
+  closeCombos();
+  inp.blur();
+});
 
 siteForm.addEventListener('click', (ev) => {
   const t = ev.target;
