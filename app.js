@@ -31,8 +31,8 @@ const KIND = {
     addrLabel: '현장 주소', addrPh: '도로명 주소', addrIcon: '📍',
     mgrLabel: '현장 담당자',
     startLabel: '입고일', endLabel: '출고일', finish: '오늘 출고',
-    status: { planned: '입고 예정', active: '수리 중', done: '출고 완료' },
-    filter: { active: '수리 중', planned: '입고 예정', done: '출고' },
+    status: { planned: '입고 예정', waiting: '입고됨 · 수리 대기', active: '수리 중', done: '출고 완료' },
+    filter: { active: '입고·수리 중', planned: '입고 예정', done: '출고' },
     memoPh: '입고 경위, 특이사항 등',
   },
   production: {
@@ -157,7 +157,14 @@ function weekMinutes() {
  * 수리 / 생산 기록 (sites)
  * ========================================================= */
 // 예전 데이터 호환: kind 가 없으면 수리
-state.sites.forEach((s) => { if (!s.kind) s.kind = 'repair'; });
+function migrateSites() {
+  state.sites.forEach((s) => {
+    if (!s.kind) s.kind = 'repair';
+    // 예전 기록(수리 시작 단계가 없던 버전)은 기존처럼 '수리 중'으로 둠
+    if (s.kind === 'repair' && s.repairing === undefined) s.repairing = true;
+  });
+}
+migrateSites();
 
 const DEVICE_FIELDS = ['model', 'maker', 'camera', 'router', 'usim', 'openDate', 'note'];
 const SERIAL_FIELDS = ['camera', 'router', 'usim'];
@@ -170,7 +177,23 @@ function siteColor(s) { return SITE_COLORS[(s.color ?? 0) % SITE_COLORS.length];
 function siteStatus(s, today = todayKey()) {
   if (s.startDate > today) return 'planned';
   if (s.endDate && s.endDate <= today) return 'done';
+  if ((s.kind || 'repair') === 'repair' && !s.repairing) return 'waiting'; // 입고만 되고 수리 시작 전
   return 'active';
+}
+/** 목록 필터: '입고·수리 중'(active)은 대기 중인 것도 함께 보여줌 */
+function statusMatches(s, filter) {
+  const st = siteStatus(s);
+  return filter === 'all' || st === filter || (filter === 'active' && st === 'waiting');
+}
+function stageLogText(s) {
+  const log = s.stageLog || [];
+  if (!log.length) return '';
+  return log.slice(-3).map((x) => `${x.action === 'start' ? '🔧 수리 시작' : '⏸ 수리 취소'} ${fmtMD(x.date)}${x.time ? ' ' + x.time : ''}`).join(' → ');
+}
+/** 수리 시작 / 취소. 기록 객체를 바로 바꿈 */
+function setRepairing(s, on) {
+  s.repairing = on;
+  s.stageLog = [...(s.stageLog || []), { action: on ? 'start' : 'cancel', date: todayKey(), time: nowHM() }];
 }
 function siteDisplayEnd(s, today = todayKey()) { return s.endDate || maxKey(today, s.startDate); }
 function siteDays(s, today = todayKey()) {
@@ -182,11 +205,12 @@ function siteDurationText(s) {
   const k = K(s), st = siteStatus(s), days = siteDays(s);
   if (st === 'done') return `${k.status.done} · ${days}일 걸림`;
   if (st === 'planned') return `${k.status.planned} · ${fmtMD(s.startDate)}`;
+  if (st === 'waiting') return `입고됨 · 수리 대기 ${days}일째${s.endDate ? ` (${fmtMD(s.endDate)} 출고 예정)` : ''}`;
   return `${k.status.active} · ${days}일째${s.endDate ? ` (${fmtMD(s.endDate)} ${s.kind === 'production' ? '완료' : '출고'} 예정)` : ''}`;
 }
 function sitePeriodText(s) {
   if (s.kind === 'production') return `${fmtMD(s.startDate)} 시작 ~ ${s.endDate ? fmtMD(s.endDate) + ' 완료' : '생산 중'}`;
-  return `${fmtMD(s.startDate)} 입고 ~ ${s.endDate ? fmtMD(s.endDate) + ' 출고' : '수리 중'}`;
+  return `${fmtMD(s.startDate)} 입고 ~ ${s.endDate ? fmtMD(s.endDate) + ' 출고' : siteStatus(s) === 'waiting' ? '수리 대기' : '수리 중'}`;
 }
 
 function emptyDevice(from, kind) {
@@ -499,6 +523,7 @@ function timeAgo(ts) {
 
 function renderHome() {
   const repActive = sitesOfKind('repair').filter((s) => siteStatus(s) === 'active');
+  const repWaiting = sitesOfKind('repair').filter((s) => siteStatus(s) === 'waiting');
   const prodActive = sitesOfKind('production').filter((s) => siteStatus(s) === 'active');
   const devCount = (list) => list.reduce((a, s) => a + siteDeviceCount(s), 0);
   const mPrefix = todayKey().slice(0, 7);
@@ -510,7 +535,7 @@ function renderHome() {
     ${draftsCardHTML()}
     ${backupReminderHTML()}
     <section class="quick-grid">
-      <button class="quick" data-go="repair"><span>🔧 수리 중</span><b>${repActive.length}곳</b><small>제품 ${devCount(repActive)}대</small></button>
+      <button class="quick" data-go="repair"><span>🔧 수리 중</span><b>${repActive.length}곳</b><small>${repWaiting.length ? `입고 대기 ${repWaiting.length}곳 · ` : ''}제품 ${devCount(repActive)}대</small></button>
       <button class="quick" data-go="production"><span>🏭 생산 중</span><b>${prodActive.length}건</b><small>제품 ${devCount(prodActive)}대</small></button>
       <button class="quick" data-go="stats"><span>⏱️ 이번 주 근무</span><b>${fmtShort(weekMinutes())}</b><small>주 52시간 기준</small></button>
       <button class="quick" data-go="repair" data-filter-go="done"><span>📤 이번 달 출고</span><b>${outThisMonth.length}곳</b><small>제품 ${devCount(outThisMonth)}대</small></button>
@@ -622,7 +647,7 @@ function renderCalendar() {
 
   const mFrom = toKey(first);
   const mTo = toKey(new Date(m.getFullYear(), m.getMonth() + 1, 0));
-  const order = { active: 0, planned: 1, done: 2 };
+  const order = { active: 0, waiting: 1, planned: 2, done: 3 };
   const monthSites = state.sites
     .filter((s) => s.startDate <= mTo && siteDisplayEnd(s) >= mFrom)
     .sort((a, b) => order[siteStatus(a)] - order[siteStatus(b)] || a.startDate.localeCompare(b.startDate));
@@ -727,13 +752,14 @@ function renderRecords(kind) {
   const q = normSerial(state.recQuery[kind]);
   const filter = state.recFilter[kind];
   const counts = { active: 0, planned: 0, done: 0 };
-  list.forEach((s) => counts[siteStatus(s)]++);
+  list.forEach((s) => { const st = siteStatus(s); counts[st === 'waiting' ? 'active' : st]++; });
   const active = list.filter((s) => siteStatus(s) === 'active');
+  const waiting = list.filter((s) => siteStatus(s) === 'waiting');
   const activeDev = active.reduce((a, s) => a + siteDeviceCount(s), 0);
   const totalDev = list.reduce((a, s) => a + siteDeviceCount(s), 0);
 
   const items = list
-    .filter((s) => filter === 'all' || siteStatus(s) === filter)
+    .filter((s) => statusMatches(s, filter))
     .map((s) => {
       if (!q) return { s, hits: [] };
       const hay = normSerial([s.name, s.address, s.manager, s.phone, s.email, s.nvrFen, s.memo].join(' '));
@@ -752,9 +778,16 @@ function renderRecords(kind) {
         <article class="card site-card" data-site="${s.id}" tabindex="0" style="--c:${siteColor(s)}">
           <div class="entry-top">
             <span class="site-name">${escapeHTML(s.name)}</span>
-            <span class="days-badge ${siteStatus(s)}">${siteStatus(s) === 'planned' ? '예정' : siteDays(s) + '일'}</span>
+            <span class="days-badge ${siteStatus(s)}">${siteStatus(s) === 'planned' ? '예정' : siteStatus(s) === 'waiting' ? `대기 ${siteDays(s)}일` : siteDays(s) + '일'}</span>
           </div>
           <div class="site-meta">${escapeHTML(siteDurationText(s))} · ${sitePeriodText(s)}</div>
+          ${['waiting', 'active'].includes(siteStatus(s)) && s.kind === 'repair' ? `
+          <div class="stage-row">
+            <span class="stage-pill ${siteStatus(s)}">${siteStatus(s) === 'waiting' ? '📥 입고됨' : '🔧 수리 중'}</span>
+            ${siteStatus(s) === 'waiting'
+              ? `<button type="button" class="btn btn-primary stage-btn" data-stage="${s.id}" data-on="1">🔧 수리 시작</button>`
+              : `<button type="button" class="btn btn-ghost stage-btn" data-stage="${s.id}" data-on="0">⏸ 수리 취소</button>`}
+          </div>` : ''}
           ${s.address ? `<div class="site-line">${k.addrIcon} ${escapeHTML(s.address)}${kind === 'repair' ? ` <a class="mini-link" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(s.address)}">지도</a>` : ''}</div>` : ''}
           ${s.manager || s.phone || s.email ? `<div class="site-line">👤 ${escapeHTML(s.manager || '')} ${s.phone ? `<a class="mini-link" href="tel:${escapeHTML(s.phone.replace(/[^0-9+]/g, ''))}">${escapeHTML(s.phone)}</a>` : ''} ${s.email ? `<a class="mini-link" href="mailto:${escapeHTML(s.email)}">✉️ ${escapeHTML(s.email)}</a>` : ''}</div>` : ''}
           <div class="site-line">📦 <b>총 ${siteDeviceCount(s)}대</b>${siteDeviceCount(s) ? ` <span class="muted">(${escapeHTML(breakdownText(siteDevices(s), 'model'))})</span>` : ''}</div>
@@ -773,8 +806,9 @@ function renderRecords(kind) {
       <button class="btn btn-primary ${kind === 'production' ? 'alt' : ''} btn-block" data-action="new-${kind}">＋ ${k.addBtn}</button>
     </div>
     <div class="card total-card">
-      <div><b>${active.length}${kind === 'repair' ? '곳' : '건'}</b><span>${k.status.active}</span></div>
-      <div><b>${activeDev}대</b><span>${k.status.active} 제품</span></div>
+      ${kind === 'repair' ? `<div><b>${waiting.length}곳</b><span>입고 · 수리 대기</span></div>
+      <div><b>${active.length}곳</b><span>수리 중 · ${activeDev}대</span></div>` : `<div><b>${active.length}건</b><span>${k.status.active}</span></div>
+      <div><b>${activeDev}대</b><span>${k.status.active} 제품</span></div>`}
       <div><b>${totalDev}대</b><span>${kind === 'repair' ? '누적 입고' : '누적 생산'}</span></div>
     </div>
     <div class="seg">
@@ -1292,7 +1326,7 @@ function openRecordEditor(id, kind, startDate, did) {
 
   const base = existing
     ? normalizeRecord(JSON.parse(JSON.stringify(existing)))
-    : normalizeRecord({ id: dr ? id : null, kind, name: '', address: '', manager: '', phone: '', startDate: startDate || todayKey(), endDate: '', memo: '', color: nextSiteColor(), devices: [] });
+    : normalizeRecord({ id: dr ? id : null, kind, repairing: false, stageLog: [], name: '', address: '', manager: '', phone: '', startDate: startDate || todayKey(), endDate: '', memo: '', color: nextSiteColor(), devices: [] });
   siteDraft = base;
   renderSiteForm(false);
   syncDraftFromForm();
@@ -1405,9 +1439,12 @@ function renderSiteForm(restored) {
       </div>
       <div class="duration-line">
         <span id="siteDuration"></span>
-        <button type="button" class="chip" data-site-finish>${k.finish}</button>
+        <span class="duration-btns">
+          ${d.kind === 'repair' ? '<button type="button" class="chip stage-chip" data-stage-toggle hidden></button>' : ''}
+          <button type="button" class="chip" data-site-finish>${k.finish}</button>
+        </span>
       </div>
-      ${d.kind === 'repair' ? '<p class="hint repair-warranty" id="repairWarranty"></p>' : ''}
+      ${d.kind === 'repair' ? '<p class="hint stage-log" id="stageLog"></p><p class="hint repair-warranty" id="repairWarranty"></p>' : ''}
       ${!isNew && logs.days ? `<p class="hint">일지 기준 작업 ${logs.days}일 · 근무 ${fmtLong(logs.minutes)}</p>` : ''}
       <div class="color-row">${SITE_COLORS.map((c, i) => `<button type="button" class="color-dot ${d.color === i ? 'on' : ''}" data-color="${i}" style="background:${c}" aria-label="색 ${i + 1}"></button>`).join('')}</div>
     </fieldset>
@@ -1592,7 +1629,7 @@ function migrateContacts() {
   [...state.sites].sort((a, b) => b.startDate.localeCompare(a.startDate)).forEach((s) => upsertContactFromRecord(s));
   saveContacts();
 }
-migrateContacts();
+migrateSites(); migrateContacts();
 
 function readDevicesFromForm() {
   return [...siteForm.querySelectorAll('.device')].map((el, i) => {
@@ -1632,10 +1669,19 @@ function closeRecordEditor(goDrafts) {
 function updateSiteDuration() {
   const f = siteForm;
   const el = document.getElementById('siteDuration');
-  const tmp = { kind: siteDraft.kind, startDate: f.startDate.value, endDate: f.endDate.value };
+  const tmp = { kind: siteDraft.kind, startDate: f.startDate.value, endDate: f.endDate.value, repairing: siteDraft.repairing };
   if (!tmp.startDate) el.textContent = '';
   else if (tmp.endDate && tmp.endDate < tmp.startDate) el.textContent = `⚠️ ${KIND[tmp.kind].endLabel}이 ${KIND[tmp.kind].startLabel}보다 빨라요`;
   else el.textContent = siteDurationText(tmp);
+  const sb = f.querySelector('[data-stage-toggle]');
+  if (sb) {
+    const st = tmp.startDate ? siteStatus(tmp) : 'waiting';
+    sb.hidden = !['waiting', 'active'].includes(st);
+    sb.textContent = st === 'waiting' ? '🔧 수리 시작' : '⏸ 수리 취소';
+    sb.classList.toggle('go', st === 'waiting');
+    el.classList.toggle('waiting', st === 'waiting');
+    document.getElementById('stageLog').textContent = stageLogText(siteDraft);
+  }
 
   const devs = readDevicesFromForm();
   const filled = devs.filter(deviceFilled);
@@ -1764,6 +1810,16 @@ siteForm.addEventListener('click', (ev) => {
     return;
   }
   if (t.closest('[data-rec-drafts]')) { closeRecordEditor(true); return; }
+  if (t.closest('[data-stage-toggle]')) {
+    const on = !siteDraft.repairing;
+    if (!on && !confirm('수리를 취소하고 \'입고됨 · 수리 대기\' 상태로 돌릴까요?\n(입력한 내용은 그대로 남아요)')) return;
+    syncDraftFromForm();
+    setRepairing(siteDraft, on);
+    updateSiteDuration();
+    saveRecDraft();
+    toast(on ? '수리 시작 · 저장을 누르면 반영돼요' : '수리 대기로 바꿨어요 · 저장을 누르면 반영돼요', 2400);
+    return;
+  }
   if (t.closest('[data-site-finish]')) {
     siteForm.endDate.value = todayKey();
     if (siteForm.startDate.value > todayKey()) siteForm.startDate.value = todayKey();
@@ -2120,7 +2176,7 @@ function applyBackup(mode) {
     });
     state.contacts = [...cById.values()];
   }
-  migrateContacts();
+  migrateSites(); migrateContacts();
   saveEntries(); saveSites(); saveContacts(); saveSettings();
   pendingBackup = null;
   backupSheet.close();
@@ -2144,6 +2200,19 @@ viewEl.addEventListener('click', (ev) => {
   if (g) {
     if (g.dataset.filterGo) state.recFilter[g.dataset.go] = g.dataset.filterGo;
     go(g.dataset.go);
+    return;
+  }
+  const stg = ev.target.closest('[data-stage]');
+  if (stg) {
+    const s = siteById(stg.dataset.stage);
+    const on = stg.dataset.on === '1';
+    if (!s) return;
+    if (!on && !confirm(`'${s.name}' 수리를 취소하고 입고(수리 대기) 상태로 돌릴까요?\n나중에 다시 '수리 시작'을 누르면 돼요.`)) return;
+    setRepairing(s, on);
+    s.updatedAt = Date.now();
+    saveSites();
+    render();
+    toast(on ? `'${s.name}' 수리 시작` : `'${s.name}' 수리 대기로 바꿨어요`);
     return;
   }
   const site = ev.target.closest('[data-site]');

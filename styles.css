@@ -747,3 +747,15 @@ button.bk-row.ct-rec { width: 100%; background: none; border: 0; border-top: 1px
 .field > span.field-head { flex-wrap: wrap; justify-content: flex-start; row-gap: 4px; }
 .field > span.field-head > i { overflow: visible; text-overflow: clip; margin-right: auto; }
 .serial-row .field { justify-content: flex-end; }
+
+/* ---------- v12: 입고 → 수리 시작 / 취소 ---------- */
+.duration-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.stage-chip.go { background: var(--blue-600); color: #fff; border-color: var(--blue-600); }
+#siteDuration.waiting { color: #b07000; }
+.stage-log:empty { display: none; }
+.stage-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.stage-pill { font-size: 0.8rem; font-weight: 800; padding: 3px 10px; border-radius: 999px; }
+.stage-pill.waiting { background: #fff4dc; color: #b07000; }
+.stage-pill.active { background: var(--blue-50); color: var(--blue-600); }
+.stage-btn { padding: 7px 14px; font-size: 0.85rem; }
+.days-badge.waiting { background: #ffb020; }
