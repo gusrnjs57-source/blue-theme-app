@@ -1141,3 +1141,24 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .ci-grid .ci-list { right: auto; }
 .ci-item small { color: var(--blue-600); font-weight: 700; white-space: nowrap; }
 .ci-add-btn { margin: 2px 0 8px; }
+
+/* v30: 회사 관리 */
+.biz-filter { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 10px; margin-top: -2px; scrollbar-width: none; }
+.biz-filter::-webkit-scrollbar { display: none; }
+.biz-filter .chip { flex: none; padding: 6px 11px; font-size: 0.8rem; white-space: nowrap; }
+.biz-filter .chip small { opacity: .7; margin-left: 2px; }
+.biz-filter .chip.ghost { background: #fff; }
+.biz-group-head { margin: 14px 4px 6px; font-size: 0.92rem; color: var(--navy); }
+.biz-group-head small { color: var(--muted); font-weight: 600; font-size: 0.76rem; margin-left: 4px; }
+.site-biz { font-size: 0.76rem; font-weight: 800; color: var(--blue-600); margin-bottom: 2px; }
+.biz-add { display: flex; gap: 8px; }
+.biz-add input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 0.95rem; }
+.biz-card { padding-bottom: 6px; }
+.biz-main { display: block; width: 100%; border: 0; background: none; text-align: left; padding: 0; cursor: pointer; color: var(--ink); }
+.biz-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 1rem; color: var(--navy); }
+.biz-meta { font-size: 0.82rem; color: var(--muted); margin-top: 4px; }
+.biz-meta b { color: var(--navy); }
+.biz-sites { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.biz-sites span { background: var(--blue-50); border-radius: 8px; padding: 3px 8px; font-size: 0.76rem; font-weight: 700; color: var(--navy); }
+.biz-memo { font-size: 0.8rem; margin-top: 6px; color: var(--ink); }
+.biz-card .device-actions { margin: 10px 0 4px; justify-content: flex-start; flex-wrap: wrap; }
