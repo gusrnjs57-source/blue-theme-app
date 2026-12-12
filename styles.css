@@ -1172,3 +1172,40 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .site-line.nocost .link-btn { color: #c0475a; padding: 0 0 0 4px; }
 .cost-card.flash { animation: costFlash 1.6s ease; }
 @keyframes costFlash { 0%, 60% { box-shadow: 0 0 0 3px #ffb3c0; } 100% { box-shadow: none; } }
+
+/* v32: 현장 관리 */
+.biz-site-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.biz-site { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; border: 1px solid var(--line); background: var(--blue-50); border-radius: 10px; padding: 9px 12px; font-size: 0.88rem; font-weight: 700; color: var(--navy); cursor: pointer; text-align: left; }
+.biz-site span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.biz-site b { color: var(--blue-600); white-space: nowrap; }
+.biz-site b small { color: var(--muted); font-weight: 600; }
+.biz-site.closed { background: #f4f5f7; color: var(--muted); }
+.site-hero-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 700; font-size: 0.9rem; }
+.site-state { font-size: 0.78rem; padding: 3px 9px; border-radius: 999px; background: #e7f8ee; color: #1a8a4a; white-space: nowrap; }
+.site-state.closed { background: #eef0f3; color: #5b6472; }
+.site-hero.closed { background: #fafbfc; }
+.stock-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 12px 0 6px; }
+.stock-stats div { background: var(--blue-50); border-radius: 12px; padding: 10px 6px; text-align: center; }
+.stock-stats b { display: block; font-size: 1.4rem; color: var(--navy); }
+.stock-stats b small { font-size: 0.8rem; color: var(--muted); }
+.stock-stats span { font-size: 0.7rem; color: var(--muted); font-weight: 700; }
+.stock-bar { height: 8px; background: #e6edf7; border-radius: 99px; overflow: hidden; margin-top: 6px; }
+.stock-bar i { display: block; height: 100%; background: var(--blue-500, #3b9cff); }
+.site-memo { margin: 8px 0 0; font-size: 0.85rem; }
+.site-acts { justify-content: flex-start; flex-wrap: wrap; margin-top: 12px; }
+.close-warn { background: #fff8ec; border: 1px solid #ffd99a; }
+.sm-btn { padding: 7px 12px; font-size: 0.82rem; white-space: nowrap; }
+.unit-list { display: flex; flex-direction: column; gap: 6px; }
+.unit-row { border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; background: #fff; }
+.unit-row.gone { background: #fafbfc; }
+.unit-main { display: flex; flex-direction: column; gap: 2px; width: 100%; border: 0; background: none; text-align: left; padding: 0; cursor: pointer; color: var(--ink); }
+.unit-main b { font-size: 0.92rem; color: var(--navy); }
+.unit-main .mono { font-size: 0.82rem; }
+.unit-main small { font-size: 0.74rem; color: var(--muted); }
+.unit-acts { display: flex; gap: 5px; justify-content: flex-end; margin-top: 6px; }
+.ship-to select { width: 100%; }
+.ship-to.other span { color: var(--blue-600); }
+.ship-to.other select { border-color: var(--blue-500, #3b9cff); background: var(--blue-50); font-weight: 700; }
+.field-sheet select, .ship-to select { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 0.95rem; background: #fff; color: var(--ink); }
+.site-add-btn { margin: 0 0 10px; }
+.stock-stats span { display: block; white-space: nowrap; }

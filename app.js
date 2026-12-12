@@ -428,7 +428,7 @@ function findSerial(serial, excludeId) {
 }
 /** 기록이 가리키는 현장: 수리는 현장명, 생산은 납품처(없으면 이름) */
 function siteNameOf(rec) { return ((rec.kind === 'production' ? rec.address || rec.name : rec.name) || '').trim(); }
-function sameSite(a, b) { return normSerial(a) === normSerial(b); }
+function sameSite(a, b) { const k = (v) => String(v || '').replace(/\s+/g, '').toLowerCase(); return k(a) === k(b); }
 function devSerials(dev) { return SERIAL_FIELDS.map((f) => dev[f]).filter(Boolean); }
 /** 이 제품이 전에 있던 현장 (가장 최근 다른 기록 기준) */
 function previousSiteOf(dev, excludeId) {
@@ -468,8 +468,8 @@ function priorRecordsHTML(dev, excludeId, idx) {
  * 화면 (Views)
  * ========================================================= */
 const viewEl = document.getElementById('view');
-const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', attend: '', logs: '', stats: '', settings: '', contacts: '', drafts: '', calset: 'calendar', biz: 'repair' };
-const TITLE_OF = { attend: '출퇴근', home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', logs: '일지 목록', stats: '통계', settings: '설정', contacts: '거래처', drafts: '임시저장', calset: '연차·달력', biz: '회사 관리' };
+const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', attend: '', logs: '', stats: '', settings: '', contacts: '', drafts: '', calset: 'calendar', biz: 'repair', site: 'repair' };
+const TITLE_OF = { attend: '출퇴근', home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', logs: '일지 목록', stats: '통계', settings: '설정', contacts: '거래처', drafts: '임시저장', calset: '연차·달력', biz: '회사·현장', site: '현장' };
 let lastView = null;
 let enterTimer;
 
@@ -482,7 +482,7 @@ function render() {
   updateBell();
   ({
     home: renderHome, calendar: renderCalendar, repair: () => renderRecords('repair'), production: () => renderRecords('production'),
-    attend: renderAttend, logs: renderLogs, stats: renderStats, settings: renderSettings, contacts: renderContacts, drafts: renderDrafts, calset: renderCalSettings, biz: renderBiz,
+    attend: renderAttend, logs: renderLogs, stats: renderStats, settings: renderSettings, contacts: renderContacts, drafts: renderDrafts, calset: renderCalSettings, biz: renderBiz, site: () => renderSite(),
   })[state.view]();
   if (animate) {
     viewEl.classList.remove('enter');
@@ -543,6 +543,12 @@ function notifications() {
   if (noCost.length && csig !== ns.costSeen) {
     out.push({ id: 'nocost', icon: '💰', title: `출고했는데 수리비가 비어 있어요 ${noCost.length}곳`, sub: noCost.slice(0, 3).map((r) => `${r.name} (${fmtYMD(r.endDate)} 출고)`).join(' · '), action: `rec:${noCost[0].id}`, btn: noCost.length > 1 ? '첫 번째부터' : '입력하기', dismiss: 'cost', sig: csig });
   }
+  // 종료한 현장에 남은 제품
+  if (typeof closedSitesWithStock === 'function') {
+    const cs = closedSitesWithStock();
+    const ssig = cs.map((x) => `${x.s.key}:${x.n}`).sort().join(',');
+    if (cs.length && ssig !== ns.closedSeen) out.push({ id: 'closed', icon: '🏁', title: `종료한 현장에 남은 제품 ${cs.reduce((a, x) => a + x.n, 0)}대`, sub: cs.slice(0, 3).map((x) => `${x.s.name} ${x.n}대`).join(' · ') + ' · 이동이나 폐기로 정리해 주세요', action: `site:${cs[0].s.name}`, btn: '보기', dismiss: 'closed', sig: ssig });
+  }
   // 백업
   const has = state.sites.length || Object.keys(state.entries).length;
   const last = Number(localStorage.getItem(LAST_BACKUP_KEY) || 0);
@@ -599,6 +605,7 @@ notiSheet.addEventListener('click', (ev) => {
     if (dm.dataset.notiDismiss === 'backup') ns.backupSnooze = Date.now() + 7 * 86400000;
     else if (dm.dataset.notiDismiss === 'usim') ns.usimSeen = dm.dataset.sig;
     else if (dm.dataset.notiDismiss === 'cost') ns.costSeen = dm.dataset.sig;
+    else if (dm.dataset.notiDismiss === 'closed') ns.closedSeen = dm.dataset.sig;
     else ns.waitSeen = dm.dataset.sig;
     saveNotiState(ns);
     renderNoti(); updateBell();
@@ -614,6 +621,7 @@ notiSheet.addEventListener('click', (ev) => {
     if (a.dataset.notiAction === 'go-backup') go('settings');
     else if (a.dataset.notiAction === 'resume-entry') { const ed = entryDraft(); if (ed) openEditor(ed.key); }
     else if (a.dataset.notiAction.startsWith('rec:')) openCostOf(a.dataset.notiAction.slice(4));
+    else if (a.dataset.notiAction.startsWith('site:')) openSite(a.dataset.notiAction.slice(5));
   }
 });
 
@@ -656,7 +664,7 @@ const DRAWER_GROUPS = () => {
       ['trace', '🔎', '제품 이력', '시리얼로 이동·수리·교체 기록'],
     ]],
     ['관리', [
-      ['biz', '🏢', '회사 관리', `회사 ${bizSummary().length}곳 · 현장별로 모아 보기`],
+      ['biz', '🏢', '회사 · 현장', `회사 ${bizSummary().length}곳 · 현장별 제품 현황`],
       ['contacts', '📇', '거래처 · 담당자', `수리 ${cnt('repair')}곳 · 생산 ${cnt('production')}곳`],
       ['stats', '📊', '통계', '근무시간 · 수리·생산 현황'],
       ['calset', '🎨', '연차 · 캘린더 설정', leaveInfo() ? `연차 남은 ${leaveInfo().left}일 · 공휴일 ${holidayList().length}개` : `입사일 · 숫자 색 · 공휴일 ${holidayList().length}개`],
@@ -1233,12 +1241,25 @@ function traceEvents(serial) {
       ev.push({ date: rec.startDate, icon: '🏭', title: `생산 · ${rec.name}`, sub: `${rec.address ? `납품처 ${rec.address} · ` : ''}${sitePeriodText(rec)}`, rec, site: rec.address });
     } else {
       ev.push({ date: rec.startDate, icon: '📥', title: `입고 · ${rec.name}`, sub: `${sitePeriodText(rec)} · ${K(rec).status[siteStatus(rec)]}${d.note ? ` · ${d.note}` : ''}`, rec, site });
-      if (rec.endDate) ev.push({ date: rec.endDate, icon: '📤', title: `출고 · ${rec.name}`, sub: label, rec, site });
+      if (rec.endDate) ev.push({ date: rec.endDate, icon: '📤', title: d.shipTo && !sameSite(d.shipTo, rec.name) ? `출고 · ${rec.name} → ${d.shipTo}` : `출고 · ${rec.name}`, sub: label, rec, site: d.shipTo || site });
       if (d.failed) ev.push({ date: d.failDate || rec.startDate, icon: '⛔', title: '수리 불가 판정', sub: `${d.failReason || ''}${d.failReason ? ' · ' : ''}${FAIL_DISP[d.failDisp || '']}`, rec, warn: true });
     }
     hist.forEach((h) => ev.push({ date: h.date, icon: '🔁', title: `${PART_LABEL[h.part]} 교체 (${normSerial(h.from) === k ? '이 부품을 뺌' : '이 부품으로 바꿈'})`, sub: `${h.from || '(없음)'} → ${h.to}${h.reason ? ` · ${h.reason}` : ''}`, rec }));
     if (cur) (d.moves || []).forEach((m) => ev.push({ date: m.date, icon: '🚚', title: `현장 이동`, sub: `${m.from || '(모름)'} → ${m.to || '(모름)'}${m.reason ? ` · ${m.reason}` : ''}`, rec, move: m }));
   }));
+  // 현장 관리에서 적은 기록 (직접 등록 · 이동 · 폐기)
+  if (typeof state.field !== 'undefined') {
+    const keys = new Set(['C:' + k, 'R:' + k]);
+    const resolve = unitAliases();
+    const mine = (key) => keys.has(key) || [...keys].some((x) => resolve(x) === resolve(key));
+    state.field.events.forEach((e) => {
+      const fake = { id: '', name: e.site || e.to || '' };
+      const d0 = e.date || keyDate(e.createdAt);
+      if (e.type === 'add' && (normSerial(e.dev?.camera) === k || normSerial(e.dev?.router) === k)) ev.push({ date: d0, icon: '📌', title: `현장에서 확인 · ${e.site}`, sub: `${e.dev.model || ''}${e.date ? '' : ' · 날짜 모름(적은 날)'}${e.note ? ` · ${e.note}` : ''}`, rec: fake, site: e.site, field: true });
+      if (e.type === 'move' && mine(e.key)) ev.push({ date: d0, icon: '🚚', title: '현장 이동', sub: `${e.from || '(모름)'} → ${e.to}${e.date ? '' : ' · 날짜 모름'}${e.note ? ` · ${e.note}` : ''}`, rec: fake, move: { from: e.from, to: e.to }, field: true });
+      if (e.type === 'dispose' && mine(e.key)) ev.push({ date: d0, icon: '🗑', title: `폐기 · ${e.site}`, sub: `${e.date ? '' : '날짜 모름'}${e.note ? ` ${e.note}` : ''}`, rec: fake, warn: true, field: true });
+    });
+  }
   // 같은 이동이 여러 기록에 남아 있으면 하나만
   const seen = new Set();
   return ev.filter((e) => { const key = `${e.date}|${e.icon}|${e.title}|${e.sub}`; if (seen.has(key)) return false; seen.add(key); return true; })
@@ -1249,8 +1270,8 @@ function traceEvents(serial) {
       || (a.rec !== b.rec ? traceRecKey(b.rec).localeCompare(traceRecKey(a.rec)) : 0)
       || TRACE_ORDER[b.icon] - TRACE_ORDER[a.icon] || b.seq - a.seq);
 }
-const traceRecKey = (r) => `${r.startDate || ''}|${String(r.createdAt || 0).padStart(15, '0')}`;
-const TRACE_ORDER = { '🏭': 0, '🚚': 1, '📥': 2, '⛔': 3, '🔁': 4, '📤': 5 };
+const traceRecKey = (r) => `${r.startDate || '9999'}|${String(r.createdAt || 0).padStart(15, '0')}`;
+const TRACE_ORDER = { '🏭': 0, '🚚': 1, '📌': 1, '📥': 2, '⛔': 3, '🔁': 4, '📤': 5, '🗑': 6 };
 function sitePathOf(events) {
   const path = [];
   [...events].reverse().forEach((e) => {
@@ -1275,11 +1296,11 @@ function renderTrace() {
       <div class="trace-path">
         <b>📍 거쳐 간 현장 ${path.length}곳</b>
         <div>${path.map((n, i) => `<span class="${i === path.length - 1 ? 'now' : ''}">${escapeHTML(n)}</span>`).join('<i>→</i>')}</div>
-        ${path.length ? `<small>지금 위치(마지막 기록 기준): <b>${escapeHTML(path.at(-1))}</b></small>` : ''}
+        ${(() => { const u = typeof fieldUnits === 'function' ? [...fieldUnits().values()].find((x) => x.key === 'C:' + normSerial(q) || x.key === 'R:' + normSerial(q)) : null; const now = u ? (u.loc.startsWith('@') ? LOC_LABEL[u.loc] : allSites().get(u.loc)?.name) : path.at(-1); return now ? `<small>지금 위치: <b>${escapeHTML(now)}</b>${u && !u.loc.startsWith('@') ? ` <button type="button" class="link-btn" data-trace-site="${escapeHTML(now)}">현장 보기 ›</button>` : ''}</small>` : ''; })()}
       </div>
       <div class="timeline">
         ${events.map((e) => `
-          <button type="button" class="tl-row ${e.warn ? 'warn' : ''} ${e.move ? 'move' : ''}" data-trace-rec="${e.rec.id}">
+          <button type="button" class="tl-row ${e.warn ? 'warn' : ''} ${e.move ? 'move' : ''}" ${e.field ? `data-trace-site="${escapeHTML(e.site || e.move?.to || '')}"` : `data-trace-rec="${e.rec.id}"`}>
             <span class="tl-date">${e.date ? fmtYMD(e.date) : '-'}</span>
             <span class="tl-icon">${e.icon}</span>
             <span class="tl-main"><b>${escapeHTML(e.title)}</b><small>${escapeHTML(e.sub)}</small></span>
@@ -1302,6 +1323,12 @@ traceSheet.addEventListener('input', (ev) => {
 });
 traceSheet.addEventListener('click', (ev) => {
   if (ev.target === traceSheet || ev.target.closest('[data-trace-close]')) { traceSheet.close(); return; }
+  const ts = ev.target.closest('[data-trace-site]');
+  if (ts && ts.dataset.traceSite) {
+    if (siteEditor.open) { toast('지금 작성 중인 화면을 닫은 뒤 열 수 있어요'); return; }
+    traceSheet.close(); daySheet.open && daySheet.close();
+    openSite(ts.dataset.traceSite); return;
+  }
   const r = ev.target.closest('[data-trace-rec]');
   if (r) {
     if (siteEditor.open) { toast('지금 작성 중인 화면을 닫은 뒤 열 수 있어요'); return; }
@@ -1463,6 +1490,8 @@ function renderRecords(kind) {
           ${s.address ? `<div class="site-line">${k.addrIcon} ${escapeHTML(s.address)}${kind === 'repair' ? ` <a class="mini-link" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(s.address)}">지도</a>` : ''}</div>` : ''}
           ${s.manager || s.phone || s.email ? `<div class="site-line">👤 ${escapeHTML(s.manager || '')} ${s.phone ? `<a class="mini-link" href="tel:${escapeHTML(s.phone.replace(/[^0-9+]/g, ''))}">${escapeHTML(s.phone)}</a>` : ''} ${s.email ? `<a class="mini-link" href="mailto:${escapeHTML(s.email)}">✉️ ${escapeHTML(s.email)}</a>` : ''}</div>` : ''}
           <div class="site-line">📦 <b>총 ${siteDeviceCount(s)}대</b>${siteDeviceCount(s) ? ` <span class="muted">(${escapeHTML(breakdownText(siteDevices(s), 'model'))})</span>` : ''}</div>
+          ${s.kind === 'repair' ? (() => { const o = siteDevices(s).filter((d) => d.shipTo && !sameSite(d.shipTo, s.name)); return o.length ? `<div class="site-line">📤 다른 현장으로 ${s.endDate ? '출고' : '출고 예정'} <b>${o.length}대</b> <span class="muted">(${escapeHTML([...new Set(o.map((d) => d.shipTo))].join(', '))})</span></div>` : ''; })() : ''}
+          ${s.kind === 'repair' ? `<div class="site-line"><button type="button" class="link-btn" data-open-site="${escapeHTML(s.name)}">🏗️ 현장 현황 보기 ›</button></div>` : ''}
           ${s.kind === 'repair' && s.endDate && !s.costFree && !(Number(s.cost) > 0) ? `<div class="site-line nocost">💰 <b>수리비 미입력</b> <button type="button" class="link-btn" data-cost-open="${s.id}">입력하기 ›</button></div>` : ''}
           ${s.kind === 'repair' && (s.costFree || costOf(s)) ? `<div class="site-line">💰 ${s.costFree ? '<span class="w-chip free">무상 수리</span>' : `수리비 <b>${won(costOf(s).total)}</b> <span class="muted">(부가세 포함 · 공급가 ${won(costOf(s).supply)})</span>`}</div>` : ''}
           ${s.kind === 'repair' && (s.endDate || s.quote) ? `<div class="quote-row"><button type="button" class="btn ${s.quote ? 'btn-ghost' : 'btn-primary'} quote-btn" data-quote="${s.id}">🧾 견적서${s.quote ? ` <span class="mono muted">${escapeHTML(s.quote.no)}</span>` : ' 만들기'}</button></div>` : ''}
@@ -1988,9 +2017,10 @@ function bizSummary() {
   const reps = sitesOfKind('repair');
   return bizNameList().map((name) => {
     const recs = reps.filter((s) => bizKey(s.bizName) === bizKey(name));
-    const siteNames = [...new Set(recs.map((s) => (s.name || '').trim()).filter(Boolean))];
+    const siteList = typeof allSites === 'function' ? [...allSites().values()].filter((x) => bizKey(x.biz) === bizKey(name)) : [];
+    const siteNames = siteList.length ? siteList.map((x) => x.name) : [...new Set(recs.map((s) => (s.name || '').trim()).filter(Boolean))];
     return {
-      name, recs, siteNames,
+      name, recs, siteNames, siteList,
       open: recs.filter((s) => ['waiting', 'active'].includes(siteStatus(s))).length,
       devs: recs.reduce((a, s) => a + siteDeviceCount(s), 0),
       last: recs.reduce((a, s) => (s.startDate > a ? s.startDate : a), ''),
@@ -2012,32 +2042,37 @@ function renameBiz(oldName, newName) {
 }
 function renderBiz() {
   const all = bizSummary();
+  const units = fieldUnits();
   const q = (state.bizQuery || '').trim().toLowerCase();
   const list = all.filter((b) => !q || [b.name, b.memo, ...b.siteNames].join(' ').toLowerCase().includes(q));
   const none = sitesOfKind('repair').filter((s) => !bizKey(s.bizName));
+  const noBizSites = [...allSites().values()].filter((x) => !bizKey(x.biz)).filter((x) => !q || x.name.toLowerCase().includes(q));
   viewEl.innerHTML = `
     <section class="card">
       <h3>🏢 회사 관리 <small class="muted">${all.length}곳</small></h3>
-      <p class="hint" style="margin:0 0 10px">회사 하나에 현장이 여러 곳이어도 여기서 모아 볼 수 있어요. 회사를 누르면 그 회사의 수리 목록으로 가요.</p>
+      <p class="hint" style="margin:0 0 10px"><b>현장</b>을 누르면 그 현장에 지금 있는 제품을 볼 수 있어요. 회사 이름을 누르면 그 회사의 수리 목록으로 가요.</p>
       <div class="biz-add"><input id="bizNew" placeholder="새 회사 이름" autocomplete="off" /><button type="button" class="btn btn-primary" data-biz-add>＋ 추가</button></div>
       ${all.length > 5 ? `<input class="search" type="search" id="bizSearch" placeholder="회사, 현장명 검색" value="${escapeHTML(state.bizQuery || '')}" />` : ''}
     </section>
     ${list.length ? list.map((b) => `
     <article class="card biz-card">
       <button type="button" class="biz-main" data-biz-open="${escapeHTML(b.name)}">
-        <div class="biz-top"><b>🏢 ${escapeHTML(b.name)}</b>${b.open ? `<span class="days-badge active">진행 ${b.open}</span>` : ''}</div>
-        <div class="biz-meta">현장 <b>${b.siteNames.length}곳</b> · 수리 ${b.recs.length}건 · 제품 ${b.devs}대${b.last ? ` · 최근 입고 ${fmtYMD(b.last)}` : ''}</div>
-        ${b.siteNames.length ? `<div class="biz-sites">${b.siteNames.slice(0, 6).map((n) => `<span>${escapeHTML(n)}</span>`).join('')}${b.siteNames.length > 6 ? `<span class="muted">외 ${b.siteNames.length - 6}곳</span>` : ''}</div>` : '<div class="biz-meta muted">아직 수리 기록 없음</div>'}
+        <div class="biz-top"><b>🏢 ${escapeHTML(b.name)}</b>${b.open ? `<span class="days-badge active">수리 중 ${b.open}</span>` : ''}</div>
+        <div class="biz-meta">현장 <b>${b.siteNames.length}곳</b> · 현장에 있는 제품 <b>${b.siteList.reduce((a, x) => a + siteHereCount(x.key, units), 0)}대</b> · 수리 ${b.recs.length}건${b.last ? ` · 최근 입고 ${fmtYMD(b.last)}` : ''}</div>
         ${b.memo ? `<div class="biz-memo">📝 ${escapeHTML(b.memo)}</div>` : ''}
       </button>
+      ${b.siteList.length ? `<div class="biz-site-list">${b.siteList.sort((x, y) => !!x.meta.closed - !!y.meta.closed || x.name.localeCompare(y.name)).map((x) => `<button type="button" class="biz-site ${x.meta.closed ? 'closed' : ''}" data-open-site="${escapeHTML(x.name)}"><span>${x.meta.closed ? '🏁 ' : '🏗️ '}${escapeHTML(x.name)}</span><b>${siteHereCount(x.key, units)}${x.meta.total ? `<small>/${x.meta.total}</small>` : ''}대</b></button>`).join('')}</div>` : '<div class="biz-meta muted" style="margin-top:6px">아직 현장 없음</div>'}
       <div class="device-actions">
+        <button type="button" class="act-btn" data-biz-site-add="${escapeHTML(b.name)}">＋ 현장</button>
         <button type="button" class="act-btn" data-biz-new="${escapeHTML(b.name)}">＋ 입고 등록</button>
         <button type="button" class="act-btn" data-biz-memo="${escapeHTML(b.name)}">📝 메모</button>
         <button type="button" class="act-btn" data-biz-rename="${escapeHTML(b.name)}">✏️ 이름 바꾸기</button>
         ${b.recs.length ? '' : `<button type="button" class="act-btn del" data-biz-del="${escapeHTML(b.name)}">삭제</button>`}
       </div>
     </article>`).join('') : `<p class="empty">${q ? '검색 결과가 없어요' : '아직 회사가 없어요. 위에서 추가하거나 수리 기록에 회사명을 적어 주세요.'}</p>`}
-    ${none.length ? `<section class="card"><button type="button" class="biz-main" data-biz-open="-"><b>❔ 회사명 미입력 수리 기록 ${none.length}건</b><div class="biz-meta">눌러서 보고, 기록을 열어 회사명을 적어 주세요.</div></button></section>` : ''}`;
+    ${noBizSites.length ? `<section class="card"><b>❔ 회사명 없는 현장 ${noBizSites.length}곳</b><div class="biz-meta" style="margin-bottom:6px">현장을 눌러 <b>🏢 회사</b>를 정해 주세요.</div>
+      <div class="biz-site-list">${noBizSites.map((x) => `<button type="button" class="biz-site ${x.meta.closed ? 'closed' : ''}" data-open-site="${escapeHTML(x.name)}"><span>${x.meta.closed ? '🏁 ' : '🏗️ '}${escapeHTML(x.name)}</span><b>${siteHereCount(x.key, units)}대</b></button>`).join('')}</div>
+      ${none.length ? `<button type="button" class="link-btn" data-biz-open="-" style="margin-top:8px">회사명 없는 수리 기록 ${none.length}건 보기 ›</button>` : ''}</section>` : ''}`;
 }
 
 /** 수리 목록의 회사 필터 줄 */
@@ -2242,7 +2277,8 @@ function deviceHTML(d, i, kind, refKey) {
         <div class="field"><span class="field-head"><i>⏳ 유심 개통 만료일</i>${d.usimExp ? `<button type="button" class="mini-btn" data-usimexp-clear="${i}">지우기</button>` : ''}</span><input type="date" data-dev="usimExp" value="${escapeHTML(d.usimExp || '')}" /></div>
         <p class="hint" style="margin:4px 0 0">모르면 비워 두세요. 적어 두면 만료 30일 전부터 🔔 알림으로 알려드려요.</p>
       </details>
-      ${kind === 'repair' ? `<label class="field"><span>🛠️ 증상 / 수리 내용</span><textarea data-dev="note" rows="2" placeholder="고장 증상, 조치 내용">${escapeHTML(d.note)}</textarea></label>` : ''}
+      ${kind === 'repair' ? `<label class="field"><span>🛠️ 증상 / 수리 내용</span><textarea data-dev="note" rows="2" placeholder="고장 증상, 조치 내용 (점검만 했으면 '점검')">${escapeHTML(d.note)}</textarea></label>` : ''}
+      ${kind === 'repair' && typeof shipToHTML === 'function' ? shipToHTML(d, i) : ''}
       ${d.failed ? `
         <div class="fail-panel">
           <b>⛔ 수리 불가 판정</b>
@@ -3160,7 +3196,7 @@ function toCSV(rows) {
   return '﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n'); // BOM: 엑셀 한글 깨짐 방지
 }
 function backupPayload() {
-  const data = { app: 'worklog', version: 4, exportedAt: new Date().toISOString(), settings: state.settings, entries: state.entries, sites: state.sites, contacts: state.contacts };
+  const data = { app: 'worklog', version: 4, exportedAt: new Date().toISOString(), settings: state.settings, entries: state.entries, sites: state.sites, contacts: state.contacts, field: state.field };
   return { name: `${FILE_PREFIX.backup}_${fileStamp()}.json`, text: JSON.stringify(data, null, 2) };
 }
 function markBackedUp() { localStorage.setItem(LAST_BACKUP_KEY, String(Date.now())); }
@@ -3249,7 +3285,8 @@ function openBackupPreview(file) {
       .filter(([k, e]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && e && typeof e === 'object')
       .map(([k, e]) => [k, { ...e, date: k }]));
     const contacts = (Array.isArray(data.contacts) ? data.contacts : []).filter((c) => c && c.id && (c.company || c.manager));
-    pendingBackup = { fileName: file.name, exportedAt: data.exportedAt, settings: data.settings, entries, sites, contacts };
+    const field = data.field && typeof data.field === 'object' ? { meta: data.field.meta || {}, events: Array.isArray(data.field.events) ? data.field.events : [] } : null;
+    pendingBackup = { fileName: file.name, exportedAt: data.exportedAt, settings: data.settings, entries, sites, contacts, field };
     renderBackupPreview();
     backupSheet.showModal();
   };
@@ -3318,7 +3355,18 @@ function applyBackup(mode) {
     state.sites = [...b.sites];
     state.contacts = [...b.contacts];
     if (b.settings) state.settings = { ...DEFAULT_SETTINGS, ...b.settings };
+    if (b.field) state.field = b.field;
   } else {
+    // 설정 중 회사 목록 · 회사 메모 · 견적 기본값은 합침 (지금 값이 우선)
+    const bs = b.settings || {};
+    state.settings.bizExtra = [...new Set([...(state.settings.bizExtra || []), ...(bs.bizExtra || [])])];
+    state.settings.bizMemo = { ...(bs.bizMemo || {}), ...(state.settings.bizMemo || {}) };
+    if (bs.quote) state.settings.quote = { ...bs.quote, ...(state.settings.quote || {}) };
+    if (b.field) {
+      state.field.meta = { ...b.field.meta, ...state.field.meta };
+      const ids = new Set(state.field.events.map((e) => e.id));
+      b.field.events.forEach((e) => { if (e && e.id && !ids.has(e.id)) state.field.events.push(e); });
+    }
     const hs = new Map(holidayList().map((h) => [`${h.yearly ? 'Y' : ''}${h.yearly ? h.date.slice(5) : h.date}`, h]));
     (b.settings?.holidays || []).forEach((h) => { const key = `${h.yearly ? 'Y' : ''}${h.yearly ? h.date.slice(5) : h.date}`; if (!hs.has(key)) hs.set(key, h); });
     state.settings.holidays = [...hs.values()];
@@ -3342,6 +3390,7 @@ function applyBackup(mode) {
   }
   migrateSites(); migrateContacts();
   saveEntries(); saveSites(); saveContacts(); saveSettings(); applyCalColors();
+  if (typeof saveField === 'function') saveField();
   pendingBackup = null;
   backupSheet.close();
   render();
@@ -3385,6 +3434,8 @@ viewEl.addEventListener('click', (ev) => {
   if (ar) { state.settings.attRange = Number(ar.dataset.attRange); saveSettings(); render(); return; }
   const ae = ev.target.closest('[data-att-edit]');
   if (ae) { openEditor(ae.dataset.attEdit); return; }
+  const osc = ev.target.closest('[data-open-site]');
+  if (osc && state.view !== 'biz') { openSite(osc.dataset.openSite); return; }
   const co = ev.target.closest('[data-cost-open]');
   if (co) { openCostOf(co.dataset.costOpen); return; }
   const qb = ev.target.closest('[data-quote]');
@@ -3420,6 +3471,19 @@ viewEl.addEventListener('click', (ev) => {
   const rb = ev.target.closest('[data-recbiz]');
   if (rb) { state.recBiz = rb.dataset.recbiz; render(); return; }
   if (ev.target.closest('[data-biz-group]')) { state.settings.groupByBiz = !state.settings.groupByBiz; saveSettings(); render(); return; }
+  const os = ev.target.closest('[data-open-site]');
+  if (os) { openSite(os.dataset.openSite); return; }
+  const bsa = ev.target.closest('[data-biz-site-add]');
+  if (bsa) {
+    const n = (prompt(`'${bsa.dataset.bizSiteAdd}'의 새 현장 이름`) || '').trim();
+    if (!n) return;
+    const c = canonicalSiteName(n);
+    const ex = siteInfo(c);
+    if (ex && ex.biz && bizKey(ex.biz) !== bizKey(bsa.dataset.bizSiteAdd) && !confirm(`'${ex.name}'은(는) '${ex.biz}' 현장이에요. 회사를 '${bsa.dataset.bizSiteAdd}'(으)로 바꿀까요?`)) return;
+    const m = siteMeta(siteKey(c)); m.name = c; m.biz = bsa.dataset.bizSiteAdd; saveField();
+    openSite(c); toast(`🏗️ '${c}' 현장 ${ex ? '연결' : '추가'}`);
+    return;
+  }
   const bo = ev.target.closest('[data-biz-open]');
   if (bo) { state.recBiz = bo.dataset.bizOpen; state.recFilter.repair = 'all'; state.recQuery.repair = ''; go('repair'); return; }
   if (ev.target.closest('[data-biz-add]')) {
@@ -3765,7 +3829,7 @@ siteForm.addEventListener('click', (ev) => {
   if (inp) openQR(inp);
 });
 
-function anyDialogOpen() { return (typeof quoteSheet !== 'undefined' && quoteSheet.open) || qrSheet.open || drawer.open || notiSheet.open || datePicker.open || traceSheet.open || editor.open || siteEditor.open || daySheet.open || backupSheet.open || contactSheet.open; }
+function anyDialogOpen() { return (typeof quoteSheet !== 'undefined' && quoteSheet.open) || (typeof fieldSheet !== 'undefined' && fieldSheet.open) || qrSheet.open || drawer.open || notiSheet.open || datePicker.open || traceSheet.open || editor.open || siteEditor.open || daySheet.open || backupSheet.open || contactSheet.open; }
 
 // 근무 중일 때 홈의 경과 시간 갱신
 setInterval(() => {
