@@ -15,7 +15,7 @@ const VAT_NOTE = '* 부가세 미 포함 금액입니다.';
 
 /* ---------- 설정 ---------- */
 function quoteSettings() {
-  return { prefix: 'STQ-', seq: 0, repairPrice: 40000, partPrice: {}, ...(state.settings.quote || {}) };
+  return { prefix: 'STQ-', startSeq: 20, repairPrice: 40000, partPrice: {}, ...(state.settings.quote || {}) };
 }
 function saveQuoteSettings(patch) {
   state.settings.quote = { ...quoteSettings(), ...patch };
@@ -121,7 +121,7 @@ async function registerQuoteTpl(file) {
   const patch = {};
   if (typeof c.H20 === 'number' && had.repairPrice == null) patch.repairPrice = c.H20;
   const m = String(c.H12 || '').match(/^([A-Za-z]+-?)\d*?(\d{4})$/);
-  if (m && had.prefix == null) { patch.prefix = m[1]; if (!had.seq) patch.seq = Number(m[2]) || 0; }
+  if (m && had.prefix == null) { patch.prefix = m[1]; if (had.startSeq == null) patch.startSeq = Number(m[2]) || 0; }
   if (Object.keys(patch).length) saveQuoteSettings(patch);
   return true;
 }
@@ -137,10 +137,16 @@ async function quoteTplInfo() {
 
 /* ---------- 수리 기록 → 견적 내용 ---------- */
 function yymmdd(k) { return k ? k.slice(2).replace(/-/g, '') : ''; }
-function nextQuoteNo(dateKey) {
+/** 견적번호: 앞글자 + 날짜 + 순번. 날짜가 바뀌면 시작 번호(예: 0020)부터, 같은 날짜면 +1 */
+function nextQuoteNo(dateKey, excludeId = null) {
   const qs = quoteSettings();
-  const seq = (Number(qs.seq) || 0) + 1;
-  return { no: `${qs.prefix}${yymmdd(dateKey)}${String(seq).padStart(4, '0')}`, seq };
+  const head = `${qs.prefix}${yymmdd(dateKey)}`;
+  const used = state.sites
+    .filter((r) => r.id !== excludeId && r.quote?.no?.startsWith(head))
+    .map((r) => Number(r.quote.no.slice(head.length)))
+    .filter((n) => Number.isFinite(n));
+  const seq = used.length ? Math.max(...used) + 1 : (Number(qs.startSeq) || 0);
+  return { no: `${head}${String(seq).padStart(4, '0')}`, seq };
 }
 /** 수리 기록에서 품목 자동 작성: 제품명별 부품 교체 + 수리비 */
 function autoQuoteItems(rec) {
@@ -463,7 +469,6 @@ function commitQuote({ silent = false } = {}) {
   // 번호 · 단가 기억
   const qs = quoteSettings();
   const patch = {};
-  if (firstSave && q.seq && q.seq > (Number(qs.seq) || 0)) patch.seq = q.seq;
   const pre = String(q.no).match(/^([A-Za-z]+-?)/)?.[1];
   if (pre) patch.prefix = pre;
   const rp = q.items.find((it) => it.spec === '수리비' && Number(it.price) > 0);
@@ -514,8 +519,8 @@ quoteSheet.addEventListener('input', (ev) => {
 /** 견적 일자를 바꾸면 견적번호 가운데 날짜(YYMMDD)도 같이 바꿈: STQ-261127 0020 */
 function syncQuoteNoDate() {
   const m = String(quoteDraft.no || '').match(/^(.*?)(\d{6})(\d{4})$/);
-  if (!m || !quoteDraft.date) return;
-  quoteDraft.no = `${m[1]}${yymmdd(quoteDraft.date)}${m[3]}`;
+  if (!m || !quoteDraft.date || m[2] === yymmdd(quoteDraft.date)) return;
+  quoteDraft.no = nextQuoteNo(quoteDraft.date, quoteRecId).no;
   const inp = quoteSheet.querySelector('[data-q=no]');
   if (inp) inp.value = quoteDraft.no;
 }
@@ -528,7 +533,7 @@ quoteSheet.addEventListener('change', async (ev) => {
     try {
       if (await registerQuoteTpl(file)) {
         const rec = siteById(quoteRecId);
-        if (rec && !rec.quote) { const nq = newQuote(rec); quoteDraft.no = nq.no; quoteDraft.seq = nq.seq; }
+        if (rec && !rec.quote) { quoteDraft.no = nextQuoteNo(quoteDraft.date, quoteRecId).no; }
         renderQuote();
         toast('견적서 양식을 등록했어요');
       }
@@ -587,10 +592,10 @@ function quoteSettingsCardHTML() {
       </div>
       <div class="setting-row" style="margin-top:10px">
         <label class="field"><span>견적번호 앞글자</span><input data-qset="prefix" value="${escapeHTML(qs.prefix)}" autocapitalize="characters" /></label>
-        <label class="field"><span>마지막 번호</span><input data-qset="seq" inputmode="numeric" value="${escapeHTML(qs.seq)}" /></label>
+        <label class="field"><span>날짜별 시작 번호</span><input data-qset="startSeq" inputmode="numeric" value="${escapeHTML(qs.startSeq)}" /></label>
         <label class="field"><span>기본 수리비 (1대)</span><input data-qset="repairPrice" inputmode="numeric" value="${Number(qs.repairPrice || 0).toLocaleString('ko-KR')}" /></label>
       </div>
-      <p class="hint">다음 견적번호: <b>${escapeHTML(qs.prefix)}${yymmdd(todayKey())}${String((Number(qs.seq) || 0) + 1).padStart(4, '0')}</b> (앞글자 + 출고일 + 순번, 견적서를 저장할 때마다 +1)</p>
+      <p class="hint">오늘 날짜 다음 번호: <b>${escapeHTML(nextQuoteNo(todayKey()).no)}</b><br>앞글자 + 출고일 + 순번. 날짜가 바뀌면 ${String(Number(qs.startSeq) || 0).padStart(4, '0')}부터 다시 시작하고, 같은 날짜에 또 쓰면 +1</p>
     </section>`;
 }
 viewEl.addEventListener('change', async (ev) => {
