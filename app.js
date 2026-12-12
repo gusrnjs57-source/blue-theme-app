@@ -971,8 +971,10 @@ function renderCalendar() {
   const first = new Date(m.getFullYear(), m.getMonth(), 1);
   const gridStart = new Date(first);
   gridStart.setDate(1 - first.getDay());
+  // 이 달에 필요한 주만 (4~6주) — 다음 달만 있는 줄은 빼서 한 화면에 다 보이게
+  const weeks = Math.ceil((first.getDay() + new Date(m.getFullYear(), m.getMonth() + 1, 0).getDate()) / 7);
   const gridEnd = new Date(gridStart);
-  gridEnd.setDate(gridStart.getDate() + 41);
+  gridEnd.setDate(gridStart.getDate() + weeks * 7 - 1);
   const tKey = todayKey();
   const target = state.settings.dailyTarget * 60;
   const barsMode = state.settings.calMode === 'bars';
@@ -982,7 +984,7 @@ function renderCalendar() {
   const prods = sitesOfKind('production');
 
   let cells = DOW.map((d, i) => `<div class="cal-dow ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${d}</div>`).join('');
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < weeks * 7; i++) {
     const d = new Date(gridStart);
     d.setDate(gridStart.getDate() + i);
     const k = toKey(d);
