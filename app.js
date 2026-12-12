@@ -921,32 +921,80 @@ function timeAgo(ts) {
 }
 
 function renderHome() {
-  const repActive = sitesOfKind('repair').filter((s) => siteStatus(s) === 'active');
-  const repWaiting = sitesOfKind('repair').filter((s) => siteStatus(s) === 'waiting');
-  const repHold = sitesOfKind('repair').filter((s) => siteStatus(s) === 'hold');
+  const reps = sitesOfKind('repair');
+  const repActive = reps.filter((s) => siteStatus(s) === 'active');
+  const repWaiting = reps.filter((s) => siteStatus(s) === 'waiting');
+  const repHold = reps.filter((s) => siteStatus(s) === 'hold');
   const prodActive = sitesOfKind('production').filter((s) => siteStatus(s) === 'active');
   const devCount = (list) => list.reduce((a, s) => a + siteDeviceCount(s), 0);
-  const mPrefix = todayKey().slice(0, 7);
-  const outThisMonth = sitesOfKind('repair').filter((s) => siteStatus(s) === 'done' && s.endDate.startsWith(mPrefix));
-  const longest = [...repActive].sort((a, b) => siteDays(b) - siteDays(a)).slice(0, 3);
+  const today = todayKey();
+  const mPrefix = today.slice(0, 7);
+  const outThisMonth = reps.filter((s) => siteStatus(s) === 'done' && s.endDate.startsWith(mPrefix));
+  const inThisMonth = reps.filter((s) => s.startDate.startsWith(mPrefix) && s.startDate <= today);
+  const weekMin = weekMinutes();
+  const weekPct = Math.min(100, Math.round((weekMin / (52 * 60)) * 100));
+  // 회사에 있는 수리: 수리 중(오래된 순) → 대기 → 보류
+  const inHouse = [...repActive.sort((a, b) => siteDays(b) - siteDays(a)), ...repWaiting.sort((a, b) => siteDays(b) - siteDays(a)), ...repHold];
+  const recentOut = reps.filter((s) => siteStatus(s) === 'done').sort((a, b) => b.endDate.localeCompare(a.endDate) || (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 4);
+  const noti = notifications().filter((x) => !['entry'].includes(x.id) && !x.draft);
+  // 현장 요약
+  let field = null;
+  if (typeof fieldUnits === 'function') {
+    const units = fieldUnits(), sites = allSites();
+    let here = 0; const used = new Set();
+    for (const u of units.values()) if (!u.loc.startsWith('@')) { here++; used.add(u.loc); }
+    const closed = typeof closedSitesWithStock === 'function' ? closedSitesWithStock() : [];
+    field = { sites: used.size, all: sites.size, here, closed: closed.reduce((a, x) => a + x.n, 0) };
+  }
+  const outRow = (s) => `
+    <div class="site-mini out-row" data-site="${s.id}" tabindex="0" role="button">
+      <i style="background:${siteColor(s)}"></i>
+      <div class="site-mini-main"><b>${escapeHTML(s.name)}</b><span>${fmtMD(s.endDate)} 출고 · 제품 ${siteDeviceCount(s)}대${s.bizName ? ` · ${escapeHTML(s.bizName)}` : ''}</span></div>
+      ${!s.costFree && !(Number(s.cost) > 0) ? '<span class="w-chip nocost-chip">💰 미입력</span>' : s.costFree ? '<span class="w-chip free">무상</span>' : `<span class="out-cost">${won(costOf(s)?.total)}</span>`}
+    </div>`;
 
   viewEl.innerHTML = `
     <section class="quick-grid">
-      <button class="quick" data-go="repair"><span>🔧 수리 중</span><b>${repActive.length}곳</b><small>수리 중 제품 ${devCount(repActive)}대${repWaiting.length ? `<br>입고 대기 ${repWaiting.length}곳 · ${devCount(repWaiting)}대` : ''}${repHold.length ? `<br>💤 보류 ${repHold.length}곳 · ${devCount(repHold)}대` : ''}</small></button>
-      <button class="quick" data-go="production"><span>🏭 생산 중</span><b>${prodActive.length}건</b><small>제품 ${devCount(prodActive)}대</small></button>
-      <button class="quick" data-go="stats"><span>⏱️ 이번 주 근무</span><b>${fmtShort(weekMinutes())}</b><small>주 52시간 기준</small></button>
-      <button class="quick" data-go="repair" data-filter-go="done"><span>📤 이번 달 출고</span><b>${outThisMonth.length}곳</b><small>제품 ${devCount(outThisMonth)}대</small></button>
+      <button class="quick q-repair" data-go="repair"><span><em>🔧</em>수리 중</span><b>${repActive.length}<small class="unit">곳</small></b><small>제품 ${devCount(repActive)}대${repWaiting.length ? `<br>입고 대기 ${repWaiting.length}곳 · ${devCount(repWaiting)}대` : ''}${repHold.length ? `<br>💤 보류 ${repHold.length}곳 · ${devCount(repHold)}대` : ''}</small></button>
+      <button class="quick q-prod" data-go="production"><span><em>🏭</em>생산 중</span><b>${prodActive.length}<small class="unit">건</small></b><small>제품 ${devCount(prodActive)}대</small></button>
+      <button class="quick q-work" data-go="stats"><span><em>⏱️</em>이번 주 근무</span><b>${fmtShort(weekMin)}</b><div class="q-bar"><i style="width:${weekPct}%"></i></div><small>주 52시간의 ${weekPct}%</small></button>
+      <button class="quick q-out" data-go="repair" data-filter-go="done"><span><em>📤</em>이번 달 출고</span><b>${outThisMonth.length}<small class="unit">곳</small></b><small>제품 ${devCount(outThisMonth)}대 · 입고 ${inThisMonth.length}곳</small></button>
     </section>
     <section class="quick-actions">
       <button class="btn btn-primary" data-action="new-repair">＋ 입고 등록</button>
       <button class="btn btn-primary alt" data-action="new-production">＋ 생산 등록</button>
       <button class="btn btn-ghost" data-action="write-today">✎ 오늘 일지</button>
     </section>
-    ${longest.length ? `
-    <section class="card">
-      <h3>오래 걸리고 있는 수리</h3>
-      <div class="site-mini-list">${longest.map(siteMiniHTML).join('')}</div>
-    </section>` : ''}`;
+    ${noti.length ? `
+    <section class="card home-card home-noti">
+      <div class="home-head"><h3>🔔 확인할 것 <small>${noti.length}</small></h3><button type="button" class="link-btn" data-go="noti">모두 보기 ›</button></div>
+      <div class="home-noti-list">${noti.slice(0, 3).map((x) => `<button type="button" class="home-noti-row" data-go="noti"><span class="hn-icon">${x.icon}</span><span class="hn-main"><b>${escapeHTML(x.title)}</b>${x.sub ? `<small>${escapeHTML(x.sub)}</small>` : ''}</span></button>`).join('')}</div>
+    </section>` : ''}
+    <section class="card home-card">
+      <div class="home-head"><h3>🏢 회사에 있는 수리 <small>${inHouse.length}곳</small></h3>${inHouse.length ? '<button type="button" class="link-btn" data-go="repair">전체 ›</button>' : ''}</div>
+      ${inHouse.length ? `<div class="home-pills">
+          ${repActive.length ? `<span class="stage-pill active">🔧 수리 중 ${repActive.length}</span>` : ''}
+          ${repWaiting.length ? `<span class="stage-pill waiting">📥 대기 ${repWaiting.length}</span>` : ''}
+          ${repHold.length ? `<span class="stage-pill hold">💤 보류 ${repHold.length}</span>` : ''}
+        </div>
+        <div class="site-mini-list">${inHouse.slice(0, 5).map(siteMiniHTML).join('')}</div>
+        ${inHouse.length > 5 ? `<button type="button" class="link-btn home-more" data-go="repair">${inHouse.length - 5}곳 더 보기 ›</button>` : ''}`
+        : '<p class="home-empty">✨ 지금 회사에 있는 수리가 없어요.<br><small>제품이 들어오면 ＋ 입고 등록을 눌러 주세요.</small></p>'}
+    </section>
+    ${recentOut.length ? `
+    <section class="card home-card">
+      <div class="home-head"><h3>📤 최근 출고</h3><button type="button" class="link-btn" data-go="repair" data-filter-go="done">전체 ›</button></div>
+      <div class="site-mini-list">${recentOut.map(outRow).join('')}</div>
+    </section>` : ''}
+    ${field && field.all ? `
+    <button type="button" class="card home-card home-field" data-go="biz">
+      <div class="home-head"><h3>🏗️ 현장 현황</h3><span class="link-btn">회사·현장 ›</span></div>
+      <div class="hf-stats">
+        <div><b>${field.here}</b><span>현장에 있는 제품</span></div>
+        <div><b>${field.sites}</b><span>제품 있는 현장</span></div>
+        <div class="${field.closed ? 'warn' : ''}"><b>${field.closed}</b><span>종료 현장에 남음</span></div>
+      </div>
+    </button>` : ''}`;
 }
 
 /* ---------- 출퇴근 ---------- */
@@ -1138,7 +1186,7 @@ function siteMiniHTML(s) {
         <b>${K(s).icon} ${escapeHTML(s.name)}</b>
         <span>${sitePeriodText(s)} · 제품 ${siteDeviceCount(s)}대</span>
       </div>
-      <span class="days-badge ${siteStatus(s)}">${siteStatus(s) === 'planned' ? '예정' : siteDays(s) + '일'}</span>
+      <span class="days-badge ${siteStatus(s)}">${{ planned: '예정', hold: '💤 보류', waiting: `대기 ${siteDays(s)}일` }[siteStatus(s)] || siteDays(s) + '일'}</span>
     </div>`;
 }
 
