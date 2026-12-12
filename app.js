@@ -3180,6 +3180,43 @@ siteForm.addEventListener('click', (ev) => {
 });
 
 let openQuoteAfterSave = false;
+/* ---------- 저장할 때 출고일을 깜빡했으면 물어보기 ---------- */
+let endAskPassed = false;
+const endAsk = document.createElement('dialog');
+endAsk.className = 'sheet field-sheet end-ask';
+document.body.appendChild(endAsk);
+/** 수리를 시작했고, 끝난 것 같은데(수리비·견적·무상, 또는 모든 제품에 수리 내용/불가 판정) 출고일이 비어 있음 */
+function needsEndAsk(d) {
+  if (d.kind !== 'repair' || d.endDate || siteStatus(d) !== 'active') return false;
+  const devs = (d.devices || []).filter(deviceFilled);
+  return !!(d.costFree || Number(d.cost) > 0 || costItemsTotal(d.costItems) > 0 || d.quote
+    || (devs.length && devs.every((x) => (x.note || '').trim() || x.failed)));
+}
+function openEndAsk(wantQuote) {
+  const d = siteDraft;
+  endAsk.innerHTML = `<form class="sheet-body" method="dialog">
+    <div class="sheet-head"><h2>📤 출고일을 안 적었어요</h2><button type="button" class="icon-btn" data-end-close aria-label="닫기">✕</button></div>
+    <p class="hint" style="margin:-6px 0 10px"><b>${escapeHTML(d.name)}</b> 수리가 끝났으면 출고일을 넣어 주세요. 아직 수리 중이면 그냥 저장하면 돼요.</p>
+    <label class="field"><span>출고일</span><input type="date" name="endAskDate" value="${todayKey() < d.startDate ? d.startDate : todayKey()}" min="${d.startDate}" /></label>
+    <div class="sheet-actions end-ask-acts">
+      <button type="button" class="btn btn-ghost" data-end-skip>아직 수리 중 · 그냥 저장</button>
+      <button type="submit" class="btn btn-primary">출고일 넣고 저장</button>
+    </div></form>`;
+  const resubmit = () => { endAsk.close(); endAskPassed = true; openQuoteAfterSave = wantQuote; siteForm.requestSubmit(); };
+  endAsk.querySelector('form').onsubmit = (ev) => {
+    ev.preventDefault();
+    const v = endAsk.querySelector('[name=endAskDate]').value;
+    if (!v) { alert('출고일을 골라 주세요.'); return; }
+    siteForm.endDate.value = v;
+    updateSiteDuration();
+    resubmit();
+  };
+  endAsk.onclick = (ev) => {
+    if (ev.target === endAsk || ev.target.closest('[data-end-close]')) { endAsk.close(); return; }
+    if (ev.target.closest('[data-end-skip]')) resubmit();
+  };
+  endAsk.showModal();
+}
 siteForm.addEventListener('submit', (ev) => {
   ev.preventDefault();
   const wantQuote = openQuoteAfterSave; openQuoteAfterSave = false;
@@ -3189,6 +3226,8 @@ siteForm.addEventListener('submit', (ev) => {
   if (!d.name) { siteForm.name.focus(); return; }
   if (!d.startDate) { siteForm.startDate.focus(); return; }
   if (d.endDate && d.endDate < d.startDate) { alert(`${k.endLabel}이 ${k.startLabel}보다 빨라요.`); return; }
+  const askedEnd = endAskPassed; endAskPassed = false;
+  if (!askedEnd && needsEndAsk(d)) { openEndAsk(wantQuote); return; }
   if (d.email && !isEmail(d.email) && !confirm(`이메일 형식이 맞지 않아요: ${d.email}\n그래도 저장할까요?`)) { siteForm.email.focus(); return; }
 
   const devices = d.devices.filter((x) => deviceFilled(x) || (x.history || []).length);

@@ -1225,3 +1225,4 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .trace-cand { display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 10px 12px; color: inherit; cursor: pointer; }
 .trace-cand small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
 .q-remove { display: block; margin: 10px auto 0; }
+.end-ask-acts .btn-ghost { flex: 1; font-size: .9rem; }
