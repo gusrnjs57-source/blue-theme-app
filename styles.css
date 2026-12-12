@@ -1132,3 +1132,12 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .ci-quick { display: grid; grid-template-columns: repeat(6, 1fr); overflow: visible; }
 .ci-quick .chip { padding: 5px 0; font-size: 0.72rem; text-align: center; min-width: 0; }
 [data-cost-quote] small { display: none; }
+
+/* v29: 품목 드롭다운 */
+.ci-combo { position: relative; }
+.ci-spec { flex: 1; min-width: 0; display: block; }
+.ci-spec input { width: 100%; }
+.ci-list { top: calc(100% + 2px); min-width: 220px; }
+.ci-grid .ci-list { right: auto; }
+.ci-item small { color: var(--blue-600); font-weight: 700; white-space: nowrap; }
+.ci-add-btn { margin: 2px 0 8px; }

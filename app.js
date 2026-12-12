@@ -1959,18 +1959,93 @@ function draftModelGuess() {
 }
 function costItemsHTML() {
   const items = siteDraft.costItems || [];
-  if (!items.length) return '<p class="hint ci-empty">아래 버튼으로 품목을 넣으면 수리비가 자동으로 계산돼요. 견적서에도 그대로 들어가요.</p>';
+  if (!items.length) return '<p class="hint ci-empty"><b>＋ 품목 추가</b>를 누르고 항목을 적어 주세요. 전에 쓴 항목은 목록에서 고를 수 있어요. 견적서에도 그대로 들어가요.</p>';
   return items.map((it, i) => `
     <div class="ci-row" data-ci-i="${i}">
-      <div class="ci-top"><b>${i + 1}</b><input data-ci="spec" value="${escapeHTML(it.spec)}" placeholder="항목 (예: 수리비, 카메라 교체)" autocomplete="off" /><output class="ci-amt">${((Number(it.qty) || 0) * (Number(it.price) || 0)).toLocaleString('ko-KR')}원</output><button type="button" class="icon-btn sm" data-ci-del="${i}" aria-label="품목 삭제">✕</button></div>
+      <div class="ci-top"><b>${i + 1}</b><span class="ci-combo ci-spec"><input data-ci="spec" value="${escapeHTML(it.spec)}" placeholder="항목 (눌러서 고르거나 직접 입력)" autocomplete="off" /><div class="combo-list ci-list" hidden></div></span><output class="ci-amt">${((Number(it.qty) || 0) * (Number(it.price) || 0)).toLocaleString('ko-KR')}원</output><button type="button" class="icon-btn sm" data-ci-del="${i}" aria-label="품목 삭제">✕</button></div>
       <div class="ci-grid">
-        <label><span>제품명</span><input data-ci="name" value="${escapeHTML(it.name)}" autocomplete="off" /></label>
+        <label class="ci-combo"><span>제품명</span><input data-ci="name" value="${escapeHTML(it.name)}" autocomplete="off" /><div class="combo-list ci-list" hidden></div></label>
         <label><span>수량</span><input data-ci="qty" inputmode="numeric" value="${escapeHTML(it.qty)}" /></label>
         <label><span>단가</span><input data-ci="price" inputmode="numeric" value="${it.price === '' ? '' : Number(it.price).toLocaleString('ko-KR')}" placeholder="0" /></label>
       </div>
       <div class="ci-quick">${[[1000, '+1천'], [5000, '+5천'], [10000, '+1만'], [50000, '+5만'], [100000, '+10만']].map(([v, l]) => `<button type="button" class="chip" data-ci-plus="${v}">${l}</button>`).join('')}<button type="button" class="chip off" data-ci-plus="0">0</button></div>
     </div>`).join('');
 }
+/** 전에 쓴 품목 항목/제품명: 최근 순, 마지막 단가 */
+const CI_SEED = ['수리비', '카메라 교체', '라우터 교체', '유심 교체', '출장비', '점검비'];
+function costItemStats(field) {
+  const m = new Map();
+  state.sites.forEach((s) => {
+    const items = s.costItems?.length ? s.costItems : s.quote?.items || [];
+    const t = s.updatedAt || s.createdAt || 0;
+    items.forEach((it) => {
+      const v = String(it[field] || '').trim();
+      if (!v) return;
+      const key = v.toLowerCase();
+      const cur = m.get(key) || { v, n: 0, last: -1, price: '' };
+      cur.n++;
+      if (t >= cur.last) { cur.last = t; if (it.price !== '' && it.price != null) cur.price = Number(it.price); }
+      m.set(key, cur);
+    });
+  });
+  if (field === 'name') valueStats('model').forEach((x) => { if (!m.has(x.v.toLowerCase())) m.set(x.v.toLowerCase(), { v: x.v, n: 0, last: -2, price: '' }); });
+  const list = [...m.values()].sort((a, b) => b.last - a.last || b.n - a.n);
+  if (field === 'spec') {
+    const qs = typeof quoteSettings === 'function' ? quoteSettings() : { partPrice: {} };
+    const seedPrice = { '수리비': qs.repairPrice, '카메라 교체': qs.partPrice?.camera, '라우터 교체': qs.partPrice?.router, '유심 교체': qs.partPrice?.usim };
+    CI_SEED.forEach((v) => { if (!m.has(v.toLowerCase())) list.push({ v, n: 0, last: -3, price: seedPrice[v] ?? '', seed: true }); });
+  }
+  return list;
+}
+function openCiCombo(inp, showAll) {
+  const field = inp.dataset.ci;
+  const list = inp.closest('.ci-combo').querySelector('.ci-list');
+  const q = showAll ? '' : inp.value.trim().toLowerCase();
+  let items = costItemStats(field).filter((x) => !q || x.v.toLowerCase().includes(q));
+  if (!showAll && items.length === 1 && items[0].v.toLowerCase() === q) items = [];
+  closeCombos(list);
+  if (!items.length) { list.hidden = true; list.innerHTML = ''; return; }
+  list.innerHTML = `<div class="combo-title">${field === 'spec' ? '전에 쓴 항목 · 마지막 단가' : '전에 쓴 제품명'}</div>` +
+    items.slice(0, 30).map((x) => `<button type="button" class="combo-item ci-item" data-v="${escapeHTML(x.v)}" data-price="${x.price === '' || x.price == null ? '' : x.price}">
+      <span>${escapeHTML(x.v)}</span><small>${field === 'spec' ? (x.price !== '' && x.price != null ? won(x.price) : '') + (x.seed ? ' 기본' : '') : x.n ? `${x.n}번` : '제품'}</small></button>`).join('');
+  list.hidden = false;
+}
+siteForm.addEventListener('focusin', (ev) => {
+  const f = ev.target.dataset?.ci;
+  if (f === 'spec' || f === 'name') openCiCombo(ev.target, !ev.target.value.trim());
+});
+siteForm.addEventListener('input', (ev) => {
+  const f = ev.target.dataset?.ci;
+  if (f === 'spec' || f === 'name') openCiCombo(ev.target, !ev.target.value.trim());
+});
+siteForm.addEventListener('focusout', (ev) => {
+  const f = ev.target.dataset?.ci;
+  if (f === 'spec' || f === 'name') setTimeout(() => { if (!ev.target.closest('.ci-combo')?.contains(document.activeElement)) ev.target.closest('.ci-combo')?.querySelector('.ci-list')?.setAttribute('hidden', ''); }, 150);
+});
+siteForm.addEventListener('click', (ev) => {
+  const item = ev.target.closest('.ci-item');
+  if (!item) return;
+  ev.stopPropagation();
+  const box = item.closest('.ci-combo');
+  const inp = box.querySelector('input[data-ci]');
+  const row = item.closest('.ci-row');
+  const it = siteDraft.costItems[Number(row.dataset.ciI)];
+  inp.value = item.dataset.v;
+  it[inp.dataset.ci] = item.dataset.v;
+  box.querySelector('.ci-list').hidden = true;
+  // 항목을 고르면 단가가 비어 있을 때 마지막에 쓴 단가를 채움
+  if (inp.dataset.ci === 'spec' && item.dataset.price !== '' && !(Number(it.price) > 0)) {
+    it.price = Number(item.dataset.price);
+    row.querySelector('[data-ci=price]').value = it.price.toLocaleString('ko-KR');
+    row.querySelector('output').textContent = `${((Number(it.qty) || 0) * it.price).toLocaleString('ko-KR')}원`;
+    updateCostSum();
+  }
+  saveRecDraft();
+  inp.blur();
+}, true);
+siteForm.addEventListener('pointerdown', (ev) => { if (ev.target.closest('.ci-item')) ev.preventDefault(); });
+siteForm.addEventListener('mousedown', (ev) => { if (ev.target.closest('.ci-item')) ev.preventDefault(); });
+
 function rerenderCostItems() {
   const box = document.getElementById('costItems');
   if (box) box.innerHTML = costItemsHTML();
@@ -2169,7 +2244,7 @@ function renderSiteForm(restored) {
       <div class="cost-inputs" ${d.costFree ? 'hidden' : ''}>
         <p class="hint" style="margin:0 0 8px">품목을 적으면 수리비가 계산되고, <b>견적서에도 똑같이</b> 들어가요. (금액은 부가세 별도)</p>
         <div id="costItems">${costItemsHTML()}</div>
-        <div class="cost-quick ci-add">${costItemPresets().map((x, i) => `<button type="button" class="chip" data-ci-add="${i}">＋ ${x.spec}</button>`).join('')}<button type="button" class="chip" data-ci-add="blank">＋ 직접 입력</button></div>
+        <button type="button" class="btn btn-ghost btn-block ci-add-btn" data-ci-add="blank">＋ 품목 추가</button>
         <button type="button" class="link-btn ci-auto" data-ci-auto>↺ 수리 기록으로 자동 채우기</button>
         <div class="cost-sum" id="costSum"></div>
         <label class="field"><span>비용 메모 (선택)</span><input name="costMemo" value="${escapeHTML(d.costMemo || '')}" placeholder="예) 부품비 포함, 출장비 별도" autocomplete="off" /></label>
@@ -2718,7 +2793,7 @@ siteForm.addEventListener('click', (ev) => {
   const ciAdd = t.closest('[data-ci-add]');
   if (ciAdd) {
     syncDraftFromForm();
-    const pre = ciAdd.dataset.ciAdd === 'blank' ? { spec: '', price: '' } : costItemPresets()[Number(ciAdd.dataset.ciAdd)];
+    const pre = { spec: '', price: '' };
     const items = siteDraft.costItems || (siteDraft.costItems = []);
     const model = draftModelGuess();
     const same = pre.spec && items.find((x) => x.spec === pre.spec && (x.name || '') === model);
