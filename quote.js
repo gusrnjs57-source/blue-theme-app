@@ -492,7 +492,7 @@ async function quoteExport(kind) {
 
 quoteSheet.addEventListener('input', (ev) => {
   const t = ev.target;
-  if (t.dataset.q) { quoteDraft[t.dataset.q] = t.value; return; }
+  if (t.dataset.q) { quoteDraft[t.dataset.q] = t.value; if (t.dataset.q === 'date') syncQuoteNoDate(); return; }
   const k = t.dataset.qi;
   if (!k) return;
   const i = Number(t.closest('.q-item').dataset.i);
@@ -511,8 +511,17 @@ quoteSheet.addEventListener('input', (ev) => {
     updateQuoteTotals();
   }
 });
+/** 견적 일자를 바꾸면 견적번호 가운데 날짜(YYMMDD)도 같이 바꿈: STQ-261127 0020 */
+function syncQuoteNoDate() {
+  const m = String(quoteDraft.no || '').match(/^(.*?)(\d{6})(\d{4})$/);
+  if (!m || !quoteDraft.date) return;
+  quoteDraft.no = `${m[1]}${yymmdd(quoteDraft.date)}${m[3]}`;
+  const inp = quoteSheet.querySelector('[data-q=no]');
+  if (inp) inp.value = quoteDraft.no;
+}
 quoteSheet.addEventListener('change', async (ev) => {
   const t = ev.target;
+  if (t.dataset.q === 'date') { quoteDraft.date = t.value; syncQuoteNoDate(); return; }
   if (t.matches('[data-q-tpl]')) {
     const file = t.files?.[0];
     if (!file) return;
@@ -581,7 +590,7 @@ function quoteSettingsCardHTML() {
         <label class="field"><span>마지막 번호</span><input data-qset="seq" inputmode="numeric" value="${escapeHTML(qs.seq)}" /></label>
         <label class="field"><span>기본 수리비 (1대)</span><input data-qset="repairPrice" inputmode="numeric" value="${Number(qs.repairPrice || 0).toLocaleString('ko-KR')}" /></label>
       </div>
-      <p class="hint">견적번호는 <b>${escapeHTML(qs.prefix)}${yymmdd(todayKey())}${String((Number(qs.seq) || 0) + 1).padStart(4, '0')}</b> 처럼 (앞글자 + 날짜 + 순번) 만들어져요.</p>
+      <p class="hint">다음 견적번호: <b>${escapeHTML(qs.prefix)}${yymmdd(todayKey())}${String((Number(qs.seq) || 0) + 1).padStart(4, '0')}</b> (앞글자 + 출고일 + 순번, 견적서를 저장할 때마다 +1)</p>
     </section>`;
 }
 viewEl.addEventListener('change', async (ev) => {
