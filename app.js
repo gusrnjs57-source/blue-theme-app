@@ -1974,10 +1974,11 @@ function deviceHTML(d, i, kind, refKey) {
         <b>제품 ${i + 1}</b>
         <span class="w-slot">${warrantyChip(d, refKey, siteDraft.id)}</span>
         ${d.failed ? '<span class="w-chip fail">⛔ 수리 불가</span>' : ''}
-        <span class="spacer"></span>
-        <button type="button" class="link-btn" data-dev-move="${i}">🚚 현장 이동</button>
-        ${kind === 'repair' ? `<button type="button" class="link-btn ${d.failed ? '' : 'danger'}" data-dev-fail="${i}">${d.failed ? '판정 취소' : '⛔ 수리 불가'}</button>` : ''}
-        <button type="button" class="link-btn danger" data-dev-remove="${i}" ${siteDraft.devices.length === 1 ? 'hidden' : ''}>삭제</button>
+      </div>
+      <div class="device-actions">
+        <button type="button" class="act-btn" data-dev-move="${i}">🚚 현장 이동</button>
+        ${kind === 'repair' ? `<button type="button" class="act-btn ${d.failed ? 'on' : ''}" data-dev-fail="${i}">${d.failed ? '↩ 판정 취소' : '불가 판정'}</button>` : ''}
+        <button type="button" class="act-btn del" data-dev-remove="${i}" ${siteDraft.devices.length === 1 ? 'hidden' : ''}>삭제</button>
       </div>
       <div class="serial-row">
         <div class="field"><span>🏷️ 제품명(모델)</span><span class="combo"><input data-dev="model" value="${escapeHTML(d.model)}" autocomplete="off" placeholder="제품명" /><button type="button" class="combo-btn" data-combo tabindex="-1" aria-label="전에 등록한 제품명">▾</button></span><div class="combo-list" hidden></div></div>
