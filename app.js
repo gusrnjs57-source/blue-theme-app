@@ -82,6 +82,12 @@ const state = {
 function saveEntries() { localStorage.setItem(ENTRIES_KEY, JSON.stringify(state.entries)); }
 function saveSites() { localStorage.setItem(SITES_KEY, JSON.stringify(state.sites)); }
 function saveContacts() { localStorage.setItem(CONTACTS_KEY, JSON.stringify(state.contacts)); }
+if (state.settings.hireDate === undefined) {
+  const t = new Date();
+  const y = t.getMonth() > 9 || (t.getMonth() === 9 && t.getDate() >= 12) ? t.getFullYear() : t.getFullYear() - 1;
+  state.settings.hireDate = `${y}-10-12`;
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+}
 function saveSettings() { localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings)); }
 
 /* ---------- date / time helpers ---------- */
@@ -148,6 +154,40 @@ function holidayList() { return Array.isArray(state.settings.holidays) ? state.s
 function holidayOf(k) {
   return holidayList().find((h) => h.date === k) || holidayList().find((h) => h.yearly && h.date.slice(5) === k.slice(5)) || null;
 }
+/* 연차: 입사일 기준 (근로기준법)
+ * - 1년 미만: 한 달 개근마다 1일 (최대 11일)
+ * - 1년 이상: 15일, 3년차부터 2년마다 1일 추가 (최대 25일) */
+function addYearsKey(k, n) { const d = fromKey(k); return toKey(new Date(d.getFullYear() + n, d.getMonth(), d.getDate())); }
+function addMonthsKey(k, n) { const d = fromKey(k); return toKey(new Date(d.getFullYear(), d.getMonth() + n, d.getDate())); }
+function leaveDaysBetween(a, b) {
+  return Object.values(state.entries).filter((e) => e.date >= a && e.date <= b).reduce((s, e) => s + (LEAVE_DAYS[e.type] || 0), 0);
+}
+function leaveInfo(ref = todayKey()) {
+  const h = state.settings.hireDate;
+  if (!h || ref < h) return null;
+  let y = 0;
+  while (addYearsKey(h, y + 1) <= ref) y++;
+  const start = addYearsKey(h, y);
+  const end = addDaysKey(addYearsKey(h, y + 1), -1);
+  let total, next = null, rule;
+  if (y === 0) {
+    let m = 0;
+    while (m < 11 && addMonthsKey(h, m + 1) <= ref) m++;
+    total = m;
+    next = m < 11 ? addMonthsKey(h, m + 1) : null;
+    rule = '입사 1년 미만 · 한 달 개근마다 1일 (최대 11일)';
+  } else {
+    total = Math.min(25, 15 + Math.floor((y - 1) / 2));
+    rule = y < 3 ? '1년 이상 · 15일' : `${y + 1}년차 · 15일 + 근속 가산 ${total - 15}일`;
+  }
+  const used = leaveDaysBetween(start, end);
+  return { years: y, start, end, total, used, left: total - used, next, rule, nextYear: Math.min(25, 15 + Math.floor(y / 2)) };
+}
+function leaveSummaryHTML() {
+  const li = leaveInfo();
+  if (!li) return `<p class="hint" style="margin:10px 0 0">올해 연차 사용 <b>${leaveUsed(new Date().getFullYear())}일</b> · <button type="button" class="link-btn" data-go="calset">입사일 설정하면 남은 연차 계산</button></p>`;
+  return `<p class="hint leave-sum" style="margin:10px 0 0">🌴 연차 남은 <b class="${li.left < 0 ? 'neg' : ''}">${li.left}일</b> <span class="muted">/ ${li.total}일 (사용 ${li.used}) · ${fmtYMD(li.start)}~${fmtYMD(li.end)}</span></p>`;
+}
 function leaveUsed(year) {
   return Object.values(state.entries).filter((e) => e.date.startsWith(`${year}-`)).reduce((a, e) => a + (LEAVE_DAYS[e.type] || 0), 0);
 }
@@ -203,7 +243,7 @@ applyCalColors();
 
 const DEVICE_FIELDS = ['model', 'maker', 'camera', 'router', 'usim', 'openDate', 'note'];
 const SERIAL_FIELDS = ['camera', 'router', 'usim'];
-const INFO_FIELDS = ['model', 'maker', 'camera', 'router', 'usim', 'openDate'];
+const INFO_FIELDS = ['model', 'maker', 'camera', 'router', 'usim', 'openDate', 'usimExp'];
 function partsOf(kind) { return kind === 'production' ? ['camera', 'router', 'usim'] : ['camera', 'router']; }
 
 function K(s) { return KIND[s.kind || 'repair']; }
@@ -251,7 +291,7 @@ function sitePeriodText(s) {
 function emptyDevice(from, kind) {
   return {
     model: from?.model || '', maker: from?.maker || '', cameraIp: '', camera: '', router: '', usim: '',
-    openDate: kind === 'production' ? (from?.openDate || '') : '', openUnknown: false,
+    openDate: kind === 'production' ? (from?.openDate || '') : '', openUnknown: false, usimExp: '',
     note: '', history: [], moves: [], // moves: 현장 이동 기록 [{date, from, to, reason}]
     failed: false, failDate: '', failReason: '', failDisp: '', // 수리 불가 판정
   };
@@ -430,7 +470,7 @@ function priorRecordsHTML(dev, excludeId, idx) {
  * ========================================================= */
 const viewEl = document.getElementById('view');
 const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', logs: '', stats: '', settings: '', contacts: '', drafts: '', calset: 'calendar' };
-const TITLE_OF = { home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', logs: '업무일지 목록', stats: '통계', settings: '설정 · 백업', contacts: '거래처 · 담당자', drafts: '임시저장글', calset: '캘린더 설정' };
+const TITLE_OF = { home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', logs: '업무일지 목록', stats: '통계', settings: '설정 · 백업', contacts: '거래처 · 담당자', drafts: '임시저장글', calset: '연차 · 캘린더 설정' };
 let lastView = null;
 let enterTimer;
 
@@ -481,6 +521,12 @@ function notifications() {
   if (waiting.length && sig !== ns.waitSeen) {
     out.push({ id: 'wait', icon: '⏳', title: `수리 시작 전 ${WAIT_DAYS}일 넘은 곳 ${waiting.length}곳`, sub: waiting.slice(0, 3).map((r) => `${r.name} ${siteDays(r)}일`).join(' · '), go: 'repair', btn: '보기', dismiss: 'wait', sig });
   }
+  // 유심 만료 (제품마다 가장 최근 기록 기준, 30일 이내 또는 지남)
+  const exp = usimExpiring();
+  const usig = exp.map((x) => `${x.key}:${x.exp}`).sort().join(',');
+  if (exp.length && usig !== ns.usimSeen) {
+    out.push({ id: 'usim', icon: '⏳', title: `유심 만료 임박 ${exp.length}대`, sub: exp.slice(0, 3).map((x) => `${x.name} ${fmtYMD(x.exp)}${x.days < 0 ? ' (지남)' : ` (D-${x.days})`}`).join(' · '), go: x0go(exp), btn: '보기', dismiss: 'usim', sig: usig });
+  }
   // 백업
   const has = state.sites.length || Object.keys(state.entries).length;
   const last = Number(localStorage.getItem(LAST_BACKUP_KEY) || 0);
@@ -490,6 +536,21 @@ function notifications() {
   }
   return out;
 }
+function usimExpiring(within = 30) {
+  const latest = new Map();
+  [...state.sites].sort((a, b) => (a.startDate || '').localeCompare(b.startDate || '')).forEach((rec) => {
+    (rec.devices || []).forEach((d) => {
+      const key = normSerial(d.usim) || normSerial(d.router) || normSerial(d.camera);
+      if (key) latest.set(key, { key, rec, d });
+    });
+  });
+  const today = todayKey();
+  return [...latest.values()].filter((x) => x.d.usimExp).map((x) => ({
+    key: x.key, exp: x.d.usimExp, name: x.rec.name, kind: x.rec.kind,
+    days: Math.round((fromKey(x.d.usimExp) - fromKey(today)) / 86400000),
+  })).filter((x) => x.days <= within).sort((a, b) => a.days - b.days);
+}
+function x0go(list) { return list[0]?.kind === 'production' ? 'production' : 'repair'; }
 function updateBell() {
   const n = notifications().length;
   const b = document.getElementById('bellBadge');
@@ -520,6 +581,7 @@ notiSheet.addEventListener('click', (ev) => {
   if (dm) {
     const ns = notiState();
     if (dm.dataset.notiDismiss === 'backup') ns.backupSnooze = Date.now() + 7 * 86400000;
+    else if (dm.dataset.notiDismiss === 'usim') ns.usimSeen = dm.dataset.sig;
     else ns.waitSeen = dm.dataset.sig;
     saveNotiState(ns);
     renderNoti(); updateBell();
@@ -570,7 +632,7 @@ const DRAWER_GROUPS = () => {
     ['관리', [
       ['contacts', '📇', '거래처 · 담당자', `수리 ${cnt('repair')}곳 · 생산 ${cnt('production')}곳`],
       ['stats', '📊', '통계', '근무시간 · 수리·생산 현황'],
-      ['calset', '🎨', '캘린더 설정', `숫자 색 · 공휴일 ${holidayList().length}개`],
+      ['calset', '🎨', '연차 · 캘린더 설정', leaveInfo() ? `연차 남은 ${leaveInfo().left}일 · 공휴일 ${holidayList().length}개` : `입사일 · 숫자 색 · 공휴일 ${holidayList().length}개`],
       ['settings', '⚙️', '설정 · 백업', backupAgo()],
     ]],
   ];
@@ -921,7 +983,7 @@ function renderCalendar() {
       <div class="cal-grid ${state.monthDir ? 'slide-' + state.monthDir : ''}">${cells}</div>
       <div class="cal-foot">
         <p class="hint">날짜를 누르면 근무 기록, 입고·출고 목록을 보고 <b>연차·공휴일</b>도 등록할 수 있어요.</p>
-        <button type="button" class="chip" data-go="calset">🎨 숫자 색 · 공휴일</button>
+        <button type="button" class="chip" data-go="calset">🌴 연차 · 🎨 색 · 공휴일</button>
       </div>
     </section>
     <section class="card">
@@ -966,11 +1028,30 @@ function monthOffHTML(m) {
     if (h) items.push(`<span class="off-chip hol">🎌 ${d}일 ${escapeHTML(h.name)}</span>`);
     if (e?.type && e.type !== 'work') items.push(`<span class="off-chip lv">🌴 ${d}일 ${TYPE_LABEL[e.type]}</span>`);
   }
-  return `<p class="hint" style="margin:10px 0 0">올해 연차 사용 <b>${leaveUsed(y)}일</b> <span class="muted">(반차 0.5일)</span></p>
+  return `${leaveSummaryHTML()}
     ${items.length ? `<div class="off-list">${items.join('')}</div>` : ''}`;
 }
 
 /* ---------- 캘린더 설정: 숫자 색, 공휴일 ---------- */
+function leaveCardHTML() {
+  const li = leaveInfo();
+  const h = state.settings.hireDate || '';
+  return `
+    <section class="card">
+      <h3>🌴 연차 (입사일 기준)</h3>
+      <div class="setting-row"><label class="field"><span>입사일</span><input type="date" data-hire value="${escapeHTML(h)}" /></label></div>
+      ${li ? `
+      <div class="leave-box">
+        <div><small>남은 연차</small><b class="${li.left < 0 ? 'neg' : ''}">${li.left}일</b></div>
+        <div><small>발생</small><b>${li.total}일</b></div>
+        <div><small>사용</small><b>${li.used}일</b></div>
+      </div>
+      <p class="hint">${li.rule}<br>이번 연차 기간: <b>${fmtYMD(li.start)} ~ ${fmtYMD(li.end)}</b> (입사일 기준)
+      ${li.next ? `<br>다음 연차 +1일: <b>${fmtYMD(li.next)}</b>` : ''}
+      <br>${fmtYMD(addDaysKey(li.end, 1))}부터: <b>${li.nextYear}일</b>${li.years === 0 ? ' (1년 미만에 생긴 연차는 입사 1년이 되면 없어져요)' : ''}</p>`
+      : `<p class="hint">입사일을 넣으면 남은 연차를 자동으로 계산해요. 연차·반차는 캘린더에서 날짜를 눌러 등록해요 (반차 0.5일).</p>`}
+    </section>`;
+}
 function renderCalSettings() {
   const c = calColors();
   const row = (key, label) => `
@@ -983,7 +1064,8 @@ function renderCalSettings() {
     </div>`;
   const hols = [...holidayList()].sort((a, b) => (a.yearly ? '0000' + a.date.slice(4) : a.date).localeCompare(b.yearly ? '0000' + b.date.slice(4) : b.date));
   viewEl.innerHTML = `
-    <div class="sub-head"><button type="button" class="icon-btn" data-go="calendar" aria-label="캘린더로">‹</button><h2>캘린더 설정</h2></div>
+    <div class="sub-head"><button type="button" class="icon-btn" data-go="calendar" aria-label="캘린더로">‹</button><h2>연차 · 캘린더 설정</h2></div>
+    ${leaveCardHTML()}
     <section class="card">
       <h3>🎨 달력 숫자 색</h3>
       <div class="cal-preview">
@@ -1147,7 +1229,7 @@ function openDaySheet(k) {
       <button type="button" class="btn btn-primary" data-day-write="${k}">${e ? '일지 수정' : '일지 쓰기'}</button>
     </div>
     <div class="day-box">
-      <div class="day-box-head"><b>🌴 휴가 · 연차 등록</b><small>올해 연차 ${leaveUsed(k.slice(0, 4))}일 사용</small></div>
+      <div class="day-box-head"><b>🌴 휴가 · 연차 등록</b><small>${leaveInfo() ? `남은 연차 ${leaveInfo().left}일 / ${leaveInfo().total}일` : `올해 연차 ${leaveUsed(k.slice(0, 4))}일 사용`}</small></div>
       <div class="chip-row">
         ${LEAVE_TYPES.map((t) => `<button type="button" class="chip ${e?.type === t ? 'on' : ''}" data-day-type="${t}">${TYPE_LABEL[t]}</button>`).join('')}
         ${e?.type && e.type !== 'work' ? '<button type="button" class="chip off" data-day-type="work">✕ 해제</button>' : ''}
@@ -1820,6 +1902,11 @@ function deviceHTML(d, i, kind, refKey) {
         <div class="field"><span class="field-head"><i>📅 라우터 개통일</i><button type="button" class="mini-btn ${d.openUnknown ? 'on' : ''}" data-open-unknown="${i}">${d.openUnknown ? '✓ 없음' : '없음'}</button></span>
           ${d.openUnknown ? '<input class="unknown-box" value="개통일 없음" disabled />' : `<input type="date" data-dev="openDate" value="${escapeHTML(d.openDate)}" />`}</div>
       </div>
+      <details class="more-info" ${d.usimExp ? 'open' : ''}>
+        <summary>＋ 추가 정보${d.usimExp ? ` · 유심 만료 ${fmtYMD(d.usimExp)}` : ' (유심 만료일)'}</summary>
+        <div class="field"><span class="field-head"><i>⏳ 유심 개통 만료일</i>${d.usimExp ? `<button type="button" class="mini-btn" data-usimexp-clear="${i}">지우기</button>` : ''}</span><input type="date" data-dev="usimExp" value="${escapeHTML(d.usimExp || '')}" /></div>
+        <p class="hint" style="margin:4px 0 0">모르면 비워 두세요. 적어 두면 만료 30일 전부터 🔔 알림으로 알려드려요.</p>
+      </details>
       ${kind === 'repair' ? `<label class="field"><span>🛠️ 증상 / 수리 내용</span><textarea data-dev="note" rows="2" placeholder="고장 증상, 조치 내용">${escapeHTML(d.note)}</textarea></label>` : ''}
       ${d.failed ? `
         <div class="fail-panel">
@@ -2987,6 +3074,12 @@ viewEl.addEventListener('input', (ev) => {
   if (pv) pv.style.color = ev.target.value;
 });
 viewEl.addEventListener('change', (ev) => { if (ev.target.dataset?.calcolorInput) render(); });
+viewEl.addEventListener('change', (ev) => {
+  if (!ev.target.matches('[data-hire]')) return;
+  state.settings.hireDate = ev.target.value || '';
+  saveSettings(); render();
+  toast(ev.target.value ? `입사일 ${fmtYMD(ev.target.value)} · 연차를 다시 계산했어요` : '입사일을 지웠어요');
+});
 viewEl.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Enter') return;
   if (ev.target.matches('[data-site]')) openRecordEditor(ev.target.dataset.site);
@@ -3201,6 +3294,14 @@ qrSheet.querySelector('input[type=file]').addEventListener('change', async (ev) 
     if (txt) qrHandle(txt);
     else { qrMsg.textContent = 'QR을 찾지 못했어요. 가까이, 흔들리지 않게 다시 찍어 주세요.'; qrPick.hidden = false; qrPick.innerHTML = '<button type="button" class="btn btn-ghost" data-qr-again>↺ 카메라로 다시 스캔</button>'; }
   } catch { qrMsg.textContent = '사진을 읽지 못했어요.'; }
+});
+siteForm.addEventListener('click', (ev) => {
+  const c = ev.target.closest('[data-usimexp-clear]');
+  if (!c) return;
+  ev.preventDefault();
+  syncDraftFromForm();
+  siteDraft.devices[Number(c.dataset.usimexpClear)].usimExp = '';
+  rerenderDevices(false);
 });
 siteForm.addEventListener('click', (ev) => {
   const b = ev.target.closest('[data-qr]');
