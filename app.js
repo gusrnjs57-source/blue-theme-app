@@ -1962,7 +1962,7 @@ function costItemsHTML() {
   if (!items.length) return '<p class="hint ci-empty"><b>＋ 품목 추가</b>를 누르고 항목을 적어 주세요. 전에 쓴 항목은 목록에서 고를 수 있어요. 견적서에도 그대로 들어가요.</p>';
   return items.map((it, i) => `
     <div class="ci-row" data-ci-i="${i}">
-      <div class="ci-top"><b>${i + 1}</b><span class="ci-combo ci-spec"><input data-ci="spec" value="${escapeHTML(it.spec)}" placeholder="항목 (눌러서 고르거나 직접 입력)" autocomplete="off" /><div class="combo-list ci-list" hidden></div></span><output class="ci-amt">${((Number(it.qty) || 0) * (Number(it.price) || 0)).toLocaleString('ko-KR')}원</output><button type="button" class="icon-btn sm" data-ci-del="${i}" aria-label="품목 삭제">✕</button></div>
+      <div class="ci-top"><b>${i + 1}</b><span class="ci-combo ci-spec"><input data-ci="spec" value="${escapeHTML(it.spec)}" placeholder="항목 입력·선택" autocomplete="off" /><div class="combo-list ci-list" hidden></div></span><output class="ci-amt">${((Number(it.qty) || 0) * (Number(it.price) || 0)).toLocaleString('ko-KR')}원</output><button type="button" class="icon-btn sm" data-ci-del="${i}" aria-label="품목 삭제">✕</button></div>
       <div class="ci-grid">
         <label class="ci-combo"><span>제품명</span><input data-ci="name" value="${escapeHTML(it.name)}" autocomplete="off" /><div class="combo-list ci-list" hidden></div></label>
         <label><span>수량</span><input data-ci="qty" inputmode="numeric" value="${escapeHTML(it.qty)}" /></label>
