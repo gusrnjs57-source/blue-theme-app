@@ -19,7 +19,12 @@ const LAST_BACKUP_KEY = 'worklog.lastBackup';
 const CONTACTS_KEY = 'worklog.contacts.v1';
 
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
-const TYPE_LABEL = { work: '근무', remote: '재택', trip: '출장', leave: '휴가', half: '반차' };
+const TYPE_LABEL = { work: '근무', remote: '재택', trip: '출장', annual: '연차', am: '오전반차', pm: '오후반차', half: '반차', sick: '병가', leave: '휴가' };
+const LEAVE_TYPES = ['annual', 'am', 'pm', 'sick', 'leave'];
+const TYPE_SHORT = { am: '오전반', pm: '오후반' }; // 캘린더 칸이 좁아서 짧게
+const LEAVE_DAYS = { annual: 1, am: 0.5, pm: 0.5, half: 0.5 }; // 연차 사용일 계산
+const DEFAULT_CAL_COLORS = { weekday: '#1d2b4f', sat: '#3b82f6', sun: '#ff5a7a', holiday: '#e11d48' };
+const CAL_COLOR_PRESETS = ['#1d2b4f', '#64748b', '#3b82f6', '#0ea5e9', '#8b5cf6', '#16a34a', '#f59e0b', '#ff5a7a', '#e11d48', '#000000'];
 const SITE_COLORS = ['#3b9cff', '#16b39a', '#ff8a3d', '#8b5cf6', '#f0507a', '#2fa84f', '#d99a00', '#4f5bd5'];
 const MAX_LANES = 3;
 const PART_LABEL = { camera: '카메라', router: '라우터', usim: '유심' };
@@ -136,6 +141,35 @@ function upsertEntry(key, patch) {
   saveEntries();
 }
 function deleteEntry(key) { delete state.entries[key]; saveEntries(); }
+
+/* ---------- 연차 · 공휴일 · 캘린더 색 ---------- */
+function holidayList() { return Array.isArray(state.settings.holidays) ? state.settings.holidays : []; }
+/** 그 날짜의 공휴일 (매년 반복 포함) */
+function holidayOf(k) {
+  return holidayList().find((h) => h.date === k) || holidayList().find((h) => h.yearly && h.date.slice(5) === k.slice(5)) || null;
+}
+function leaveUsed(year) {
+  return Object.values(state.entries).filter((e) => e.date.startsWith(`${year}-`)).reduce((a, e) => a + (LEAVE_DAYS[e.type] || 0), 0);
+}
+function setDayType(k, type) {
+  const e = state.entries[k];
+  if (type === 'work') {
+    if (!e) return;
+    const empty = !e.start && !e.end && !e.done && !e.plan && !e.note && !(e.siteIds || []).length;
+    if (empty) deleteEntry(k); else upsertEntry(k, { type: 'work' });
+    return;
+  }
+  upsertEntry(k, { type });
+}
+function calColors() { return { ...DEFAULT_CAL_COLORS, ...(state.settings.calColors || {}) }; }
+function applyCalColors() {
+  const c = calColors();
+  const r = document.documentElement.style;
+  r.setProperty('--c-weekday', c.weekday);
+  r.setProperty('--sat', c.sat);
+  r.setProperty('--sun', c.sun);
+  r.setProperty('--holiday', c.holiday);
+}
 function monthEntries(monthDate) {
   const prefix = `${monthDate.getFullYear()}-${pad(monthDate.getMonth() + 1)}-`;
   return Object.values(state.entries).filter((e) => e.date.startsWith(prefix));
@@ -165,6 +199,7 @@ function migrateSites() {
   });
 }
 migrateSites();
+applyCalColors();
 
 const DEVICE_FIELDS = ['model', 'maker', 'camera', 'router', 'usim', 'openDate', 'note'];
 const SERIAL_FIELDS = ['camera', 'router', 'usim'];
@@ -352,8 +387,8 @@ function priorRecordsHTML(dev, excludeId) {
  * 화면 (Views)
  * ========================================================= */
 const viewEl = document.getElementById('view');
-const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', menu: 'menu', logs: 'menu', stats: 'menu', settings: 'menu', contacts: 'menu', drafts: 'menu' };
-const TITLE_OF = { home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', menu: '메뉴', logs: '업무일지 목록', stats: '통계', settings: '설정 · 백업', contacts: '거래처 · 담당자', drafts: '임시저장글' };
+const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', menu: 'menu', logs: 'menu', stats: 'menu', settings: 'menu', contacts: 'menu', drafts: 'menu', calset: 'calendar' };
+const TITLE_OF = { home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', menu: '메뉴', logs: '업무일지 목록', stats: '통계', settings: '설정 · 백업', contacts: '거래처 · 담당자', drafts: '임시저장글', calset: '캘린더 설정' };
 let lastView = null;
 let enterTimer;
 
@@ -365,7 +400,7 @@ function render() {
   document.getElementById('pageTitle').textContent = TITLE_OF[state.view];
   ({
     home: renderHome, calendar: renderCalendar, repair: () => renderRecords('repair'), production: () => renderRecords('production'),
-    menu: renderMenu, logs: renderLogs, stats: renderStats, settings: renderSettings, contacts: renderContacts, drafts: renderDrafts,
+    menu: renderMenu, logs: renderLogs, stats: renderStats, settings: renderSettings, contacts: renderContacts, drafts: renderDrafts, calset: renderCalSettings,
   })[state.view]();
   if (animate) {
     viewEl.classList.remove('enter');
@@ -590,16 +625,20 @@ function renderCalendar() {
     if (k === tKey) cls.push('is-today');
     if (d.getDay() === 0) cls.push('sun');
     if (d.getDay() === 6) cls.push('sat');
+    const hol = holidayOf(k);
+    if (hol) cls.push('holiday');
 
     let inner = `<span class="num">${d.getDate()}</span>`;
+    if (hol) inner += `<span class="hol-name">${escapeHTML(hol.name)}</span>`;
     if (min > 0) {
       const lv = min < target * 0.75 ? 1 : min <= target ? 2 : 3;
       inner += `<span class="hrs lv${lv}">${fmtShort(min)}</span>`;
+      if (e.type && e.type !== 'work') inner += `<span class="tag leave">${TYPE_SHORT[e.type] || TYPE_LABEL[e.type]}</span>`;
     } else if (e?.start && !e?.end) {
       inner += `<span class="hrs open">근무중</span>`;
     } else if (e && e.type && e.type !== 'work') {
-      inner += `<span class="tag leave">${TYPE_LABEL[e.type]}</span>`;
-    } else {
+      inner += `<span class="tag leave">${TYPE_SHORT[e.type] || TYPE_LABEL[e.type]}</span>`;
+    } else if (!hol) {
       inner += `<span class="hrs-space"></span>`;
     }
 
@@ -662,7 +701,10 @@ function renderCalendar() {
         <button type="button" class="seg-btn ${barsMode ? 'on' : ''}" data-calmode="bars">기간 막대 보기</button>
       </div>
       <div class="cal-grid ${state.monthDir ? 'slide-' + state.monthDir : ''}">${cells}</div>
-      <p class="hint">날짜를 누르면 그날 입고·출고·수리·생산 목록과 근무 기록을 볼 수 있어요.</p>
+      <div class="cal-foot">
+        <p class="hint">날짜를 누르면 근무 기록, 입고·출고 목록을 보고 <b>연차·공휴일</b>도 등록할 수 있어요.</p>
+        <button type="button" class="chip" data-go="calset">🎨 숫자 색 · 공휴일</button>
+      </div>
     </section>
     <section class="card">
       <h3>${m.getMonth() + 1}월 근무 요약</h3>
@@ -671,6 +713,7 @@ function renderCalendar() {
         <div class="stat"><b>${s.days}일</b><span>근무일</span></div>
         <div class="stat"><b>${fmtShort(s.avg)}</b><span>일 평균</span></div>
       </div>
+      ${monthOffHTML(m)}
     </section>
     <section class="card">
       <h3>${m.getMonth() + 1}월 수리·생산 · ${monthSites.length}건</h3>
@@ -693,10 +736,81 @@ function siteMiniHTML(s) {
     </div>`;
 }
 
+/** 이번 달 공휴일 · 휴가 요약 */
+function monthOffHTML(m) {
+  const y = m.getFullYear(), mo = m.getMonth();
+  const days = new Date(y, mo + 1, 0).getDate();
+  const items = [];
+  for (let d = 1; d <= days; d++) {
+    const k = toKey(new Date(y, mo, d));
+    const h = holidayOf(k);
+    const e = state.entries[k];
+    if (h) items.push(`<span class="off-chip hol">🎌 ${d}일 ${escapeHTML(h.name)}</span>`);
+    if (e?.type && e.type !== 'work') items.push(`<span class="off-chip lv">🌴 ${d}일 ${TYPE_LABEL[e.type]}</span>`);
+  }
+  return `<p class="hint" style="margin:10px 0 0">올해 연차 사용 <b>${leaveUsed(y)}일</b> <span class="muted">(반차 0.5일)</span></p>
+    ${items.length ? `<div class="off-list">${items.join('')}</div>` : ''}`;
+}
+
+/* ---------- 캘린더 설정: 숫자 색, 공휴일 ---------- */
+function renderCalSettings() {
+  const c = calColors();
+  const row = (key, label) => `
+    <div class="color-set">
+      <div class="color-set-head"><b>${label}</b><span class="color-preview" style="color:${c[key]}">12</span></div>
+      <div class="swatches">
+        ${CAL_COLOR_PRESETS.map((v) => `<button type="button" class="swatch ${c[key].toLowerCase() === v ? 'on' : ''}" style="background:${v}" data-calcolor="${key}" data-v="${v}" aria-label="${v}"></button>`).join('')}
+        <label class="swatch custom" title="직접 고르기"><input type="color" value="${c[key]}" data-calcolor-input="${key}" />🎨</label>
+      </div>
+    </div>`;
+  const hols = [...holidayList()].sort((a, b) => (a.yearly ? '0000' + a.date.slice(4) : a.date).localeCompare(b.yearly ? '0000' + b.date.slice(4) : b.date));
+  viewEl.innerHTML = `
+    <div class="sub-head"><button type="button" class="icon-btn" data-go="calendar" aria-label="캘린더로">‹</button><h2>캘린더 설정</h2></div>
+    <section class="card">
+      <h3>🎨 달력 숫자 색</h3>
+      <div class="cal-preview">
+        ${['일', '월', '화', '수', '목', '금', '토'].map((d, i) => `<span class="pv ${i === 0 ? 'sun' : i === 6 ? 'sat' : i === 3 ? 'holiday' : ''}"><small>${d}</small>${11 + i}${i === 3 ? '<i>공휴일</i>' : ''}</span>`).join('')}
+      </div>
+      ${row('weekday', '평일')}${row('sat', '토요일')}${row('sun', '일요일')}${row('holiday', '공휴일')}
+      <button type="button" class="btn btn-ghost btn-block" data-action="calcolor-reset">기본 색으로 되돌리기</button>
+    </section>
+    <section class="card">
+      <h3>🎌 공휴일 추가</h3>
+      <div class="setting-row">
+        <label class="field"><span>날짜</span><input type="date" id="holDate" value="${todayKey()}" /></label>
+        <label class="field"><span>이름</span><input id="holName" placeholder="예) 창립기념일" autocomplete="off" /></label>
+      </div>
+      <label class="check-row"><input type="checkbox" id="holYearly" /> 매년 같은 날 반복 (예: 근로자의 날 5/1)</label>
+      <button type="button" class="btn btn-primary btn-block" data-action="hol-add">＋ 공휴일 추가</button>
+      <p class="hint">캘린더에서 날짜를 눌러서 바로 추가할 수도 있어요. 공휴일은 일요일처럼 빨간 숫자로 표시돼요.</p>
+    </section>
+    <section class="card">
+      <h3>📋 내가 추가한 공휴일 <small class="muted">${hols.length}개</small></h3>
+      ${hols.length ? hols.map((h) => `
+        <div class="hol-row">
+          <span class="hol-date">${h.yearly ? `매년 ${Number(h.date.slice(5, 7))}.${Number(h.date.slice(8))}` : dotDate(h.date)}</span>
+          <b>${escapeHTML(h.name)}</b>
+          <button type="button" class="link-btn danger" data-hol-del="${h.id}">삭제</button>
+        </div>`).join('') : '<p class="hint" style="margin:0">아직 추가한 공휴일이 없어요.</p>'}
+    </section>`;
+}
+function addHoliday(date, name, yearly) {
+  name = (name || '').trim() || '공휴일';
+  const list = holidayList().filter((h) => !(h.date === date || (yearly && h.yearly && h.date.slice(5) === date.slice(5))));
+  list.push({ id: uid(), date, name, yearly: !!yearly });
+  state.settings.holidays = list;
+  saveSettings();
+}
+function removeHoliday(id) {
+  state.settings.holidays = holidayList().filter((h) => h.id !== id);
+  saveSettings();
+}
+
 /* ---------- 날짜 상세 ---------- */
 const daySheet = document.getElementById('daySheet');
 function openDaySheet(k) {
   const e = state.entries[k];
+  const hol = holidayOf(k);
   const min = workedMinutes(e);
   const reps = sitesOfKind('repair');
   const prods = sitesOfKind('production');
@@ -716,9 +830,26 @@ function openDaySheet(k) {
       <h2>${fmtDateKo(k)}</h2>
       <button type="button" class="icon-btn" data-day-close aria-label="닫기">✕</button>
     </div>
+    ${hol ? `<div class="day-hol">🎌 <b>${escapeHTML(hol.name)}</b>${hol.yearly ? ' <small>(매년)</small>' : ''}</div>` : ''}
     <div class="day-work">
       <div><b>근무</b><span>${escapeHTML(work)}</span>${e?.done ? `<p>${escapeHTML(e.done)}</p>` : ''}</div>
       <button type="button" class="btn btn-primary" data-day-write="${k}">${e ? '일지 수정' : '일지 쓰기'}</button>
+    </div>
+    <div class="day-box">
+      <div class="day-box-head"><b>🌴 휴가 · 연차 등록</b><small>올해 연차 ${leaveUsed(k.slice(0, 4))}일 사용</small></div>
+      <div class="chip-row">
+        ${LEAVE_TYPES.map((t) => `<button type="button" class="chip ${e?.type === t ? 'on' : ''}" data-day-type="${t}">${TYPE_LABEL[t]}</button>`).join('')}
+        ${e?.type && e.type !== 'work' ? '<button type="button" class="chip off" data-day-type="work">✕ 해제</button>' : ''}
+      </div>
+    </div>
+    <div class="day-box">
+      <div class="day-box-head"><b>🎌 공휴일</b>${hol ? `<button type="button" class="link-btn danger" data-day-hol-del="${hol.id}">공휴일 해제</button>` : ''}</div>
+      ${hol ? `<p class="hint" style="margin:0">${hol.yearly ? '매년 반복되는 공휴일이에요. 해제하면 모든 해에서 빠져요.' : '이 날짜만 공휴일이에요.'}</p>` : `
+      <div class="with-btn">
+        <input id="dayHolName" placeholder="공휴일 이름 (예: 창립기념일)" autocomplete="off" />
+        <button type="button" class="btn btn-primary" data-day-hol-add="${k}">추가</button>
+      </div>
+      <label class="check-row"><input type="checkbox" id="dayHolYearly" /> 매년 ${Number(k.slice(5, 7))}월 ${Number(k.slice(8))}일 반복</label>`}
     </div>
     ${groups.map(([title, list]) => `
       <h4 class="day-group">${title} <small>${list.length}건 · 제품 ${list.reduce((a, s) => a + siteDeviceCount(s), 0)}대</small></h4>
@@ -732,6 +863,32 @@ function openDaySheet(k) {
 }
 daySheet.addEventListener('click', (ev) => {
   if (ev.target === daySheet || ev.target.closest('[data-day-close]')) { daySheet.close(); return; }
+  const dk = document.querySelector('#dayBody [data-day-write]')?.dataset.dayWrite;
+  const dt = ev.target.closest('[data-day-type]');
+  if (dt) {
+    const t = dt.dataset.dayType;
+    setDayType(dk, t);
+    openDaySheet(dk); render();
+    toast(t === 'work' ? '휴가를 해제했어요' : `${fmtMD(dk)} ${TYPE_LABEL[t]} 등록`);
+    return;
+  }
+  const ha = ev.target.closest('[data-day-hol-add]');
+  if (ha) {
+    const name = document.getElementById('dayHolName').value;
+    if (!name.trim()) { document.getElementById('dayHolName').focus(); toast('공휴일 이름을 적어 주세요'); return; }
+    addHoliday(ha.dataset.dayHolAdd, name, document.getElementById('dayHolYearly').checked);
+    openDaySheet(dk); render();
+    toast(`🎌 '${name.trim()}' 공휴일 추가`);
+    return;
+  }
+  const hd = ev.target.closest('[data-day-hol-del]');
+  if (hd) {
+    if (!confirm('이 공휴일을 해제할까요?')) return;
+    removeHoliday(hd.dataset.dayHolDel);
+    openDaySheet(dk); render();
+    toast('공휴일을 해제했어요');
+    return;
+  }
   const w = ev.target.closest('[data-day-write]');
   if (w) { daySheet.close(); openEditor(w.dataset.dayWrite); return; }
   const n = ev.target.closest('[data-day-new]');
@@ -826,6 +983,7 @@ function renderMenu() {
       ${item('drafts', '📝', `임시저장글${draftCount() ? ` <span class="menu-badge">${draftCount()}</span>` : ''}`, `수리 ${loadRecDrafts().filter((x) => (x.draft.kind || 'repair') === 'repair').length}건 · 생산 ${loadRecDrafts().filter((x) => x.draft.kind === 'production').length}건 · 작성 중이던 글 이어쓰기`)}
       ${item('contacts', '📇', '거래처 · 담당자', `수리 ${state.contacts.filter((c) => c.kind === 'repair').length}곳 · 생산 ${state.contacts.filter((c) => c.kind === 'production').length}곳 · 마지막 수리일, 연락처, 이메일`)}
       ${item('logs', '📒', '업무일지', '날짜별 일지 목록과 검색')}
+      ${item('calset', '🎨', '캘린더 설정', `달력 숫자 색 · 공휴일 ${holidayList().length}개`)}
       ${item('stats', '📊', '통계', '근무시간, 수리·생산 현황, 무상/유상')}
       ${item('settings', '⚙️', '설정 · 백업', '기본 근무시간, 무상기간, 백업과 엑셀 내보내기')}
     </section>
@@ -2231,6 +2389,9 @@ function applyBackup(mode) {
     state.contacts = [...b.contacts];
     if (b.settings) state.settings = { ...DEFAULT_SETTINGS, ...b.settings };
   } else {
+    const hs = new Map(holidayList().map((h) => [`${h.yearly ? 'Y' : ''}${h.yearly ? h.date.slice(5) : h.date}`, h]));
+    (b.settings?.holidays || []).forEach((h) => { const key = `${h.yearly ? 'Y' : ''}${h.yearly ? h.date.slice(5) : h.date}`; if (!hs.has(key)) hs.set(key, h); });
+    state.settings.holidays = [...hs.values()];
     // 같은 날짜 / 같은 기록이 양쪽에 있으면 더 최근에 고친 쪽을 남김
     for (const [k, e] of Object.entries(b.entries)) {
       const cur = state.entries[k];
@@ -2250,7 +2411,7 @@ function applyBackup(mode) {
     state.contacts = [...cById.values()];
   }
   migrateSites(); migrateContacts();
-  saveEntries(); saveSites(); saveContacts(); saveSettings();
+  saveEntries(); saveSites(); saveContacts(); saveSettings(); applyCalColors();
   pendingBackup = null;
   backupSheet.close();
   render();
@@ -2294,6 +2455,10 @@ viewEl.addEventListener('click', (ev) => {
   if (ctc) { openContactEditor(ctc.dataset.contact); return; }
   const dop = ev.target.closest('[data-draft-open]');
   if (dop) { const x = recDraftById(dop.dataset.draftOpen); if (x) openRecordEditor(null, null, null, x.did); else render(); return; }
+  const cc = ev.target.closest('[data-calcolor]');
+  if (cc) { state.settings.calColors = { ...calColors(), [cc.dataset.calcolor]: cc.dataset.v }; saveSettings(); applyCalColors(); render(); return; }
+  const hdel = ev.target.closest('[data-hol-del]');
+  if (hdel) { if (confirm('이 공휴일을 삭제할까요?')) { removeHoliday(hdel.dataset.holDel); render(); toast('삭제했어요'); } return; }
   const ddel = ev.target.closest('[data-draft-del]');
   if (ddel) {
     const did = ddel.dataset.draftDel;
@@ -2327,6 +2492,18 @@ viewEl.addEventListener('click', (ev) => {
     case 'new-production': openRecordEditor(null, 'production'); break;
     case 'write-today': case 'edit-today': openEditor(todayKey()); break;
     case 'edit-yesterday': openEditor(addDaysKey(todayKey(), -1)); break;
+    case 'calcolor-reset':
+      state.settings.calColors = {}; saveSettings(); applyCalColors(); render(); toast('기본 색으로 되돌렸어요');
+      break;
+    case 'hol-add': {
+      const date = document.getElementById('holDate').value;
+      const name = document.getElementById('holName').value;
+      if (!date) { toast('날짜를 골라 주세요'); break; }
+      if (!name.trim()) { document.getElementById('holName').focus(); toast('공휴일 이름을 적어 주세요'); break; }
+      addHoliday(date, name, document.getElementById('holYearly').checked);
+      render(); toast(`🎌 '${name.trim()}' 공휴일 추가`);
+      break;
+    }
     case 'drafts-clear':
       if (confirm('임시저장글을 모두 삭제할까요? 되돌릴 수 없어요.')) { storeRecDrafts([]); localStorage.removeItem(DRAFT_ENTRY_KEY); render(); toast('임시저장글을 모두 삭제했어요'); }
       break;
@@ -2346,6 +2523,15 @@ viewEl.addEventListener('click', (ev) => {
   }
 });
 
+viewEl.addEventListener('input', (ev) => {
+  const key = ev.target.dataset?.calcolorInput;
+  if (!key) return;
+  state.settings.calColors = { ...calColors(), [key]: ev.target.value };
+  saveSettings(); applyCalColors();
+  const pv = ev.target.closest('.color-set')?.querySelector('.color-preview');
+  if (pv) pv.style.color = ev.target.value;
+});
+viewEl.addEventListener('change', (ev) => { if (ev.target.dataset?.calcolorInput) render(); });
 viewEl.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Enter') return;
   if (ev.target.matches('[data-site]')) openRecordEditor(ev.target.dataset.site);
@@ -2554,7 +2740,9 @@ function renderDatePicker() {
     if (d.getDay() === 6) cls.push('sat');
     if (k === tKey) cls.push('today');
     if (k === dp.value) cls.push('sel');
-    cells += `<button type="button" class="${cls.join(' ')}" data-dp-pick="${k}">${d.getDate()}</button>`;
+    const hol = holidayOf(k);
+    if (hol) cls.push('holiday');
+    cells += `<button type="button" class="${cls.join(' ')}" data-dp-pick="${k}" ${hol ? `title="${escapeHTML(hol.name)}"` : ''}>${d.getDate()}${hol ? '<i></i>' : ''}</button>`;
   }
   datePicker.innerHTML = `
     <div class="dp-card">
