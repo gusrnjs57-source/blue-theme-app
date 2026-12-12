@@ -1063,3 +1063,19 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .leave-box > div:first-child b { color: var(--blue-600); }
 .leave-box b.neg, .leave-sum b.neg { color: #e8475f; }
 .leave-sum b { color: var(--blue-600); }
+
+/* ---------- v24: 출퇴근 화면 ---------- */
+.today-status { cursor: pointer; }
+.today-go { flex: none; background: rgba(255, 255, 255, 0.22); border-radius: 999px; padding: 8px 14px; font-weight: 800; font-size: 0.88rem; white-space: nowrap; }
+.today-status:active { transform: scale(0.99); }
+.att-list { display: flex; flex-direction: column; gap: 6px; }
+.att-row { display: flex; align-items: center; gap: 10px; width: 100%; border: 1px solid var(--line); background: #fff; border-radius: 12px; padding: 10px 12px; font-size: 0.9rem; color: var(--ink); text-align: left; cursor: pointer; }
+.att-row.now { border-color: var(--blue-500, #3b9cff); background: var(--blue-50); }
+.att-row.warn .att-time { color: #e8475f; }
+.att-date { width: 62px; flex: none; font-weight: 800; color: var(--navy); }
+.att-date.sun { color: var(--cal-sun, #e8475f); }
+.att-date.sat { color: var(--cal-sat, #3b7bff); }
+.att-date small { font-weight: 600; color: var(--muted); }
+.att-time { flex: 1; color: var(--muted); }
+.att-row b { color: var(--blue-600); }
+.card h3 small { font-weight: 600; font-size: 0.78rem; margin-left: 6px; }

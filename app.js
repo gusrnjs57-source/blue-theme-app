@@ -469,8 +469,8 @@ function priorRecordsHTML(dev, excludeId, idx) {
  * 화면 (Views)
  * ========================================================= */
 const viewEl = document.getElementById('view');
-const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', logs: '', stats: '', settings: '', contacts: '', drafts: '', calset: 'calendar' };
-const TITLE_OF = { home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', logs: '업무일지 목록', stats: '통계', settings: '설정 · 백업', contacts: '거래처 · 담당자', drafts: '임시저장글', calset: '연차 · 캘린더 설정' };
+const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', attend: '', logs: '', stats: '', settings: '', contacts: '', drafts: '', calset: 'calendar' };
+const TITLE_OF = { attend: '출퇴근', home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', logs: '업무일지 목록', stats: '통계', settings: '설정 · 백업', contacts: '거래처 · 담당자', drafts: '임시저장글', calset: '연차 · 캘린더 설정' };
 let lastView = null;
 let enterTimer;
 
@@ -483,7 +483,7 @@ function render() {
   updateBell();
   ({
     home: renderHome, calendar: renderCalendar, repair: () => renderRecords('repair'), production: () => renderRecords('production'),
-    logs: renderLogs, stats: renderStats, settings: renderSettings, contacts: renderContacts, drafts: renderDrafts, calset: renderCalSettings,
+    attend: renderAttend, logs: renderLogs, stats: renderStats, settings: renderSettings, contacts: renderContacts, drafts: renderDrafts, calset: renderCalSettings,
   })[state.view]();
   if (animate) {
     viewEl.classList.remove('enter');
@@ -600,6 +600,13 @@ notiSheet.addEventListener('click', (ev) => {
 });
 
 const drawer = document.getElementById('drawer');
+function attendDesc() {
+  const e = state.entries[todayKey()];
+  if (e?.start && !e?.end) return `근무 중 · ${e.start} 출근`;
+  if (e?.start && e?.end) return `오늘 ${e.start} ~ ${e.end}`;
+  if (e?.type && e.type !== 'work') return `오늘 ${TYPE_LABEL[e.type]}`;
+  return '출근 전 · 눌러서 출근 기록';
+}
 function backupAgo() {
   const last = Number(localStorage.getItem(LAST_BACKUP_KEY) || 0);
   if (!last) return '아직 백업 안 함';
@@ -618,7 +625,8 @@ const DRAWER_GROUPS = () => {
   const notiN = notifications().length;
   return [
     ['바로가기', [
-      ['home', '🏠', '홈', '오늘 근무 · 출퇴근'],
+      ['attend', '⏰', '출퇴근', attendDesc()],
+      ['home', '🏠', '홈', '수리·생산 현황'],
       ['calendar', '📅', '캘린더', '입고·출고·연차·공휴일'],
       ['repair', '🔧', '수리', waiting || active ? `대기 ${waiting} · 수리 중 ${active}` : '입고된 제품 수리 기록'],
       ['production', '🏭', '생산', prodActive ? `진행 중 ${prodActive}` : '생산 제품 · 유심 기록'],
@@ -698,6 +706,28 @@ function subHead(title) {
 }
 
 /* ---------- 홈 ---------- */
+/** 홈: 오늘 근무 상태만 (출퇴근 버튼은 ☰ 메뉴 › 출퇴근) */
+function todayStatusHTML() {
+  const k = todayKey();
+  const e = state.entries[k];
+  let headline, sub;
+  if (e?.start && !e?.end) { headline = fmtLong(workedMinutes({ ...e, end: nowHM() })); sub = `근무 중 · ${e.start} 출근`; }
+  else if (e?.start && e?.end) { headline = fmtLong(workedMinutes(e)); sub = `${e.start} ~ ${e.end} · 오늘 근무 완료`; }
+  else { headline = e?.type && e.type !== 'work' ? TYPE_LABEL[e.type] : '출근 전'; sub = '출퇴근은 ☰ 메뉴 › 출퇴근에서 기록해요'; }
+  const y = state.entries[addDaysKey(k, -1)];
+  return `
+    <section class="card today today-status" data-go="attend" role="button" tabindex="0">
+      <h3>오늘 · ${fmtDateKo(k)}</h3>
+      <div class="today-main">
+        <div>
+          <div class="today-hours">${escapeHTML(headline)}</div>
+          <div class="today-range">${escapeHTML(sub)}</div>
+        </div>
+        <span class="today-go">⏰ 출퇴근 ›</span>
+      </div>
+      ${y?.start && !y?.end ? `<div class="today-notice">어제(${fmtMD(y.date)}) 퇴근 기록이 없어요</div>` : ''}
+    </section>`;
+}
 function todayCardHTML() {
   const k = todayKey();
   const e = state.entries[k];
@@ -843,7 +873,7 @@ function renderHome() {
   const longest = [...repActive].sort((a, b) => siteDays(b) - siteDays(a)).slice(0, 3);
 
   viewEl.innerHTML = `
-    ${todayCardHTML()}
+    ${todayStatusHTML()}
     <section class="quick-grid">
       <button class="quick" data-go="repair"><span>🔧 수리 중</span><b>${repActive.length}곳</b><small>${repWaiting.length ? `입고 대기 ${repWaiting.length}곳 · ` : ''}제품 ${devCount(repActive)}대</small></button>
       <button class="quick" data-go="production"><span>🏭 생산 중</span><b>${prodActive.length}건</b><small>제품 ${devCount(prodActive)}대</small></button>
@@ -860,6 +890,31 @@ function renderHome() {
       <h3>오래 걸리고 있는 수리</h3>
       <div class="site-mini-list">${longest.map(siteMiniHTML).join('')}</div>
     </section>` : ''}`;
+}
+
+/* ---------- 출퇴근 ---------- */
+function renderAttend() {
+  const k = todayKey();
+  const days = [];
+  for (let i = 0; i < 7; i++) days.push(addDaysKey(k, -i));
+  const rows = days.map((d) => {
+    const e = state.entries[d];
+    const dow = fromKey(d).getDay();
+    const off = e?.type && e.type !== 'work';
+    const txt = e?.start ? `${e.start} ~ ${e.end || (d === k ? '근무 중' : '퇴근 기록 없음')}` : off ? TYPE_LABEL[e.type] : holidayOf(d) ? holidayOf(d).name : dow === 0 || dow === 6 ? '주말' : '기록 없음';
+    const min = e?.start && e?.end ? workedMinutes(e) : e?.start && d === k ? workedMinutes({ ...e, end: nowHM() }) : 0;
+    return `<button type="button" class="att-row ${d === k ? 'now' : ''} ${e?.start && !e?.end && d !== k ? 'warn' : ''}" data-att-edit="${d}">
+      <span class="att-date ${dow === 0 || holidayOf(d) ? 'sun' : dow === 6 ? 'sat' : ''}">${fmtMD(d)} <small>${DOW[dow]}</small></span>
+      <span class="att-time">${escapeHTML(txt)}</span>
+      <b>${min ? fmtShort(min) : ''}</b></button>`;
+  }).join('');
+  viewEl.innerHTML = `
+    ${todayCardHTML()}
+    <section class="card">
+      <h3>최근 7일 <small class="muted">이번 주 ${fmtShort(weekMinutes())}</small></h3>
+      <div class="att-list">${rows}</div>
+      <p class="hint">날짜를 누르면 출근·퇴근 시간을 직접 고칠 수 있어요.</p>
+    </section>`;
 }
 
 /* ---------- 캘린더 ---------- */
@@ -2989,6 +3044,8 @@ viewEl.addEventListener('click', (ev) => {
     toast(on ? `'${s.name}' 수리 시작` : `'${s.name}' 수리 대기로 바꿨어요`);
     return;
   }
+  const ae = ev.target.closest('[data-att-edit]');
+  if (ae) { openEditor(ae.dataset.attEdit); return; }
   const qb = ev.target.closest('[data-quote]');
   if (qb) { openQuote(qb.dataset.quote); return; }
   const site = ev.target.closest('[data-site]');
@@ -3316,7 +3373,7 @@ function anyDialogOpen() { return (typeof quoteSheet !== 'undefined' && quoteShe
 // 근무 중일 때 홈의 경과 시간 갱신
 setInterval(() => {
   const e = state.entries[todayKey()];
-  if (state.view === 'home' && e?.start && !e?.end && !anyDialogOpen()) render();
+  if (['home', 'attend'].includes(state.view) && e?.start && !e?.end && !anyDialogOpen()) render();
 }, 60 * 1000);
 
 // 앱을 내리거나 화면이 꺼질 때 작성 중인 내용을 바로 임시 저장
