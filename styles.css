@@ -1111,3 +1111,19 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .device-head { justify-content: flex-start; margin-bottom: 4px; }
 .device-actions { flex-wrap: nowrap; gap: 5px; }
 .act-btn { padding: 5px 9px; font-size: 0.74rem; }
+
+/* v28: 수리비 품목 */
+.ci-row { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; margin-bottom: 8px; }
+.ci-top { display: flex; align-items: center; gap: 8px; }
+.ci-top b { color: var(--blue-600); font-size: 0.85rem; min-width: 14px; }
+.ci-top input { flex: 1; min-width: 0; border: 0; border-bottom: 1px solid var(--line); font-weight: 700; font-size: 0.95rem; padding: 6px 2px; background: transparent; color: var(--ink); }
+.ci-grid { display: grid; grid-template-columns: 1.3fr 0.6fr 1.1fr 1.1fr; gap: 6px; margin-top: 6px; }
+.ci-grid label { display: flex; flex-direction: column; gap: 2px; font-size: 0.7rem; color: var(--muted); font-weight: 700; min-width: 0; }
+.ci-grid input { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 7px 6px; font-size: 0.88rem; background: #fff; color: var(--ink); }
+.ci-grid output { padding: 7px 2px; font-weight: 800; color: var(--navy); font-size: 0.88rem; text-align: right; font-variant-numeric: tabular-nums; }
+.ci-add { margin: 2px 0 6px; }
+.ci-auto { display: block; margin: 0 0 10px; font-size: 0.8rem; }
+.ci-empty { background: var(--blue-50); border-radius: 10px; padding: 10px 12px; margin: 0 0 8px; }
+[data-cost-quote] small { font-weight: 600; opacity: .85; }
+.ci-grid { grid-template-columns: 1.2fr 0.55fr 1.3fr; }
+.ci-amt { font-weight: 800; color: var(--navy); font-size: 0.9rem; white-space: nowrap; font-variant-numeric: tabular-nums; }

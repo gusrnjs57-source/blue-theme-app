@@ -1931,7 +1931,49 @@ let curDraftId = null;
 function normalizeRecord(r) {
   const kind = r.kind || 'repair';
   const devices = (r.devices || []).map((d) => ({ ...emptyDevice(null, kind), ...d, history: [...(d.history || [])], moves: [...(d.moves || [])] }));
-  return { ...r, kind, email: r.email || '', nvrFen: r.nvrFen || '', cost: r.cost || '', costMode: r.costMode || 'excl', costFree: !!r.costFree, costMemo: r.costMemo || '', devices: devices.length ? devices : [emptyDevice(null, kind)] };
+  return { ...r, kind, email: r.email || '', nvrFen: r.nvrFen || '', cost: r.cost || '', costMode: r.costMode || 'excl', costFree: !!r.costFree, costMemo: r.costMemo || '', costItems: initialCostItems(r), devices: devices.length ? devices : [emptyDevice(null, kind)] };
+}
+/* ---------- 수리비 품목 (견적서 품목과 같은 데이터) ---------- */
+const blankCostItem = (o = {}) => ({ cat: '', name: '', perf: '', spec: '', period: '', qty: 1, price: '', etc: '', ...o });
+function initialCostItems(r) {
+  if (r.costItems?.length) return r.costItems.map((it) => blankCostItem(it));
+  if (r.quote?.items?.length) return r.quote.items.map((it) => blankCostItem(it));
+  if (r.cost && !r.costFree) {
+    const c = costBreakdown(r.cost, r.costMode || 'excl');
+    return [blankCostItem({ spec: '수리비', price: c ? c.supply : Number(r.cost) || 0 })];
+  }
+  return [];
+}
+function costItemsTotal(items) { return (items || []).reduce((a, it) => a + (Number(it.qty) || 0) * (Number(it.price) || 0), 0); }
+function costItemPresets() {
+  const qs = typeof quoteSettings === 'function' ? quoteSettings() : { repairPrice: '', partPrice: {} };
+  return [
+    { spec: '수리비', price: qs.repairPrice ?? '' },
+    ...Object.entries(PART_LABEL).map(([k, lab]) => ({ spec: `${lab} 교체`, price: qs.partPrice?.[k] ?? '' })),
+    { spec: '출장비', price: qs.extraPrice?.['출장비'] ?? '' },
+  ];
+}
+function draftModelGuess() {
+  const ms = [...new Set((siteDraft?.devices || []).map((d) => (d.model || '').trim()).filter(Boolean))];
+  return ms.length === 1 ? ms[0] : '';
+}
+function costItemsHTML() {
+  const items = siteDraft.costItems || [];
+  if (!items.length) return '<p class="hint ci-empty">아래 버튼으로 품목을 넣으면 수리비가 자동으로 계산돼요. 견적서에도 그대로 들어가요.</p>';
+  return items.map((it, i) => `
+    <div class="ci-row" data-ci-i="${i}">
+      <div class="ci-top"><b>${i + 1}</b><input data-ci="spec" value="${escapeHTML(it.spec)}" placeholder="항목 (예: 수리비, 카메라 교체)" autocomplete="off" /><output class="ci-amt">${((Number(it.qty) || 0) * (Number(it.price) || 0)).toLocaleString('ko-KR')}원</output><button type="button" class="icon-btn sm" data-ci-del="${i}" aria-label="품목 삭제">✕</button></div>
+      <div class="ci-grid">
+        <label><span>제품명</span><input data-ci="name" value="${escapeHTML(it.name)}" autocomplete="off" /></label>
+        <label><span>수량</span><input data-ci="qty" inputmode="numeric" value="${escapeHTML(it.qty)}" /></label>
+        <label><span>단가</span><input data-ci="price" inputmode="numeric" value="${it.price === '' ? '' : Number(it.price).toLocaleString('ko-KR')}" placeholder="0" /></label>
+      </div>
+    </div>`).join('');
+}
+function rerenderCostItems() {
+  const box = document.getElementById('costItems');
+  if (box) box.innerHTML = costItemsHTML();
+  updateCostSum();
 }
 
 /**
@@ -2124,16 +2166,14 @@ function renderSiteForm(restored) {
       <legend>💰 수리비용</legend>
       <label class="check-row free-row"><input type="checkbox" name="costFree" ${d.costFree ? 'checked' : ''} /> <span>무상 수리 (비용 없음)</span></label>
       <div class="cost-inputs" ${d.costFree ? 'hidden' : ''}>
-        <div class="seg seg-sm cost-mode">
-          <label class="seg-btn ${d.costMode !== 'incl' ? 'on' : ''}"><input type="radio" name="costMode" value="excl" ${d.costMode !== 'incl' ? 'checked' : ''} hidden />부가세 별도 금액</label>
-          <label class="seg-btn ${d.costMode === 'incl' ? 'on' : ''}"><input type="radio" name="costMode" value="incl" ${d.costMode === 'incl' ? 'checked' : ''} hidden />부가세 포함 금액</label>
-        </div>
-        <label class="field won-field"><span id="costLabel">${d.costMode === 'incl' ? '수리비 (부가세 포함)' : '수리비 (공급가액)'}</span>
-          <span class="won-wrap"><input name="cost" inputmode="numeric" autocomplete="off" placeholder="0" value="${d.cost ? Number(d.cost).toLocaleString('ko-KR') : ''}" /><i>원</i></span></label>
-        <div class="cost-quick">${[50000, 100000, 500000, 1000000].map((v) => `<button type="button" class="chip" data-cost-add="${v}">+${v >= 10000 ? v / 10000 + '만' : v}</button>`).join('')}<button type="button" class="chip off" data-cost-add="0">지우기</button></div>
+        <p class="hint" style="margin:0 0 8px">품목을 적으면 수리비가 계산되고, <b>견적서에도 똑같이</b> 들어가요. (금액은 부가세 별도)</p>
+        <div id="costItems">${costItemsHTML()}</div>
+        <div class="cost-quick ci-add">${costItemPresets().map((x, i) => `<button type="button" class="chip" data-ci-add="${i}">＋ ${x.spec}</button>`).join('')}<button type="button" class="chip" data-ci-add="blank">＋ 직접 입력</button></div>
+        <button type="button" class="link-btn ci-auto" data-ci-auto>↺ 수리 기록으로 자동 채우기</button>
         <div class="cost-sum" id="costSum"></div>
         <label class="field"><span>비용 메모 (선택)</span><input name="costMemo" value="${escapeHTML(d.costMemo || '')}" placeholder="예) 부품비 포함, 출장비 별도" autocomplete="off" /></label>
       </div>
+      <button type="button" class="btn btn-primary alt btn-block" data-cost-quote>🧾 ${d.quote ? '저장하고 견적서 열기' : '저장하고 견적서 만들기'} <small>(엑셀 · PDF)</small></button>
     </fieldset>` : ''}
 
     <p class="hint autosave-hint">✍️ 입력하는 내용은 자동으로 임시 저장돼요. 다 못 썼으면 <b>임시저장</b>을 누르세요. 메뉴 › 임시저장글에서 이어서 쓸 수 있어요.</p>
@@ -2315,7 +2355,7 @@ function syncDraftFromForm() {
   Object.assign(siteDraft, {
     name: f.name.value.trim(), address: f.address.value.trim(), nvrFen: f.nvrFen ? f.nvrFen.value.trim() : (siteDraft.nvrFen || ''), manager: f.manager.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(),
     startDate: f.startDate.value, endDate: f.endDate.value, memo: f.memo.value.trim(),
-    ...(f.cost ? { cost: parseWon(f.cost.value) || '', costMode: f.costMode.value, costFree: f.costFree.checked, costMemo: f.costMemo.value.trim() } : {}),
+    ...(f.costFree ? { cost: f.costFree.checked ? '' : costItemsTotal(siteDraft.costItems) || '', costMode: 'excl', costFree: f.costFree.checked, costMemo: f.costMemo.value.trim() } : {}),
   });
   siteDraft.devices = readDevicesFromForm();
 }
@@ -2345,14 +2385,11 @@ function updateCostSum() {
   if (!el) return;
   const free = f.costFree.checked;
   f.querySelector('.cost-inputs').hidden = free;
-  const incl = f.costMode.value === 'incl';
-  document.getElementById('costLabel').textContent = incl ? '수리비 (부가세 포함)' : '수리비 (공급가액)';
-  f.querySelectorAll('.cost-mode .seg-btn').forEach((l) => l.classList.toggle('on', l.querySelector('input').checked));
-  const c = costBreakdown(f.cost.value, f.costMode.value);
+  const c = costBreakdown(costItemsTotal(siteDraft.costItems), 'excl');
   el.innerHTML = c ? `
     <div><span>공급가액</span><b>${won(c.supply)}</b></div>
     <div><span>부가세 (10%)</span><b>${won(c.vat)}</b></div>
-    <div class="total"><span>합계 (부가세 포함)</span><b>${won(c.total)}</b></div>` : '<p class="hint" style="margin:0">금액을 넣으면 부가세와 합계가 계산돼요.</p>';
+    <div class="total"><span>합계 (부가세 포함)</span><b>${won(c.total)}</b></div>` : '<p class="hint" style="margin:0">품목 단가를 넣으면 공급가액·부가세·합계가 계산돼요.</p>';
 }
 function updateSiteDuration() {
   const f = siteForm;
@@ -2451,15 +2488,27 @@ function refreshPriors() {
 }
 siteForm.addEventListener('change', (ev) => {
   if (ev.target.name === 'name' || ev.target.name === 'address') refreshPriors();
-  if (['costMode', 'costFree'].includes(ev.target.name)) { updateCostSum(); saveRecDraft(); }
+  if (ev.target.name === 'costFree') { updateCostSum(); saveRecDraft(); }
 });
 siteForm.addEventListener('input', (ev) => {
-  if (ev.target.name !== 'cost') return;
-  const el = ev.target;
-  const n = parseWon(el.value);
-  el.value = n ? n.toLocaleString('ko-KR') : '';
-  el.setSelectionRange(el.value.length, el.value.length);
-  updateCostSum();
+  const t = ev.target;
+  const k = t.dataset?.ci;
+  if (!k) return;
+  const i = Number(t.closest('.ci-row').dataset.ciI);
+  const it = siteDraft.costItems[i];
+  if (k === 'price') {
+    const n = parseWon(t.value);
+    t.value = t.value.trim() === '' ? '' : n.toLocaleString('ko-KR');
+    it.price = t.value === '' ? '' : n;
+  } else if (k === 'qty') {
+    const n = String(t.value).replace(/[^\d.]/g, '');
+    t.value = n;
+    it.qty = n === '' ? '' : Number(n);
+  } else it[k] = t.value;
+  if (k === 'price' || k === 'qty') {
+    t.closest('.ci-row').querySelector('output').textContent = `${((Number(it.qty) || 0) * (Number(it.price) || 0)).toLocaleString('ko-KR')}원`;
+    updateCostSum();
+  }
 });
 siteForm.addEventListener('change', (ev) => {
   if (suggestFields(siteDraft.kind).includes(ev.target.name)) autoFillContact(ev.target.name);
@@ -2665,12 +2714,37 @@ siteForm.addEventListener('click', (ev) => {
     }
     return;
   }
-  const ca = t.closest('[data-cost-add]');
-  if (ca) {
-    const add = Number(ca.dataset.costAdd);
-    const n = add ? parseWon(siteForm.cost.value) + add : 0;
-    siteForm.cost.value = n ? n.toLocaleString('ko-KR') : '';
-    updateCostSum(); saveRecDraft();
+  const ciAdd = t.closest('[data-ci-add]');
+  if (ciAdd) {
+    syncDraftFromForm();
+    const pre = ciAdd.dataset.ciAdd === 'blank' ? { spec: '', price: '' } : costItemPresets()[Number(ciAdd.dataset.ciAdd)];
+    const items = siteDraft.costItems || (siteDraft.costItems = []);
+    const model = draftModelGuess();
+    const same = pre.spec && items.find((x) => x.spec === pre.spec && (x.name || '') === model);
+    if (same) same.qty = (Number(same.qty) || 0) + 1;
+    else items.push(blankCostItem({ spec: pre.spec, name: model, qty: pre.spec === '수리비' ? Math.max(1, siteDraft.devices.filter((x) => deviceFilled(x) && !x.failed).length) : 1, price: pre.price ?? '' }));
+    rerenderCostItems(); saveRecDraft();
+    const row = siteForm.querySelector(same ? `.ci-row[data-ci-i="${items.indexOf(same)}"]` : '.ci-row:last-child');
+    if (row) { const f = row.querySelector(pre.spec ? (pre.price === '' ? '[data-ci=price]' : '[data-ci=qty]') : '[data-ci=spec]'); f?.focus(); }
+    return;
+  }
+  const ciDel = t.closest('[data-ci-del]');
+  if (ciDel) {
+    siteDraft.costItems.splice(Number(ciDel.dataset.ciDel), 1);
+    rerenderCostItems(); saveRecDraft();
+    return;
+  }
+  if (t.closest('[data-ci-auto]')) {
+    syncDraftFromForm();
+    if (siteDraft.costItems?.length && !confirm('지금 적은 품목을 지우고 수리 기록(제품·교체 부품)으로 다시 채울까요?')) return;
+    siteDraft.costItems = autoQuoteItems({ ...siteDraft, costFree: false }).map((x) => blankCostItem(x));
+    rerenderCostItems(); saveRecDraft();
+    toast('품목을 자동으로 채웠어요 · 단가를 확인해 주세요');
+    return;
+  }
+  if (t.closest('[data-cost-quote]')) {
+    openQuoteAfterSave = true;
+    siteForm.requestSubmit();
     return;
   }
   const mvOpen = t.closest('[data-dev-move]');
@@ -2683,8 +2757,9 @@ siteForm.addEventListener('click', (ev) => {
       const prev = previousSiteOf(dev, siteDraft.id);
       const cur = (siteDraft.kind === 'production' ? siteForm.address.value || siteForm.name.value : siteForm.name.value).trim();
       const last = (dev.moves || []).at(-1);
-      panel.querySelector('[data-mv=from]').value = last?.to || prev?.name || '';
-      panel.querySelector('[data-mv=to]').value = cur && !sameSite(cur, last?.to || prev?.name || '') ? cur : '';
+      // 이 제품은 지금 이 현장(또는 마지막 이동지)에 있고, 다른 현장으로 옮기는 기록
+      panel.querySelector('[data-mv=from]').value = last?.to || cur || prev?.name || '';
+      panel.querySelector('[data-mv=to]').value = '';
       panel.querySelector(panel.querySelector('[data-mv=from]').value ? '[data-mv=to]' : '[data-mv=from]').focus();
     }
     return;
@@ -2794,8 +2869,10 @@ siteForm.addEventListener('click', (ev) => {
   }
 });
 
+let openQuoteAfterSave = false;
 siteForm.addEventListener('submit', (ev) => {
   ev.preventDefault();
+  const wantQuote = openQuoteAfterSave; openQuoteAfterSave = false;
   syncDraftFromForm();
   const d = siteDraft;
   const k = KIND[d.kind];
@@ -2811,6 +2888,10 @@ siteForm.addEventListener('submit', (ev) => {
     if (!confirm(`중복된 번호가 있어요 (입력 실수일 수 있어요):\n\n${msg}${dups.length > 5 ? `\n…외 ${dups.length - 5}건` : ''}\n\n그래도 저장할까요?`)) return;
   }
   const rec = { ...d, devices };
+  if (rec.kind === 'repair') {
+    rec.costItems = (rec.costItems || []).filter((it) => ['spec', 'name', 'price'].some((c) => String(it[c] ?? '').trim() !== ''));
+    if (rec.quote) rec.quote = { ...rec.quote, items: rec.costItems.length ? structuredClone(rec.costItems) : rec.quote.items };
+  }
   const isNew = !rec.id;
   const justDone = rec.kind === 'repair' && rec.endDate && !siteById(rec.id)?.endDate && !rec.quote;
   if (isNew || !siteById(rec.id)) { rec.id = rec.id || uid(); rec.createdAt = Date.now(); state.sites.push(rec); }
@@ -2825,7 +2906,8 @@ siteForm.addEventListener('submit', (ev) => {
   const msg = isNew ? `${k.addBtn} 완료 · 제품 ${devices.length}대` : '저장했어요';
   toast(ct === 'added' ? `${msg} · 거래처에 '${rec.manager || contactCompanyOf(rec)}' 추가` : ct === 'updated' ? `${msg} · 거래처 정보 보완` : msg, 2600);
   // 수리 완료(출고일 입력) → 견적서 자동 작성
-  if (justDone && typeof openQuote === 'function') { openQuote(rec.id); toast('🧾 수리 완료 · 견적서를 자동으로 채웠어요', 3000); }
+  if (wantQuote && typeof openQuote === 'function') openQuote(rec.id);
+  else if (justDone && typeof openQuote === 'function') { openQuote(rec.id); toast('🧾 수리 완료 · 견적서를 자동으로 채웠어요', 3000); }
 });
 siteEditor.addEventListener('click', (ev) => { if (ev.target === siteEditor) closeRecordEditor(); });
 siteEditor.addEventListener('cancel', (ev) => { ev.preventDefault(); closeRecordEditor(); });

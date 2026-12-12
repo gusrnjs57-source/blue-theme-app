@@ -385,6 +385,8 @@ function openQuote(recId, { fresh = false } = {}) {
   if (!rec) return;
   quoteRecId = recId;
   quoteDraft = rec.quote && !fresh ? structuredClone(rec.quote) : newQuote(rec);
+  // 수리 기록의 수리비 품목이 기준 → 견적서 품목과 항상 같게
+  if (rec.costItems?.length && !rec.costFree) quoteDraft.items = structuredClone(rec.costItems);
   if (!quoteDraft.items?.length) quoteDraft.items = autoQuoteItems(rec);
   renderQuote();
   if (!quoteSheet.open) quoteSheet.showModal();
@@ -444,7 +446,7 @@ function renderQuote() {
       <button type="button" class="btn btn-primary pdf" data-q-pdf ${tpl ? '' : 'disabled'}>📄 PDF 저장</button>
       <button type="button" class="btn btn-ghost" data-q-preview ${tpl ? '' : 'disabled'}>👁 미리보기</button>
     </div>
-    <p class="hint">저장하면 이 수리 기록의 수리비가 견적 금액(공급가액, VAT 별도)으로 맞춰져요. 수리비·부품 단가는 다음 견적에 기본값으로 쓰여요.</p>
+    <p class="hint">품목은 수리 기록의 수리비 품목과 같아요. 여기서 고쳐도 수리비에 그대로 반영돼요. 수리비·부품 단가는 다음 견적에 기본값으로 쓰여요.</p>
     <div class="q-preview" hidden></div>`;
 }
 function updateQuoteTotals() {
@@ -463,7 +465,7 @@ function commitQuote({ silent = false } = {}) {
   q.updatedAt = Date.now();
   const firstSave = !rec.quote;
   rec.quote = structuredClone(q);
-  if (!rec.costFree) { rec.cost = quoteTotal(q) || ''; rec.costMode = 'excl'; }
+  if (!rec.costFree) { rec.cost = quoteTotal(q) || ''; rec.costMode = 'excl'; rec.costItems = structuredClone(q.items); }
   rec.updatedAt = Date.now();
   saveSites();
   // 번호 · 단가 기억
