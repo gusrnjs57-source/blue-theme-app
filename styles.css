@@ -966,3 +966,9 @@ dialog.noti::backdrop { background: rgba(20, 40, 80, 0.2); }
 .noti-item .btn { flex: none; padding: 8px 12px; font-size: 0.82rem; }
 .noti-empty { text-align: center; color: var(--muted); padding: 22px 0 10px; margin: 0; }
 .noti-more { display: block; margin: 8px auto 0; }
+
+/* ---------- v20: 왼쪽 메뉴 설명 ---------- */
+.drawer-item .d-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.drawer-item .d-text small { font-size: 0.74rem; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.drawer-item.on .d-text small { color: var(--blue-500, var(--muted)); }
+.drawer-item { padding: 9px 10px; }

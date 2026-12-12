@@ -429,8 +429,8 @@ function priorRecordsHTML(dev, excludeId, idx) {
  * 화면 (Views)
  * ========================================================= */
 const viewEl = document.getElementById('view');
-const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', menu: 'menu', logs: 'menu', stats: 'menu', settings: 'menu', contacts: 'menu', drafts: 'menu', calset: 'calendar' };
-const TITLE_OF = { home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', menu: '메뉴', logs: '업무일지 목록', stats: '통계', settings: '설정 · 백업', contacts: '거래처 · 담당자', drafts: '임시저장글', calset: '캘린더 설정' };
+const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', logs: '', stats: '', settings: '', contacts: '', drafts: '', calset: 'calendar' };
+const TITLE_OF = { home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', logs: '업무일지 목록', stats: '통계', settings: '설정 · 백업', contacts: '거래처 · 담당자', drafts: '임시저장글', calset: '캘린더 설정' };
 let lastView = null;
 let enterTimer;
 
@@ -443,7 +443,7 @@ function render() {
   updateBell();
   ({
     home: renderHome, calendar: renderCalendar, repair: () => renderRecords('repair'), production: () => renderRecords('production'),
-    menu: renderMenu, logs: renderLogs, stats: renderStats, settings: renderSettings, contacts: renderContacts, drafts: renderDrafts, calset: renderCalSettings,
+    logs: renderLogs, stats: renderStats, settings: renderSettings, contacts: renderContacts, drafts: renderDrafts, calset: renderCalSettings,
   })[state.view]();
   if (animate) {
     viewEl.classList.remove('enter');
@@ -453,7 +453,10 @@ function render() {
     enterTimer = setTimeout(() => viewEl.classList.remove('enter'), 700);
   }
 }
-function go(view) { state.view = view; render(); window.scrollTo({ top: 0 }); }
+function go(view) {
+  if (view === 'menu') { openDrawer(); return; } // 예전 메뉴 화면 → 왼쪽 위 메뉴
+  state.view = view; render(); window.scrollTo({ top: 0 });
+}
 
 /* =========================================================
  * 알림 (임시저장글, 백업, 오래 대기 중인 수리) · 왼쪽 메뉴
@@ -535,12 +538,47 @@ notiSheet.addEventListener('click', (ev) => {
 });
 
 const drawer = document.getElementById('drawer');
-const DRAWER_GROUPS = () => [
-  ['바로가기', [['home', '🏠', '홈'], ['calendar', '📅', '캘린더'], ['repair', '🔧', '수리'], ['production', '🏭', '생산']]],
-  ['기록', [['logs', '📒', '업무일지 목록'], ['drafts', '📝', '임시저장글', draftCount()], ['trace', '🔎', '제품 이력']]],
-  ['관리', [['contacts', '📇', '거래처 · 담당자'], ['stats', '📊', '통계'], ['calset', '🎨', '캘린더 설정'], ['settings', '⚙️', '설정 · 백업']]],
-];
+function backupAgo() {
+  const last = Number(localStorage.getItem(LAST_BACKUP_KEY) || 0);
+  if (!last) return '아직 백업 안 함';
+  const d = Math.floor((Date.now() - last) / 86400000);
+  return d <= 0 ? '오늘 백업함' : `${d}일 전 백업`;
+}
+const DRAWER_GROUPS = () => {
+  const recD = loadRecDrafts();
+  const repD = recD.filter((x) => (x.draft.kind || 'repair') === 'repair').length;
+  const proD = recD.filter((x) => x.draft.kind === 'production').length;
+  const sites = state.sites || [];
+  const waiting = sites.filter((x) => siteStatus(x) === 'waiting').length;
+  const active = sites.filter((x) => x.kind === 'repair' && siteStatus(x) === 'active').length;
+  const prodActive = sites.filter((x) => x.kind === 'production' && siteStatus(x) === 'active').length;
+  const cnt = (k) => state.contacts.filter((c) => c.kind === k).length;
+  const notiN = notifications().length;
+  return [
+    ['바로가기', [
+      ['home', '🏠', '홈', '오늘 근무 · 출퇴근'],
+      ['calendar', '📅', '캘린더', '입고·출고·연차·공휴일'],
+      ['repair', '🔧', '수리', waiting || active ? `대기 ${waiting} · 수리 중 ${active}` : '입고된 제품 수리 기록'],
+      ['production', '🏭', '생산', prodActive ? `진행 중 ${prodActive}` : '생산 제품 · 유심 기록'],
+    ]],
+    ['기록', [
+      ['noti', '🔔', '알림', notiN ? `확인할 알림 ${notiN}건` : '새 알림 없음', notiN],
+      ['drafts', '📝', '임시저장글', `수리 ${repD} · 생산 ${proD}${entryDraft() ? ' · 일지 1' : ''}`, draftCount()],
+      ['logs', '📒', '업무일지 목록', '날짜별 일지 · 검색'],
+      ['trace', '🔎', '제품 이력', '시리얼로 이동·수리·교체 기록'],
+    ]],
+    ['관리', [
+      ['contacts', '📇', '거래처 · 담당자', `수리 ${cnt('repair')}곳 · 생산 ${cnt('production')}곳`],
+      ['stats', '📊', '통계', '근무시간 · 수리·생산 현황'],
+      ['calset', '🎨', '캘린더 설정', `숫자 색 · 공휴일 ${holidayList().length}개`],
+      ['settings', '⚙️', '설정 · 백업', backupAgo()],
+    ]],
+  ];
+};
 function renderDrawer() {
+  const groups = DRAWER_GROUPS();
+  const curTab = TAB_OF[state.view];
+  const listed = groups.flatMap((g) => g[1]).some((i) => i[0] === state.view);
   document.getElementById('drawerBody').innerHTML = `
     <div class="drawer-head">
       <img src="icons/icon.svg" alt="" width="36" height="36" />
@@ -552,17 +590,20 @@ function renderDrawer() {
       <button type="button" class="btn btn-primary alt" data-drawer-action="new-production">＋ 생산</button>
       <button type="button" class="btn btn-ghost" data-drawer-action="write-today">✍️ 오늘 일지</button>
     </div>
-    ${DRAWER_GROUPS().map(([title, items]) => `
+    ${groups.map(([title, items]) => `
       <div class="drawer-group">
         <h4>${title}</h4>
-        ${items.map(([view, icon, label, n]) => `
-          <button type="button" class="drawer-item ${state.view === view || (TAB_OF[state.view] === view && view !== 'menu' && !DRAWER_GROUPS().flatMap((g) => g[1]).some((i) => i[0] === state.view)) ? 'on' : ''}" data-drawer-go="${view}">
-            <span class="d-icon">${icon}</span><span>${label}</span>${n ? `<span class="menu-badge">${n}</span>` : ''}
+        ${items.map(([view, icon, label, desc, n]) => `
+          <button type="button" class="drawer-item ${state.view === view || (!listed && curTab === view) ? 'on' : ''}" data-drawer-go="${view}">
+            <span class="d-icon">${icon}</span>
+            <span class="d-text"><span>${label}</span>${desc ? `<small>${escapeHTML(desc)}</small>` : ''}</span>
+            ${n ? `<span class="menu-badge">${n}</span>` : ''}
           </button>`).join('')}
       </div>`).join('')}
-    <p class="drawer-foot">데이터는 이 기기에만 저장돼요</p>`;
+    <p class="drawer-foot">데이터는 이 기기에만 저장돼요 · 설정 · 백업에서 자주 백업해 두세요</p>`;
 }
-document.getElementById('drawerBtn').addEventListener('click', () => { renderDrawer(); drawer.showModal(); });
+function openDrawer() { renderDrawer(); if (!drawer.open) drawer.showModal(); }
+document.getElementById('drawerBtn').addEventListener('click', openDrawer);
 function closeDrawer(then) {
   drawer.classList.add('closing');
   setTimeout(() => { drawer.classList.remove('closing'); drawer.close(); then?.(); }, 160);
@@ -571,7 +612,11 @@ drawer.addEventListener('click', (ev) => {
   const t = ev.target;
   if (t === drawer || t.closest('[data-drawer-close]')) { closeDrawer(); return; }
   const g = t.closest('[data-drawer-go]');
-  if (g) { closeDrawer(() => (g.dataset.drawerGo === 'trace' ? openTrace('') : go(g.dataset.drawerGo))); return; }
+  if (g) {
+    const v = g.dataset.drawerGo;
+    closeDrawer(() => { if (v === 'trace') openTrace(''); else if (v === 'noti') { renderNoti(); notiSheet.showModal(); } else go(v); });
+    return;
+  }
   const a = t.closest('[data-drawer-action]');
   if (a) {
     const act = a.dataset.drawerAction;
@@ -582,12 +627,12 @@ drawer.addEventListener('cancel', (ev) => { ev.preventDefault(); closeDrawer(); 
 // 왼쪽 끝에서 오른쪽으로 밀면 메뉴 열기, 메뉴에서 왼쪽으로 밀면 닫기
 let edgeX = null;
 document.addEventListener('touchstart', (ev) => { const x = ev.touches[0].clientX; edgeX = !anyDialogOpen() && x < 18 ? x : null; }, { passive: true });
-document.addEventListener('touchend', (ev) => { if (edgeX != null && ev.changedTouches[0].clientX - edgeX > 60) { renderDrawer(); drawer.showModal(); } edgeX = null; });
+document.addEventListener('touchend', (ev) => { if (edgeX != null && ev.changedTouches[0].clientX - edgeX > 60) openDrawer(); edgeX = null; });
 let drawerX = null;
 drawer.addEventListener('touchstart', (ev) => { drawerX = ev.touches[0].clientX; }, { passive: true });
 drawer.addEventListener('touchend', (ev) => { if (drawerX != null && drawerX - ev.changedTouches[0].clientX > 60) closeDrawer(); drawerX = null; });
 function subHead(title) {
-  return `<div class="sub-head"><button type="button" class="icon-btn" data-go="menu" aria-label="메뉴로">‹</button><h2>${title}</h2></div>`;
+  return `<div class="sub-head"><button type="button" class="icon-btn" data-go="home" aria-label="홈으로">‹</button><h2>${title}</h2></div>`;
 }
 
 /* ---------- 홈 ---------- */
@@ -1240,32 +1285,6 @@ function renderRecords(kind) {
 }
 
 /* ---------- 메뉴 ---------- */
-function renderMenu() {
-  const item = (view, icon, title, desc) => `
-    <button class="menu-item" data-go="${view}">
-      <span class="menu-icon">${icon}</span>
-      <span class="menu-text"><b>${title}</b><small>${desc}</small></span>
-      <span class="menu-arrow">›</span>
-    </button>`;
-  viewEl.innerHTML = `
-    <section class="card menu-list">
-      ${item('noti', '🔔', `알림${notifications().length ? ` <span class="menu-badge">${notifications().length}</span>` : ''}`, '임시저장글, 백업, 오래 대기 중인 수리')}
-      ${item('drafts', '📝', `임시저장글${draftCount() ? ` <span class="menu-badge">${draftCount()}</span>` : ''}`, `수리 ${loadRecDrafts().filter((x) => (x.draft.kind || 'repair') === 'repair').length}건 · 생산 ${loadRecDrafts().filter((x) => x.draft.kind === 'production').length}건 · 작성 중이던 글 이어쓰기`)}
-      ${item('contacts', '📇', '거래처 · 담당자', `수리 ${state.contacts.filter((c) => c.kind === 'repair').length}곳 · 생산 ${state.contacts.filter((c) => c.kind === 'production').length}곳 · 마지막 수리일, 연락처, 이메일`)}
-      ${item('logs', '📒', '업무일지', '날짜별 일지 목록과 검색')}
-      ${item('trace', '🔎', '제품 이력', '시리얼로 생산·수리·현장 이동·부품 교체 기록 모아 보기')}
-      ${item('calset', '🎨', '캘린더 설정', `달력 숫자 색 · 공휴일 ${holidayList().length}개`)}
-      ${item('stats', '📊', '통계', '근무시간, 수리·생산 현황, 무상/유상')}
-      ${item('settings', '⚙️', '설정 · 백업', '기본 근무시간, 무상기간, 백업과 엑셀 내보내기')}
-    </section>
-    <section class="card menu-list">
-      ${item('calendar', '📅', '캘린더', '입고·출고·수리·생산 일정')}
-      ${item('repair', '🔧', '수리', '입고된 제품의 수리 기록')}
-      ${item('production', '🏭', '생산', '생산 제품과 유심 기록')}
-    </section>
-    <p class="hint" style="text-align:center">데이터는 이 기기에만 저장돼요. 설정 · 백업에서 자주 백업해 두세요.</p>`;
-}
-
 /* ---------- 거래처 · 담당자 ---------- */
 function renderContacts() {
   const q = state.contactQuery.trim().toLowerCase();
@@ -2141,7 +2160,7 @@ function closeRecordEditor(goDrafts) {
   siteEditor.close();
   updateBell();
   if (goDrafts) go('drafts');
-  else if (['home', 'menu', 'drafts'].includes(state.view)) render();
+  else if (['home', 'drafts'].includes(state.view)) render();
 }
 
 function updateCostSum() {
