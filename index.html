@@ -17,11 +17,24 @@
 <body>
   <header class="topbar">
     <div class="brand">
-      <img src="icons/icon.svg" alt="" width="28" height="28" />
+      <button type="button" class="top-btn" id="drawerBtn" aria-label="메뉴 열기">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+      </button>
       <h1 id="pageTitle">업무일지</h1>
     </div>
-    <span class="topbar-date" id="topbarDate"></span>
+    <div class="top-right">
+      <span class="topbar-date" id="topbarDate"></span>
+      <button type="button" class="top-btn" id="bellBtn" aria-label="알림">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+        <span class="bell-badge" id="bellBadge" hidden></span>
+      </button>
+    </div>
   </header>
+
+  <!-- 왼쪽 메뉴 -->
+  <dialog id="drawer" class="drawer"><nav class="drawer-body" id="drawerBody" aria-label="전체 메뉴"></nav></dialog>
+  <!-- 알림 -->
+  <dialog id="notiSheet" class="noti"><div class="noti-body" id="notiBody"></div></dialog>
 
   <main id="view" class="view" aria-live="polite"></main>
 

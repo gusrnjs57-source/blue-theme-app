@@ -440,6 +440,7 @@ function render() {
   document.querySelectorAll('.tab[data-view]').forEach((t) => t.classList.toggle('active', t.dataset.view === TAB_OF[state.view]));
   document.getElementById('topbarDate').textContent = fmtDateKo(todayKey());
   document.getElementById('pageTitle').textContent = TITLE_OF[state.view];
+  updateBell();
   ({
     home: renderHome, calendar: renderCalendar, repair: () => renderRecords('repair'), production: () => renderRecords('production'),
     menu: renderMenu, logs: renderLogs, stats: renderStats, settings: renderSettings, contacts: renderContacts, drafts: renderDrafts, calset: renderCalSettings,
@@ -453,6 +454,138 @@ function render() {
   }
 }
 function go(view) { state.view = view; render(); window.scrollTo({ top: 0 }); }
+
+/* =========================================================
+ * 알림 (임시저장글, 백업, 오래 대기 중인 수리) · 왼쪽 메뉴
+ * ========================================================= */
+const NOTI_KEY = 'worklog.noti.v1'; // { backupSnooze: ts, waitSeen: 'id,id' }
+function notiState() { return loadJSON(NOTI_KEY, {}); }
+function saveNotiState(v) { localStorage.setItem(NOTI_KEY, JSON.stringify(v)); }
+const WAIT_DAYS = 7;
+function notifications() {
+  const out = [];
+  const ns = notiState();
+  // 임시저장글
+  const ed = entryDraft();
+  if (ed) out.push({ id: 'entry', icon: '📒', title: `${fmtDateKo(ed.key)} 일지 작성 중`, sub: `임시 저장됨 · ${timeAgo(ed.savedAt)}`, action: 'resume-entry', btn: '이어서' });
+  loadRecDrafts().forEach((x) => {
+    const k = KIND[x.draft.kind || 'repair'];
+    out.push({ id: x.did, icon: '📝', title: `${k.icon} ${x.draft.name || '(이름 없음)'} 작성 중`, sub: `${k.label} 임시저장 · 제품 ${(x.draft.devices || []).filter(deviceFilled).length}대 · ${timeAgo(x.savedAt)}`, draft: x.did, btn: '이어서' });
+  });
+  // 오래 대기 중인 수리
+  const waiting = sitesOfKind('repair').filter((r) => siteStatus(r) === 'waiting' && siteDays(r) > WAIT_DAYS);
+  const sig = waiting.map((r) => r.id).sort().join(',');
+  if (waiting.length && sig !== ns.waitSeen) {
+    out.push({ id: 'wait', icon: '⏳', title: `수리 시작 전 ${WAIT_DAYS}일 넘은 곳 ${waiting.length}곳`, sub: waiting.slice(0, 3).map((r) => `${r.name} ${siteDays(r)}일`).join(' · '), go: 'repair', btn: '보기', dismiss: 'wait', sig });
+  }
+  // 백업
+  const has = state.sites.length || Object.keys(state.entries).length;
+  const last = Number(localStorage.getItem(LAST_BACKUP_KEY) || 0);
+  const days = last ? Math.floor((Date.now() - last) / 86400000) : null;
+  if (has && (days === null || days >= 7) && !(ns.backupSnooze && Date.now() < ns.backupSnooze)) {
+    out.push({ id: 'backup', icon: '💾', title: days === null ? '아직 백업한 적이 없어요' : `백업한 지 ${days}일 지났어요`, sub: '휴대폰을 바꾸거나 데이터가 지워져도 백업 파일로 되살릴 수 있어요.', action: 'go-backup', btn: '백업하기', dismiss: 'backup' });
+  }
+  return out;
+}
+function updateBell() {
+  const n = notifications().length;
+  const b = document.getElementById('bellBadge');
+  b.hidden = !n;
+  b.textContent = n > 9 ? '9+' : n;
+  document.getElementById('bellBtn').classList.toggle('has', !!n);
+}
+const notiSheet = document.getElementById('notiSheet');
+function renderNoti() {
+  const list = notifications();
+  document.getElementById('notiBody').innerHTML = `
+    <div class="noti-head"><b>🔔 알림 ${list.length ? `<small>${list.length}</small>` : ''}</b><button type="button" class="icon-btn" data-noti-close aria-label="닫기">✕</button></div>
+    ${list.length ? list.map((x) => `
+      <div class="noti-item">
+        <span class="noti-icon">${x.icon}</span>
+        <div class="noti-main"><b>${escapeHTML(x.title)}</b><small>${escapeHTML(x.sub)}</small>
+          ${x.dismiss ? `<button type="button" class="link-btn" data-noti-dismiss="${x.dismiss}" data-sig="${escapeHTML(x.sig || '')}">${x.dismiss === 'backup' ? '7일 동안 숨기기' : '확인함'}</button>` : ''}
+        </div>
+        <button type="button" class="btn btn-primary" ${x.draft ? `data-noti-draft="${x.draft}"` : x.go ? `data-noti-go="${x.go}"` : `data-noti-action="${x.action}"`}>${x.btn}</button>
+      </div>`).join('') : '<p class="noti-empty">새 알림이 없어요 ✨</p>'}
+    ${loadRecDrafts().length > 1 ? '<button type="button" class="link-btn noti-more" data-noti-go="drafts">임시저장글 모두 관리 ›</button>' : ''}`;
+}
+document.getElementById('bellBtn').addEventListener('click', () => { renderNoti(); notiSheet.showModal(); });
+notiSheet.addEventListener('click', (ev) => {
+  const t = ev.target;
+  if (t === notiSheet || t.closest('[data-noti-close]')) { notiSheet.close(); return; }
+  const dm = t.closest('[data-noti-dismiss]');
+  if (dm) {
+    const ns = notiState();
+    if (dm.dataset.notiDismiss === 'backup') ns.backupSnooze = Date.now() + 7 * 86400000;
+    else ns.waitSeen = dm.dataset.sig;
+    saveNotiState(ns);
+    renderNoti(); updateBell();
+    return;
+  }
+  const dr = t.closest('[data-noti-draft]');
+  if (dr) { notiSheet.close(); openRecordEditor(null, null, null, dr.dataset.notiDraft); return; }
+  const g = t.closest('[data-noti-go]');
+  if (g) { notiSheet.close(); if (g.dataset.notiGo === 'repair') state.recFilter.repair = 'active'; go(g.dataset.notiGo); return; }
+  const a = t.closest('[data-noti-action]');
+  if (a) {
+    notiSheet.close();
+    if (a.dataset.notiAction === 'go-backup') go('settings');
+    else if (a.dataset.notiAction === 'resume-entry') { const ed = entryDraft(); if (ed) openEditor(ed.key); }
+  }
+});
+
+const drawer = document.getElementById('drawer');
+const DRAWER_GROUPS = () => [
+  ['바로가기', [['home', '🏠', '홈'], ['calendar', '📅', '캘린더'], ['repair', '🔧', '수리'], ['production', '🏭', '생산']]],
+  ['기록', [['logs', '📒', '업무일지 목록'], ['drafts', '📝', '임시저장글', draftCount()], ['trace', '🔎', '제품 이력']]],
+  ['관리', [['contacts', '📇', '거래처 · 담당자'], ['stats', '📊', '통계'], ['calset', '🎨', '캘린더 설정'], ['settings', '⚙️', '설정 · 백업']]],
+];
+function renderDrawer() {
+  document.getElementById('drawerBody').innerHTML = `
+    <div class="drawer-head">
+      <img src="icons/icon.svg" alt="" width="36" height="36" />
+      <div><b>업무일지</b><small>${fmtDateKo(todayKey())}</small></div>
+      <button type="button" class="icon-btn" data-drawer-close aria-label="닫기">✕</button>
+    </div>
+    <div class="drawer-quick">
+      <button type="button" class="btn btn-primary" data-drawer-action="new-repair">＋ 입고</button>
+      <button type="button" class="btn btn-primary alt" data-drawer-action="new-production">＋ 생산</button>
+      <button type="button" class="btn btn-ghost" data-drawer-action="write-today">✍️ 오늘 일지</button>
+    </div>
+    ${DRAWER_GROUPS().map(([title, items]) => `
+      <div class="drawer-group">
+        <h4>${title}</h4>
+        ${items.map(([view, icon, label, n]) => `
+          <button type="button" class="drawer-item ${state.view === view || (TAB_OF[state.view] === view && view !== 'menu' && !DRAWER_GROUPS().flatMap((g) => g[1]).some((i) => i[0] === state.view)) ? 'on' : ''}" data-drawer-go="${view}">
+            <span class="d-icon">${icon}</span><span>${label}</span>${n ? `<span class="menu-badge">${n}</span>` : ''}
+          </button>`).join('')}
+      </div>`).join('')}
+    <p class="drawer-foot">데이터는 이 기기에만 저장돼요</p>`;
+}
+document.getElementById('drawerBtn').addEventListener('click', () => { renderDrawer(); drawer.showModal(); });
+function closeDrawer(then) {
+  drawer.classList.add('closing');
+  setTimeout(() => { drawer.classList.remove('closing'); drawer.close(); then?.(); }, 160);
+}
+drawer.addEventListener('click', (ev) => {
+  const t = ev.target;
+  if (t === drawer || t.closest('[data-drawer-close]')) { closeDrawer(); return; }
+  const g = t.closest('[data-drawer-go]');
+  if (g) { closeDrawer(() => (g.dataset.drawerGo === 'trace' ? openTrace('') : go(g.dataset.drawerGo))); return; }
+  const a = t.closest('[data-drawer-action]');
+  if (a) {
+    const act = a.dataset.drawerAction;
+    closeDrawer(() => { if (act === 'new-repair') openRecordEditor(null, 'repair'); else if (act === 'new-production') openRecordEditor(null, 'production'); else openEditor(todayKey()); });
+  }
+});
+drawer.addEventListener('cancel', (ev) => { ev.preventDefault(); closeDrawer(); });
+// 왼쪽 끝에서 오른쪽으로 밀면 메뉴 열기, 메뉴에서 왼쪽으로 밀면 닫기
+let edgeX = null;
+document.addEventListener('touchstart', (ev) => { const x = ev.touches[0].clientX; edgeX = !anyDialogOpen() && x < 18 ? x : null; }, { passive: true });
+document.addEventListener('touchend', (ev) => { if (edgeX != null && ev.changedTouches[0].clientX - edgeX > 60) { renderDrawer(); drawer.showModal(); } edgeX = null; });
+let drawerX = null;
+drawer.addEventListener('touchstart', (ev) => { drawerX = ev.touches[0].clientX; }, { passive: true });
+drawer.addEventListener('touchend', (ev) => { if (drawerX != null && drawerX - ev.changedTouches[0].clientX > 60) closeDrawer(); drawerX = null; });
 function subHead(title) {
   return `<div class="sub-head"><button type="button" class="icon-btn" data-go="menu" aria-label="메뉴로">‹</button><h2>${title}</h2></div>`;
 }
@@ -604,8 +737,6 @@ function renderHome() {
 
   viewEl.innerHTML = `
     ${todayCardHTML()}
-    ${draftsCardHTML()}
-    ${backupReminderHTML()}
     <section class="quick-grid">
       <button class="quick" data-go="repair"><span>🔧 수리 중</span><b>${repActive.length}곳</b><small>${repWaiting.length ? `입고 대기 ${repWaiting.length}곳 · ` : ''}제품 ${devCount(repActive)}대</small></button>
       <button class="quick" data-go="production"><span>🏭 생산 중</span><b>${prodActive.length}건</b><small>제품 ${devCount(prodActive)}대</small></button>
@@ -1118,6 +1249,7 @@ function renderMenu() {
     </button>`;
   viewEl.innerHTML = `
     <section class="card menu-list">
+      ${item('noti', '🔔', `알림${notifications().length ? ` <span class="menu-badge">${notifications().length}</span>` : ''}`, '임시저장글, 백업, 오래 대기 중인 수리')}
       ${item('drafts', '📝', `임시저장글${draftCount() ? ` <span class="menu-badge">${draftCount()}</span>` : ''}`, `수리 ${loadRecDrafts().filter((x) => (x.draft.kind || 'repair') === 'repair').length}건 · 생산 ${loadRecDrafts().filter((x) => x.draft.kind === 'production').length}건 · 작성 중이던 글 이어쓰기`)}
       ${item('contacts', '📇', '거래처 · 담당자', `수리 ${state.contacts.filter((c) => c.kind === 'repair').length}곳 · 생산 ${state.contacts.filter((c) => c.kind === 'production').length}곳 · 마지막 수리일, 연락처, 이메일`)}
       ${item('logs', '📒', '업무일지', '날짜별 일지 목록과 검색')}
@@ -1533,8 +1665,9 @@ function openEditor(key) {
 }
 function closeEditor() {
   saveEntryDraft();
-  if (localStorage.getItem(DRAFT_ENTRY_KEY)) toast('작성 중인 내용을 임시 저장했어요 · 홈에서 이어서 작성');
+  if (localStorage.getItem(DRAFT_ENTRY_KEY)) toast('작성 중인 내용을 임시 저장했어요 · 🔔 알림에서 이어서 작성');
   editor.close();
+  updateBell();
   if (state.view === 'home') render();
 }
 function updatePreview() {
@@ -2004,8 +2137,9 @@ function saveRecDraft() {
 function closeRecordEditor(goDrafts) {
   saveRecDraft();
   const saved = !!recDraftById(curDraftId);
-  if (saved) toast('임시 저장했어요 · 메뉴 › 임시저장글에서 이어서 작성', 2600);
+  if (saved) toast('임시 저장했어요 · 🔔 알림에서 이어서 작성', 2600);
   siteEditor.close();
+  updateBell();
   if (goDrafts) go('drafts');
   else if (['home', 'menu', 'drafts'].includes(state.view)) render();
 }
@@ -2726,6 +2860,7 @@ viewEl.addEventListener('click', (ev) => {
   if (ev.target.closest('a.mini-link')) return; // 지도 / 전화 / 메일 링크
   const g = ev.target.closest('[data-go]');
   if (g && g.dataset.go === 'trace') { openTrace(''); return; }
+  if (g && g.dataset.go === 'noti') { renderNoti(); notiSheet.showModal(); return; }
   if (g) {
     if (g.dataset.filterGo) state.recFilter[g.dataset.go] = g.dataset.filterGo;
     go(g.dataset.go);
@@ -2881,7 +3016,7 @@ viewEl.addEventListener('submit', (ev) => {
   toast('설정을 저장했어요');
 });
 
-function anyDialogOpen() { return datePicker.open || traceSheet.open || editor.open || siteEditor.open || daySheet.open || backupSheet.open || contactSheet.open; }
+function anyDialogOpen() { return drawer.open || notiSheet.open || datePicker.open || traceSheet.open || editor.open || siteEditor.open || daySheet.open || backupSheet.open || contactSheet.open; }
 
 // 근무 중일 때 홈의 경과 시간 갱신
 setInterval(() => {
