@@ -871,3 +871,29 @@ dialog.dp[open] .dp-card { animation: fadeUp 0.18s ease both; }
 .hol-row b { flex: 1; min-width: 0; color: var(--navy); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hol-date { flex: none; font-size: 0.82rem; font-weight: 800; color: var(--holiday); min-width: 84px; }
 .cal-day .tag { white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: clip; }
+
+/* ---------- v17: 현장 이동 · 제품 이력 ---------- */
+.move-panel { background: #fff; border: 1.5px dashed #9cc2ff; border-radius: 12px; padding: 10px 12px 2px; margin-bottom: 10px; }
+.move-panel > b { display: block; color: var(--blue-600); margin-bottom: 8px; font-size: 0.9rem; }
+.history.moves { border-left: 3px solid var(--blue-400); }
+.move-alert { margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: #fff4dc; color: #8a5a00; font-size: 0.8rem; line-height: 1.45; }
+.move-alert .btn.mini { display: block; margin-top: 6px; padding: 7px 12px; font-size: 0.8rem; }
+.move-alert.done { background: #e3f7ef; color: #0f8a5f; }
+.dev-prior .link-btn { font-size: 0.78rem; padding: 0 2px; }
+
+.trace-path { background: var(--blue-50); border-radius: 14px; padding: 10px 12px; margin: 4px 0 12px; color: var(--navy); }
+.trace-path > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 6px; }
+.trace-path span { background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font-size: 0.82rem; font-weight: 700; }
+.trace-path span.now { background: var(--blue-600); border-color: var(--blue-600); color: #fff; }
+.trace-path i { font-style: normal; color: var(--muted); font-weight: 800; }
+.trace-path small { color: var(--muted); font-size: 0.78rem; }
+.timeline { display: flex; flex-direction: column; }
+.tl-row { display: grid; grid-template-columns: 64px 28px 1fr; align-items: start; gap: 6px; text-align: left; border: 0; background: none; padding: 10px 4px; border-top: 1px solid var(--line); cursor: pointer; color: inherit; }
+.tl-row:active { background: var(--blue-50); }
+.tl-date { font-size: 0.78rem; font-weight: 800; color: var(--muted); padding-top: 2px; }
+.tl-icon { font-size: 1.05rem; }
+.tl-main { display: flex; flex-direction: column; min-width: 0; }
+.tl-main b { color: var(--navy); font-size: 0.9rem; }
+.tl-main small { color: var(--muted); font-size: 0.78rem; overflow-wrap: anywhere; }
+.tl-row.move b { color: var(--blue-600); }
+.tl-row.warn b { color: #d2365a; }
