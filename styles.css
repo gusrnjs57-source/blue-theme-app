@@ -785,3 +785,29 @@ button.bk-row.ct-rec { width: 100%; background: none; border: 0; border-top: 1px
 .cal-day.other.sun { background: #fff8f9; }
 .cal-day.other.sat { background: #f4f8ff; }
 .cal-day.sun:hover { border-color: #ffb3c2; }
+
+/* ---------- v15: 앱 전용 달력 팝업 (토·일 색 구분) ---------- */
+.field .date-wrap input.date-native { display: none; }
+.date-btn { pointer-events: auto; border: 0; cursor: pointer; padding: 0; }
+.date-btn:active { transform: translateY(-50%) scale(0.92); }
+dialog.dp { border: 0; padding: 0; background: transparent; margin: auto; width: min(360px, 94vw); max-width: none; overflow: visible; }
+dialog.dp::backdrop { background: rgba(20, 40, 80, 0.4); }
+dialog.dp[open] .dp-card { animation: fadeUp 0.18s ease both; }
+.dp-card { background: #fff; border-radius: 22px; padding: 14px 14px 12px; box-shadow: 0 20px 50px rgba(20, 50, 110, 0.3); }
+.dp-label { font-size: 0.82rem; font-weight: 700; color: var(--muted); text-align: center; margin-bottom: 4px; }
+.dp-label b { color: var(--blue-600); }
+.dp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.dp-head b { font-size: 1.08rem; color: var(--navy); }
+.dp-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.dp-dow { text-align: center; font-size: 0.75rem; font-weight: 800; color: var(--muted); padding: 4px 0; border-radius: 8px; }
+.dp-dow.sun { color: var(--sun); background: #ffdbe3; }
+.dp-dow.sat { color: var(--sat); background: #d3e2ff; }
+.dp-day { aspect-ratio: 1; border: 0; border-radius: 12px; background: var(--blue-50); color: var(--navy); font-size: 0.95rem; font-weight: 700; cursor: pointer; display: grid; place-items: center; padding: 0; }
+.dp-day.sun { background: #ffe4ea; color: var(--sun); font-weight: 900; }
+.dp-day.sat { background: #d9e6ff; color: var(--sat); font-weight: 900; }
+.dp-day.other { opacity: 0.38; }
+.dp-day.today { box-shadow: inset 0 0 0 2px var(--blue-500); }
+.dp-day.sel { background: var(--blue-600); color: #fff; box-shadow: 0 4px 12px rgba(30, 110, 240, 0.35); }
+.dp-day:active { transform: scale(0.92); }
+.dp-foot { display: flex; gap: 8px; margin-top: 12px; }
+.dp-foot .btn { flex: 1; padding: 10px 0; }

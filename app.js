@@ -2400,7 +2400,7 @@ viewEl.addEventListener('submit', (ev) => {
   toast('설정을 저장했어요');
 });
 
-function anyDialogOpen() { return editor.open || siteEditor.open || daySheet.open || backupSheet.open || contactSheet.open; }
+function anyDialogOpen() { return datePicker.open || editor.open || siteEditor.open || daySheet.open || backupSheet.open || contactSheet.open; }
 
 // 근무 중일 때 홈의 경과 시간 갱신
 setInterval(() => {
@@ -2472,9 +2472,11 @@ function enhanceDate(inp) {
   Object.assign(txt, { type: 'text', inputMode: 'numeric', className: 'date-text', placeholder: '예) 260101', autocomplete: 'off', enterKeyHint: 'next' });
   txt.required = inp.required;
   inp.required = false;
-  const btn = document.createElement('span');
+  const btn = document.createElement('button');
+  btn.type = 'button';
   btn.className = 'date-btn';
   btn.textContent = '📅';
+  btn.setAttribute('aria-label', '달력에서 고르기');
   inp.parentNode.insertBefore(wrap, inp);
   wrap.append(txt, btn, inp);
   inp.classList.add('date-native');
@@ -2515,11 +2517,80 @@ function enhanceDate(inp) {
   });
   txt.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); txt.blur(); } });
   // 달력 아이콘: 진짜 날짜 칸이 아이콘 위에 투명하게 겹쳐 있어서 누르면 달력이 열림
-  inp.addEventListener('click', () => { try { inp.showPicker(); } catch {} });
+  // 📅: 주말 색이 구분되는 앱 전용 달력
+  btn.addEventListener('click', () => {
+    if (txt.disabled) return;
+    const fld = inp.closest('.field');
+    const label = (fld?.querySelector('.field-head > i') || fld?.querySelector('span'))?.textContent.replace(/[*]/g, '').trim() || '날짜';
+    openDatePicker(inp.value, label, (k) => commit(k));
+  });
   inp.addEventListener('input', () => { txt.value = dotDate(inp.value); });
   inp.addEventListener('change', () => { txt.value = dotDate(inp.value); });
   if (inp.disabled) txt.disabled = true;
 }
+/* ---------- 달력 팝업 (토·일 색 구분) ---------- */
+const datePicker = document.createElement('dialog');
+datePicker.className = 'dp';
+document.body.append(datePicker);
+let dp = { month: null, value: '', label: '', onPick: null };
+function openDatePicker(value, label, onPick) {
+  const base = value ? fromKey(value) : new Date();
+  dp = { month: new Date(base.getFullYear(), base.getMonth(), 1), value, label, onPick };
+  renderDatePicker();
+  datePicker.showModal();
+}
+function renderDatePicker() {
+  const m = dp.month;
+  const first = new Date(m.getFullYear(), m.getMonth(), 1);
+  const start = new Date(first); start.setDate(1 - first.getDay());
+  const tKey = todayKey();
+  let cells = DOW.map((d, i) => `<span class="dp-dow ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}">${d}</span>`).join('');
+  for (let i = 0; i < 42; i++) {
+    const d = new Date(start); d.setDate(start.getDate() + i);
+    const k = toKey(d);
+    const cls = ['dp-day'];
+    if (d.getMonth() !== m.getMonth()) cls.push('other');
+    if (d.getDay() === 0) cls.push('sun');
+    if (d.getDay() === 6) cls.push('sat');
+    if (k === tKey) cls.push('today');
+    if (k === dp.value) cls.push('sel');
+    cells += `<button type="button" class="${cls.join(' ')}" data-dp-pick="${k}">${d.getDate()}</button>`;
+  }
+  datePicker.innerHTML = `
+    <div class="dp-card">
+      <div class="dp-label">${escapeHTML(dp.label)}${dp.value ? ` · <b>${dotDate(dp.value)}</b>` : ''}</div>
+      <div class="dp-head">
+        <button type="button" class="icon-btn" data-dp-nav="-1" aria-label="이전 달">‹</button>
+        <b>${m.getFullYear()}년 ${m.getMonth() + 1}월</b>
+        <button type="button" class="icon-btn" data-dp-nav="1" aria-label="다음 달">›</button>
+      </div>
+      <div class="dp-grid">${cells}</div>
+      <div class="dp-foot">
+        <button type="button" class="btn btn-ghost" data-dp-clear>지우기</button>
+        <button type="button" class="btn btn-ghost" data-dp-pick="${tKey}">오늘</button>
+        <button type="button" class="btn btn-primary" data-dp-close>닫기</button>
+      </div>
+    </div>`;
+}
+datePicker.addEventListener('click', (ev) => {
+  if (ev.target === datePicker) { datePicker.close(); return; }
+  const nav = ev.target.closest('[data-dp-nav]');
+  if (nav) { dp.month = new Date(dp.month.getFullYear(), dp.month.getMonth() + Number(nav.dataset.dpNav), 1); renderDatePicker(); return; }
+  const pick = ev.target.closest('[data-dp-pick]');
+  if (pick) { datePicker.close(); dp.onPick?.(pick.dataset.dpPick); return; }
+  if (ev.target.closest('[data-dp-clear]')) { datePicker.close(); dp.onPick?.(''); return; }
+  if (ev.target.closest('[data-dp-close]')) datePicker.close();
+});
+// 손가락으로 좌우로 밀어서 달 넘기기
+let dpTouchX = null;
+datePicker.addEventListener('touchstart', (ev) => { dpTouchX = ev.touches[0].clientX; }, { passive: true });
+datePicker.addEventListener('touchend', (ev) => {
+  if (dpTouchX == null) return;
+  const dx = ev.changedTouches[0].clientX - dpTouchX;
+  dpTouchX = null;
+  if (Math.abs(dx) > 50) { dp.month = new Date(dp.month.getFullYear(), dp.month.getMonth() + (dx < 0 ? 1 : -1), 1); renderDatePicker(); }
+});
+
 function enhanceDates(root = document) { root.querySelectorAll('input[type=date]:not([data-enh])').forEach(enhanceDate); }
 new MutationObserver(() => enhanceDates()).observe(document.body, { childList: true, subtree: true });
 enhanceDates();
