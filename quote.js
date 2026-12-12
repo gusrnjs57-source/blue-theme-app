@@ -300,7 +300,7 @@ function quoteSheetHTML(q, info) {
     <table class="qs-t">${cols}
       <tr><th colspan="2">${s('A12')}</th><td colspan="3">${escapeHTML(q.to)}</td><th colspan="2">${s('F12')}</th><td colspan="3">${escapeHTML(q.no)}</td></tr>
       <tr><th colspan="2">${s('A13')}</th><td colspan="3">${escapeHTML(q.toManager)}</td><th colspan="2">${s('F13')}</th><td colspan="3">${s('H13')}</td></tr>
-      <tr><th colspan="2">${s('A14')}</th><td colspan="3">${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.</td><th colspan="2">${s('F14')}</th><td colspan="3">${s('H14')}</td></tr>
+      <tr><th colspan="2">${s('A14')}</th><td colspan="3">${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}</td><th colspan="2">${s('F14')}</th><td colspan="3">${s('H14')}</td></tr>
       <tr><th colspan="2">${s('A15')}</th><td colspan="3">${escapeHTML(q.validity || c.C15 || '')}</td><th colspan="2" rowspan="2">${s('F15')}</th><td colspan="3">${s('H15')}</td></tr>
       <tr><th colspan="2">${s('A16')}</th><td colspan="3"><b>₩${total.toLocaleString('ko-KR')}</b></td><td colspan="3" class="u">${s('H16')}</td></tr>
     </table>
