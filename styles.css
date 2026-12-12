@@ -1086,3 +1086,17 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .topbar-date small { font-size: 0.72rem; font-weight: 700; color: var(--blue-600); white-space: nowrap; }
 .topbar-date.working small { color: #12a372; }
 .switch-row { margin: 0; }
+
+/* v26: 출퇴근 기록 기간 선택 */
+.att-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.att-head h3 { margin: 0; }
+.att-range { display: inline-flex; background: var(--blue-50); border-radius: 10px; padding: 3px; gap: 2px; }
+.att-range button { border: 0; background: transparent; color: var(--muted); font-weight: 700; font-size: 0.8rem; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+.att-range button.on { background: #fff; color: var(--blue-600); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.att-sum { margin: 0 0 10px; font-size: 0.82rem; color: var(--ink); }
+.att-sum b { color: var(--blue-600); }
+.att-month { font-size: 0.78rem; font-weight: 800; color: var(--muted); padding: 8px 2px 2px; }
+.att-head h3, .att-range button { white-space: nowrap; }
+.att-range { flex-shrink: 0; }
+.att-range button { padding: 6px 9px; }
+.att-sum .muted { white-space: nowrap; }

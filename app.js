@@ -912,17 +912,24 @@ function renderHome() {
 }
 
 /* ---------- 출퇴근 ---------- */
+const ATT_RANGES = [{ days: 7, label: '1주' }, { days: 14, label: '2주' }, { days: 30, label: '1달' }, { days: 90, label: '3달' }];
 function renderAttend() {
   const k = todayKey();
+  const range = ATT_RANGES.some((r) => r.days === state.settings.attRange) ? state.settings.attRange : 7;
   const days = [];
-  for (let i = 0; i < 7; i++) days.push(addDaysKey(k, -i));
+  for (let i = 0; i < range; i++) days.push(addDaysKey(k, -i));
+  let total = 0, workDays = 0, lastMonth = '';
   const rows = days.map((d) => {
     const e = state.entries[d];
     const dow = fromKey(d).getDay();
     const off = e?.type && e.type !== 'work';
     const txt = e?.start ? `${e.start} ~ ${e.end || (d === k ? '근무 중' : '퇴근 기록 없음')}` : off ? TYPE_LABEL[e.type] : holidayOf(d) ? holidayOf(d).name : dow === 0 || dow === 6 ? '주말' : '기록 없음';
     const min = e?.start && e?.end ? workedMinutes(e) : e?.start && d === k ? workedMinutes({ ...e, end: nowHM() }) : 0;
-    return `<button type="button" class="att-row ${d === k ? 'now' : ''} ${e?.start && !e?.end && d !== k ? 'warn' : ''}" data-att-edit="${d}">
+    if (min) { total += min; workDays++; }
+    const ym = d.slice(0, 7);
+    const sep = range > 14 && ym !== lastMonth ? `<div class="att-month">${Number(ym.slice(5))}월</div>` : '';
+    lastMonth = ym;
+    return sep + `<button type="button" class="att-row ${d === k ? 'now' : ''} ${e?.start && !e?.end && d !== k ? 'warn' : ''}" data-att-edit="${d}">
       <span class="att-date ${dow === 0 || holidayOf(d) ? 'sun' : dow === 6 ? 'sat' : ''}">${fmtMD(d)} <small>${DOW[dow]}</small></span>
       <span class="att-time">${escapeHTML(txt)}</span>
       <b>${min ? fmtShort(min) : ''}</b></button>`;
@@ -930,7 +937,11 @@ function renderAttend() {
   viewEl.innerHTML = `
     ${todayCardHTML()}
     <section class="card">
-      <h3>최근 7일 <small class="muted">이번 주 ${fmtShort(weekMinutes())}</small></h3>
+      <div class="att-head">
+        <h3>출퇴근 기록</h3>
+        <div class="seg att-range">${ATT_RANGES.map((r) => `<button type="button" class="${r.days === range ? 'on' : ''}" data-att-range="${r.days}">${r.label}</button>`).join('')}</div>
+      </div>
+      <p class="att-sum">${fmtMD(days[days.length - 1])} ~ ${fmtMD(k)} · 근무 <b>${workDays}일</b> · 합계 <b>${fmtShort(total) || '0분'}</b> <span class="muted">· 이번 주 ${fmtShort(weekMinutes())}</span></p>
       <div class="att-list">${rows}</div>
       <p class="hint">날짜를 누르면 출근·퇴근 시간을 직접 고칠 수 있어요.</p>
     </section>
@@ -3065,6 +3076,8 @@ viewEl.addEventListener('click', (ev) => {
     toast(on ? `'${s.name}' 수리 시작` : `'${s.name}' 수리 대기로 바꿨어요`);
     return;
   }
+  const ar = ev.target.closest('[data-att-range]');
+  if (ar) { state.settings.attRange = Number(ar.dataset.attRange); saveSettings(); render(); return; }
   const ae = ev.target.closest('[data-att-edit]');
   if (ae) { openEditor(ae.dataset.attEdit); return; }
   const qb = ev.target.closest('[data-quote]');
