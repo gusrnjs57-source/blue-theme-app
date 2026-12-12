@@ -84,9 +84,7 @@ function saveEntries() { localStorage.setItem(ENTRIES_KEY, JSON.stringify(state.
 function saveSites() { localStorage.setItem(SITES_KEY, JSON.stringify(state.sites)); }
 function saveContacts() { localStorage.setItem(CONTACTS_KEY, JSON.stringify(state.contacts)); }
 if (state.settings.hireDate === undefined) {
-  const t = new Date();
-  const y = t.getMonth() > 9 || (t.getMonth() === 9 && t.getDate() >= 12) ? t.getFullYear() : t.getFullYear() - 1;
-  state.settings.hireDate = `${y}-10-12`;
+  state.settings.hireDate = '2026-10-12'; // 입사일 (확인됨)
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
 }
 function saveSettings() { localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings)); }
@@ -471,7 +469,7 @@ function priorRecordsHTML(dev, excludeId, idx) {
  * ========================================================= */
 const viewEl = document.getElementById('view');
 const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', attend: '', logs: '', stats: '', settings: '', contacts: '', drafts: '', calset: 'calendar', biz: 'repair' };
-const TITLE_OF = { attend: '출퇴근', home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', logs: '업무일지 목록', stats: '통계', settings: '설정 · 백업', contacts: '거래처 · 담당자', drafts: '임시저장글', calset: '연차 · 캘린더 설정', biz: '회사 관리' };
+const TITLE_OF = { attend: '출퇴근', home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', logs: '일지 목록', stats: '통계', settings: '설정', contacts: '거래처', drafts: '임시저장', calset: '연차·달력', biz: '회사 관리' };
 let lastView = null;
 let enterTimer;
 
@@ -506,6 +504,17 @@ const NOTI_KEY = 'worklog.noti.v1'; // { backupSnooze: ts, waitSeen: 'id,id' }
 function notiState() { return loadJSON(NOTI_KEY, {}); }
 function saveNotiState(v) { localStorage.setItem(NOTI_KEY, JSON.stringify(v)); }
 const WAIT_DAYS = 7;
+/** 수리 기록을 열고 수리비 칸으로 바로 이동 */
+function openCostOf(id) {
+  openRecordEditor(id);
+  setTimeout(() => { const c = siteForm.querySelector('.cost-card'); if (c) { c.scrollIntoView({ block: 'start', behavior: 'smooth' }); c.classList.add('flash'); setTimeout(() => c.classList.remove('flash'), 1600); } }, 250);
+}
+function repairsWithoutCost() {
+  const from = addDaysKey(todayKey(), -90);
+  return sitesOfKind('repair')
+    .filter((r) => r.endDate && r.endDate >= from && !r.costFree && !(Number(r.cost) > 0) && (r.devices || []).some((d) => deviceFilled(d) && !d.failed))
+    .sort((a, b) => a.endDate.localeCompare(b.endDate));
+}
 function notifications() {
   const out = [];
   const ns = notiState();
@@ -527,6 +536,12 @@ function notifications() {
   const usig = exp.map((x) => `${x.key}:${x.exp}`).sort().join(',');
   if (exp.length && usig !== ns.usimSeen) {
     out.push({ id: 'usim', icon: '⏳', title: `유심 만료 임박 ${exp.length}대`, sub: exp.slice(0, 3).map((x) => `${x.name} ${fmtYMD(x.exp)}${x.days < 0 ? ' (지남)' : ` (D-${x.days})`}`).join(' · '), go: x0go(exp), btn: '보기', dismiss: 'usim', sig: usig });
+  }
+  // 출고했는데 수리비를 안 적은 수리 (최근 90일)
+  const noCost = repairsWithoutCost();
+  const csig = noCost.map((r) => r.id).sort().join(',');
+  if (noCost.length && csig !== ns.costSeen) {
+    out.push({ id: 'nocost', icon: '💰', title: `출고했는데 수리비가 비어 있어요 ${noCost.length}곳`, sub: noCost.slice(0, 3).map((r) => `${r.name} (${fmtYMD(r.endDate)} 출고)`).join(' · '), action: `rec:${noCost[0].id}`, btn: noCost.length > 1 ? '첫 번째부터' : '입력하기', dismiss: 'cost', sig: csig });
   }
   // 백업
   const has = state.sites.length || Object.keys(state.entries).length;
@@ -583,6 +598,7 @@ notiSheet.addEventListener('click', (ev) => {
     const ns = notiState();
     if (dm.dataset.notiDismiss === 'backup') ns.backupSnooze = Date.now() + 7 * 86400000;
     else if (dm.dataset.notiDismiss === 'usim') ns.usimSeen = dm.dataset.sig;
+    else if (dm.dataset.notiDismiss === 'cost') ns.costSeen = dm.dataset.sig;
     else ns.waitSeen = dm.dataset.sig;
     saveNotiState(ns);
     renderNoti(); updateBell();
@@ -597,6 +613,7 @@ notiSheet.addEventListener('click', (ev) => {
     notiSheet.close();
     if (a.dataset.notiAction === 'go-backup') go('settings');
     else if (a.dataset.notiAction === 'resume-entry') { const ed = entryDraft(); if (ed) openEditor(ed.key); }
+    else if (a.dataset.notiAction.startsWith('rec:')) openCostOf(a.dataset.notiAction.slice(4));
   }
 });
 
@@ -896,7 +913,7 @@ function renderHome() {
 
   viewEl.innerHTML = `
     <section class="quick-grid">
-      <button class="quick" data-go="repair"><span>🔧 수리 중</span><b>${repActive.length}곳</b><small>${repWaiting.length ? `입고 대기 ${repWaiting.length}곳 · ` : ''}제품 ${devCount(repActive)}대</small></button>
+      <button class="quick" data-go="repair"><span>🔧 수리 중</span><b>${repActive.length}곳</b><small>수리 중 제품 ${devCount(repActive)}대${repWaiting.length ? `<br>입고 대기 ${repWaiting.length}곳 · ${devCount(repWaiting)}대` : ''}</small></button>
       <button class="quick" data-go="production"><span>🏭 생산 중</span><b>${prodActive.length}건</b><small>제품 ${devCount(prodActive)}대</small></button>
       <button class="quick" data-go="stats"><span>⏱️ 이번 주 근무</span><b>${fmtShort(weekMinutes())}</b><small>주 52시간 기준</small></button>
       <button class="quick" data-go="repair" data-filter-go="done"><span>📤 이번 달 출고</span><b>${outThisMonth.length}곳</b><small>제품 ${devCount(outThisMonth)}대</small></button>
@@ -1226,9 +1243,13 @@ function traceEvents(serial) {
   const seen = new Set();
   return ev.filter((e) => { const key = `${e.date}|${e.icon}|${e.title}|${e.sub}`; if (seen.has(key)) return false; seen.add(key); return true; })
     .map((e, i) => ({ ...e, seq: i }))
-    // 같은 날이면 생산 → 현장 이동 → 입고 → 판정·교체 → 출고 순서로 봄
-    .sort((a, b) => (b.date || '').localeCompare(a.date || '') || TRACE_ORDER[b.icon] - TRACE_ORDER[a.icon] || b.seq - a.seq);
+    // 같은 날: 다른 기록끼리는 먼저 시작한 기록이 먼저 (A현장 출고 → B현장 입고),
+    // 같은 기록 안에서는 생산 → 현장 이동 → 입고 → 판정·교체 → 출고 순서
+    .sort((a, b) => (b.date || '').localeCompare(a.date || '')
+      || (a.rec !== b.rec ? traceRecKey(b.rec).localeCompare(traceRecKey(a.rec)) : 0)
+      || TRACE_ORDER[b.icon] - TRACE_ORDER[a.icon] || b.seq - a.seq);
 }
+const traceRecKey = (r) => `${r.startDate || ''}|${String(r.createdAt || 0).padStart(15, '0')}`;
 const TRACE_ORDER = { '🏭': 0, '🚚': 1, '📥': 2, '⛔': 3, '🔁': 4, '📤': 5 };
 function sitePathOf(events) {
   const path = [];
@@ -1442,6 +1463,7 @@ function renderRecords(kind) {
           ${s.address ? `<div class="site-line">${k.addrIcon} ${escapeHTML(s.address)}${kind === 'repair' ? ` <a class="mini-link" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(s.address)}">지도</a>` : ''}</div>` : ''}
           ${s.manager || s.phone || s.email ? `<div class="site-line">👤 ${escapeHTML(s.manager || '')} ${s.phone ? `<a class="mini-link" href="tel:${escapeHTML(s.phone.replace(/[^0-9+]/g, ''))}">${escapeHTML(s.phone)}</a>` : ''} ${s.email ? `<a class="mini-link" href="mailto:${escapeHTML(s.email)}">✉️ ${escapeHTML(s.email)}</a>` : ''}</div>` : ''}
           <div class="site-line">📦 <b>총 ${siteDeviceCount(s)}대</b>${siteDeviceCount(s) ? ` <span class="muted">(${escapeHTML(breakdownText(siteDevices(s), 'model'))})</span>` : ''}</div>
+          ${s.kind === 'repair' && s.endDate && !s.costFree && !(Number(s.cost) > 0) ? `<div class="site-line nocost">💰 <b>수리비 미입력</b> <button type="button" class="link-btn" data-cost-open="${s.id}">입력하기 ›</button></div>` : ''}
           ${s.kind === 'repair' && (s.costFree || costOf(s)) ? `<div class="site-line">💰 ${s.costFree ? '<span class="w-chip free">무상 수리</span>' : `수리비 <b>${won(costOf(s).total)}</b> <span class="muted">(부가세 포함 · 공급가 ${won(costOf(s).supply)})</span>`}</div>` : ''}
           ${s.kind === 'repair' && (s.endDate || s.quote) ? `<div class="quote-row"><button type="button" class="btn ${s.quote ? 'btn-ghost' : 'btn-primary'} quote-btn" data-quote="${s.id}">🧾 견적서${s.quote ? ` <span class="mono muted">${escapeHTML(s.quote.no)}</span>` : ' 만들기'}</button></div>` : ''}
           ${s.nvrFen ? `<div class="site-line">🖥️ NVR FEN <span class="mono">${escapeHTML(s.nvrFen)}</span></div>` : ''}
@@ -3363,6 +3385,8 @@ viewEl.addEventListener('click', (ev) => {
   if (ar) { state.settings.attRange = Number(ar.dataset.attRange); saveSettings(); render(); return; }
   const ae = ev.target.closest('[data-att-edit]');
   if (ae) { openEditor(ae.dataset.attEdit); return; }
+  const co = ev.target.closest('[data-cost-open]');
+  if (co) { openCostOf(co.dataset.costOpen); return; }
   const qb = ev.target.closest('[data-quote]');
   if (qb) { openQuote(qb.dataset.quote); return; }
   const site = ev.target.closest('[data-site]');

@@ -1162,3 +1162,13 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .biz-sites span { background: var(--blue-50); border-radius: 8px; padding: 3px 8px; font-size: 0.76rem; font-weight: 700; color: var(--navy); }
 .biz-memo { font-size: 0.8rem; margin-top: 6px; color: var(--ink); }
 .biz-card .device-actions { margin: 10px 0 4px; justify-content: flex-start; flex-wrap: wrap; }
+
+/* v31: 일지 출퇴근 시간 칸 넓게, 상단 제목 한 줄, 수리비 미입력 */
+.work-time .with-btn { flex-direction: column; gap: 6px; }
+.work-time .with-btn input { width: 100%; text-align: center; font-size: 1.05rem; font-weight: 700; padding-left: 6px; padding-right: 6px; }
+.work-time .with-btn .chip { padding: 6px 0; font-size: 0.8rem; }
+#pageTitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.site-line.nocost { color: #c0475a; }
+.site-line.nocost .link-btn { color: #c0475a; padding: 0 0 0 4px; }
+.cost-card.flash { animation: costFlash 1.6s ease; }
+@keyframes costFlash { 0%, 60% { box-shadow: 0 0 0 3px #ffb3c0; } 100% { box-shadow: none; } }
