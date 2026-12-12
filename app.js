@@ -14,6 +14,7 @@ const SITES_KEY = 'worklog.sites.v1';
 const SETTINGS_KEY = 'worklog.settings.v1';
 const DRAFT_REC_KEY = 'worklog.draft.record';
 const DRAFT_ENTRY_KEY = 'worklog.draft.entry';
+const DRAFTS_KEY = 'worklog.drafts.v1'; // 수리·생산 임시저장글 여러 건
 const LAST_BACKUP_KEY = 'worklog.lastBackup';
 const CONTACTS_KEY = 'worklog.contacts.v1';
 
@@ -30,8 +31,8 @@ const KIND = {
     addrLabel: '현장 주소', addrPh: '도로명 주소', addrIcon: '📍',
     mgrLabel: '현장 담당자',
     startLabel: '입고일', endLabel: '출고일', finish: '오늘 출고',
-    status: { planned: '입고 예정', active: '수리 중', done: '출고 완료' },
-    filter: { active: '수리 중', planned: '입고 예정', done: '출고' },
+    status: { planned: '입고 예정', waiting: '입고됨 · 수리 대기', active: '수리 중', done: '출고 완료' },
+    filter: { active: '입고·수리 중', planned: '입고 예정', done: '출고' },
     memoPh: '입고 경위, 특이사항 등',
   },
   production: {
@@ -156,7 +157,14 @@ function weekMinutes() {
  * 수리 / 생산 기록 (sites)
  * ========================================================= */
 // 예전 데이터 호환: kind 가 없으면 수리
-state.sites.forEach((s) => { if (!s.kind) s.kind = 'repair'; });
+function migrateSites() {
+  state.sites.forEach((s) => {
+    if (!s.kind) s.kind = 'repair';
+    // 예전 기록(수리 시작 단계가 없던 버전)은 기존처럼 '수리 중'으로 둠
+    if (s.kind === 'repair' && s.repairing === undefined) s.repairing = true;
+  });
+}
+migrateSites();
 
 const DEVICE_FIELDS = ['model', 'maker', 'camera', 'router', 'usim', 'openDate', 'note'];
 const SERIAL_FIELDS = ['camera', 'router', 'usim'];
@@ -169,7 +177,23 @@ function siteColor(s) { return SITE_COLORS[(s.color ?? 0) % SITE_COLORS.length];
 function siteStatus(s, today = todayKey()) {
   if (s.startDate > today) return 'planned';
   if (s.endDate && s.endDate <= today) return 'done';
+  if ((s.kind || 'repair') === 'repair' && !s.repairing) return 'waiting'; // 입고만 되고 수리 시작 전
   return 'active';
+}
+/** 목록 필터: '입고·수리 중'(active)은 대기 중인 것도 함께 보여줌 */
+function statusMatches(s, filter) {
+  const st = siteStatus(s);
+  return filter === 'all' || st === filter || (filter === 'active' && st === 'waiting');
+}
+function stageLogText(s) {
+  const log = s.stageLog || [];
+  if (!log.length) return '';
+  return log.slice(-3).map((x) => `${x.action === 'start' ? '🔧 수리 시작' : '⏸ 수리 취소'} ${fmtMD(x.date)}${x.time ? ' ' + x.time : ''}`).join(' → ');
+}
+/** 수리 시작 / 취소. 기록 객체를 바로 바꿈 */
+function setRepairing(s, on) {
+  s.repairing = on;
+  s.stageLog = [...(s.stageLog || []), { action: on ? 'start' : 'cancel', date: todayKey(), time: nowHM() }];
 }
 function siteDisplayEnd(s, today = todayKey()) { return s.endDate || maxKey(today, s.startDate); }
 function siteDays(s, today = todayKey()) {
@@ -181,21 +205,32 @@ function siteDurationText(s) {
   const k = K(s), st = siteStatus(s), days = siteDays(s);
   if (st === 'done') return `${k.status.done} · ${days}일 걸림`;
   if (st === 'planned') return `${k.status.planned} · ${fmtMD(s.startDate)}`;
+  if (st === 'waiting') return `입고됨 · 수리 대기 ${days}일째${s.endDate ? ` (${fmtMD(s.endDate)} 출고 예정)` : ''}`;
   return `${k.status.active} · ${days}일째${s.endDate ? ` (${fmtMD(s.endDate)} ${s.kind === 'production' ? '완료' : '출고'} 예정)` : ''}`;
 }
 function sitePeriodText(s) {
   if (s.kind === 'production') return `${fmtMD(s.startDate)} 시작 ~ ${s.endDate ? fmtMD(s.endDate) + ' 완료' : '생산 중'}`;
-  return `${fmtMD(s.startDate)} 입고 ~ ${s.endDate ? fmtMD(s.endDate) + ' 출고' : '수리 중'}`;
+  return `${fmtMD(s.startDate)} 입고 ~ ${s.endDate ? fmtMD(s.endDate) + ' 출고' : siteStatus(s) === 'waiting' ? '수리 대기' : '수리 중'}`;
 }
 
 function emptyDevice(from, kind) {
   return {
-    model: from?.model || '', maker: from?.maker || '', camera: '', router: '', usim: '',
-    openDate: kind === 'production' ? (from?.openDate || '') : '',
+    model: from?.model || '', maker: from?.maker || '', cameraIp: '', camera: '', router: '', usim: '',
+    openDate: kind === 'production' ? (from?.openDate || '') : '', openUnknown: false,
     note: '', history: [],
+    failed: false, failDate: '', failReason: '', failDisp: '', // 수리 불가 판정
   };
 }
-function deviceFilled(d) { return ['model', 'maker', 'camera', 'router', 'usim'].some((f) => d[f]); }
+function deviceFilled(d) { return ['model', 'maker', 'cameraIp', 'camera', 'router', 'usim'].some((f) => d[f]); }
+const FAIL_DISP = { '': '처리 미정', site: '현장 반송', company: '회사 처리' };
+function failSummary(devs) {
+  const f = devs.filter((d) => d.failed);
+  if (!f.length) return '';
+  const c = { site: 0, company: 0, '': 0 };
+  f.forEach((d) => { c[d.failDisp in c ? d.failDisp : '']++; });
+  const parts = Object.entries(c).filter(([, n]) => n).map(([k, n]) => `${FAIL_DISP[k]} ${n}`);
+  return `⛔ 수리 불가 <b>${f.length}대</b> <span class="muted">(${parts.join(' · ')})</span>`;
+}
 function siteDevices(s) { return (s.devices || []).filter(deviceFilled); }
 function siteDeviceCount(s) { return siteDevices(s).length; }
 function sitesOfKind(kind) { return state.sites.filter((s) => (s.kind || 'repair') === kind); }
@@ -209,11 +244,6 @@ function breakdownText(devices, field, limit = 3) {
   const b = breakdown(devices, field);
   const head = b.slice(0, limit).map(([k, n]) => `${k} ${n}`).join(' · ');
   return b.length > limit ? `${head} 외 ${b.length - limit}종` : head;
-}
-function knownValues(field) {
-  const set = new Set();
-  state.sites.forEach((s) => (s.devices || []).forEach((d) => { if (d[field]) set.add(d[field]); }));
-  return [...set].sort();
 }
 function sitesOnDate(k) { return state.sites.filter((s) => s.startDate <= k && k <= siteDisplayEnd(s)); }
 function siteWorkLogs(s) {
@@ -267,7 +297,7 @@ function warrantyRef(s, startOverride) {
 }
 function warrantyChip(dev, refKey, excludeId) {
   const w = warrantyInfo(dev, refKey, excludeId);
-  if (w.state === 'none') return `<span class="w-chip none">개통일 미입력</span>`;
+  if (w.state === 'none') return `<span class="w-chip none">${dev.openUnknown ? '개통일 모름' : '개통일 미입력'}</span>`;
   if (w.state === 'free' && w.why === 'repair') return `<span class="w-chip free" title="${escapeHTML(w.rec.name)} 수리 보증">무상(수리보증) · ~${fmtYMD(w.end)}</span>`;
   if (w.state === 'free') return `<span class="w-chip free">무상 · ~${fmtYMD(w.end)}</span>`;
   return `<span class="w-chip paid">유상 · ${fmtYMD(w.end)} 만료</span>`;
@@ -322,8 +352,8 @@ function priorRecordsHTML(dev, excludeId) {
  * 화면 (Views)
  * ========================================================= */
 const viewEl = document.getElementById('view');
-const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', menu: 'menu', logs: 'menu', stats: 'menu', settings: 'menu', contacts: 'menu' };
-const TITLE_OF = { home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', menu: '메뉴', logs: '업무일지 목록', stats: '통계', settings: '설정 · 백업', contacts: '거래처 · 담당자' };
+const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', menu: 'menu', logs: 'menu', stats: 'menu', settings: 'menu', contacts: 'menu', drafts: 'menu' };
+const TITLE_OF = { home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', menu: '메뉴', logs: '업무일지 목록', stats: '통계', settings: '설정 · 백업', contacts: '거래처 · 담당자', drafts: '임시저장글' };
 let lastView = null;
 let enterTimer;
 
@@ -335,7 +365,7 @@ function render() {
   document.getElementById('pageTitle').textContent = TITLE_OF[state.view];
   ({
     home: renderHome, calendar: renderCalendar, repair: () => renderRecords('repair'), production: () => renderRecords('production'),
-    menu: renderMenu, logs: renderLogs, stats: renderStats, settings: renderSettings, contacts: renderContacts,
+    menu: renderMenu, logs: renderLogs, stats: renderStats, settings: renderSettings, contacts: renderContacts, drafts: renderDrafts,
   })[state.view]();
   if (animate) {
     viewEl.classList.remove('enter');
@@ -386,19 +416,85 @@ function todayCardHTML() {
     </section>`;
 }
 
+/* ---------- 임시저장글 (수리·생산 여러 건) ---------- */
+function loadRecDrafts() {
+  let list = loadJSON(DRAFTS_KEY, null);
+  if (!Array.isArray(list)) {
+    list = [];
+    const old = loadJSON(DRAFT_REC_KEY, null); // 예전 버전(1건만 저장) 옮기기
+    if (old?.draft) list.push({ did: uid(), savedAt: old.savedAt || Date.now(), draft: old.draft });
+    localStorage.removeItem(DRAFT_REC_KEY);
+    storeRecDrafts(list);
+  }
+  return list.filter((x) => x && x.draft).sort((a, b) => b.savedAt - a.savedAt);
+}
+function storeRecDrafts(list) { localStorage.setItem(DRAFTS_KEY, JSON.stringify(list)); }
+function recDraftById(did) { return did ? loadRecDrafts().find((x) => x.did === did) || null : null; }
+function removeRecDraft(did) { storeRecDrafts(loadRecDrafts().filter((x) => x.did !== did)); }
+function upsertRecDraft(did, draft) {
+  const list = loadRecDrafts().filter((x) => x.did !== did);
+  list.unshift({ did, savedAt: Date.now(), draft });
+  storeRecDrafts(list);
+}
+function entryDraft() { const ed = loadJSON(DRAFT_ENTRY_KEY, null); return ed?.key ? ed : null; }
+function draftCount() { return loadRecDrafts().length + (entryDraft() ? 1 : 0); }
+
+function recDraftRowHTML(x, withDelete) {
+  const d = x.draft;
+  const k = KIND[d.kind || 'repair'];
+  const editing = d.id && siteById(d.id);
+  const n = (d.devices || []).filter(deviceFilled).length;
+  const bits = [editing ? '기존 기록 수정' : `새 ${k.label}`, d.manager, `제품 ${n}대`, timeAgo(x.savedAt)].filter(Boolean);
+  return `<div class="draft-row">
+    <div><b>${k.icon} ${escapeHTML(d.name || '(이름 없음)')}</b><span>${escapeHTML(bits.join(' · '))}</span></div>
+    <div class="draft-btns">
+      ${withDelete ? `<button class="btn btn-ghost" data-draft-del="${x.did}">삭제</button>` : ''}
+      <button class="btn btn-primary" data-draft-open="${x.did}">이어서</button>
+    </div>
+  </div>`;
+}
+function entryDraftRowHTML(ed, withDelete) {
+  return `<div class="draft-row">
+    <div><b>📒 ${fmtDateKo(ed.key)} 일지</b><span>${timeAgo(ed.savedAt)}</span></div>
+    <div class="draft-btns">
+      ${withDelete ? '<button class="btn btn-ghost" data-draft-del="entry">삭제</button>' : ''}
+      <button class="btn btn-primary" data-action="resume-entry">이어서</button>
+    </div>
+  </div>`;
+}
 function draftsCardHTML() {
-  const rd = loadJSON(DRAFT_REC_KEY, null);
-  const ed = loadJSON(DRAFT_ENTRY_KEY, null);
-  if (!rd && !ed) return '';
+  const recs = loadRecDrafts();
+  const ed = entryDraft();
+  const total = recs.length + (ed ? 1 : 0);
+  if (!total) return '';
   const rows = [];
-  if (rd?.draft) {
-    const k = KIND[rd.draft.kind || 'repair'];
-    rows.push(`<div class="draft-row"><div><b>${k.icon} ${escapeHTML(rd.draft.name || '(이름 없음)')}</b><span>${k.label} · 제품 ${(rd.draft.devices || []).filter(deviceFilled).length}대 · ${timeAgo(rd.savedAt)}</span></div><button class="btn btn-primary" data-action="resume-record">이어서 작성</button></div>`);
-  }
-  if (ed?.key) {
-    rows.push(`<div class="draft-row"><div><b>📒 ${fmtDateKo(ed.key)} 일지</b><span>${timeAgo(ed.savedAt)}</span></div><button class="btn btn-primary" data-action="resume-entry">이어서 작성</button></div>`);
-  }
-  return `<section class="card draft-card"><h3>📝 작성 중이던 내용 (임시 저장됨)</h3>${rows.join('')}</section>`;
+  if (ed) rows.push(entryDraftRowHTML(ed, false));
+  recs.slice(0, ed ? 2 : 3).forEach((x) => rows.push(recDraftRowHTML(x, false)));
+  return `<section class="card draft-card">
+    <div class="draft-head"><h3>📝 임시저장글 ${total}건</h3><button class="link-btn" data-go="drafts">모두 보기 ›</button></div>
+    ${rows.join('')}
+  </section>`;
+}
+
+function renderDrafts() {
+  const recs = loadRecDrafts();
+  const ed = entryDraft();
+  const group = (kind) => {
+    const k = KIND[kind];
+    const list = recs.filter((x) => (x.draft.kind || 'repair') === kind);
+    return `<section class="card draft-card plain">
+      <div class="draft-head"><h3>${k.icon} ${k.label} 임시저장 <small>${list.length}건</small></h3>
+        <button class="link-btn" data-action="new-${kind}">＋ 새 ${k.label}</button></div>
+      ${list.length ? list.map((x) => recDraftRowHTML(x, true)).join('') : `<p class="hint" style="margin:6px 0">임시 저장된 ${k.label} 글이 없어요.</p>`}
+    </section>`;
+  };
+  viewEl.innerHTML = `
+    ${subHead('임시저장글')}
+    <p class="hint">수리·생산을 작성하다 닫거나 <b>임시저장</b> 버튼을 누르면 여기에 보관돼요. 여러 건을 따로 저장해 두고 나중에 이어서 쓸 수 있어요.</p>
+    ${group('repair')}
+    ${group('production')}
+    ${ed ? `<section class="card draft-card plain"><div class="draft-head"><h3>📒 업무일지 임시저장 <small>1건</small></h3></div>${entryDraftRowHTML(ed, true)}</section>` : ''}
+    ${recs.length + (ed ? 1 : 0) > 1 ? '<button class="btn btn-danger btn-block" data-action="drafts-clear">임시저장글 모두 삭제</button>' : ''}`;
 }
 function backupReminderHTML() {
   const has = state.sites.length || Object.keys(state.entries).length;
@@ -422,6 +518,7 @@ function timeAgo(ts) {
 
 function renderHome() {
   const repActive = sitesOfKind('repair').filter((s) => siteStatus(s) === 'active');
+  const repWaiting = sitesOfKind('repair').filter((s) => siteStatus(s) === 'waiting');
   const prodActive = sitesOfKind('production').filter((s) => siteStatus(s) === 'active');
   const devCount = (list) => list.reduce((a, s) => a + siteDeviceCount(s), 0);
   const mPrefix = todayKey().slice(0, 7);
@@ -433,7 +530,7 @@ function renderHome() {
     ${draftsCardHTML()}
     ${backupReminderHTML()}
     <section class="quick-grid">
-      <button class="quick" data-go="repair"><span>🔧 수리 중</span><b>${repActive.length}곳</b><small>제품 ${devCount(repActive)}대</small></button>
+      <button class="quick" data-go="repair"><span>🔧 수리 중</span><b>${repActive.length}곳</b><small>${repWaiting.length ? `입고 대기 ${repWaiting.length}곳 · ` : ''}제품 ${devCount(repActive)}대</small></button>
       <button class="quick" data-go="production"><span>🏭 생산 중</span><b>${prodActive.length}건</b><small>제품 ${devCount(prodActive)}대</small></button>
       <button class="quick" data-go="stats"><span>⏱️ 이번 주 근무</span><b>${fmtShort(weekMinutes())}</b><small>주 52시간 기준</small></button>
       <button class="quick" data-go="repair" data-filter-go="done"><span>📤 이번 달 출고</span><b>${outThisMonth.length}곳</b><small>제품 ${devCount(outThisMonth)}대</small></button>
@@ -545,7 +642,7 @@ function renderCalendar() {
 
   const mFrom = toKey(first);
   const mTo = toKey(new Date(m.getFullYear(), m.getMonth() + 1, 0));
-  const order = { active: 0, planned: 1, done: 2 };
+  const order = { active: 0, waiting: 1, planned: 2, done: 3 };
   const monthSites = state.sites
     .filter((s) => s.startDate <= mTo && siteDisplayEnd(s) >= mFrom)
     .sort((a, b) => order[siteStatus(a)] - order[siteStatus(b)] || a.startDate.localeCompare(b.startDate));
@@ -650,18 +747,19 @@ function renderRecords(kind) {
   const q = normSerial(state.recQuery[kind]);
   const filter = state.recFilter[kind];
   const counts = { active: 0, planned: 0, done: 0 };
-  list.forEach((s) => counts[siteStatus(s)]++);
+  list.forEach((s) => { const st = siteStatus(s); counts[st === 'waiting' ? 'active' : st]++; });
   const active = list.filter((s) => siteStatus(s) === 'active');
+  const waiting = list.filter((s) => siteStatus(s) === 'waiting');
   const activeDev = active.reduce((a, s) => a + siteDeviceCount(s), 0);
   const totalDev = list.reduce((a, s) => a + siteDeviceCount(s), 0);
 
   const items = list
-    .filter((s) => filter === 'all' || siteStatus(s) === filter)
+    .filter((s) => statusMatches(s, filter))
     .map((s) => {
       if (!q) return { s, hits: [] };
-      const hay = normSerial([s.name, s.address, s.manager, s.phone, s.email, s.memo].join(' '));
+      const hay = normSerial([s.name, s.address, s.manager, s.phone, s.email, s.nvrFen, s.memo].join(' '));
       const hits = (s.devices || []).map((d, i) => ({ i, d })).filter(({ d }) =>
-        ['model', 'maker', ...SERIAL_FIELDS, 'note'].some((f) => normSerial(d[f]).includes(q)) ||
+        ['model', 'maker', 'cameraIp', ...SERIAL_FIELDS, 'note', 'failReason'].some((f) => normSerial(d[f]).includes(q)) ||
         (d.history || []).some((h) => normSerial(h.from).includes(q)));
       return hay.includes(q) || hits.length ? { s, hits } : null;
     })
@@ -675,13 +773,22 @@ function renderRecords(kind) {
         <article class="card site-card" data-site="${s.id}" tabindex="0" style="--c:${siteColor(s)}">
           <div class="entry-top">
             <span class="site-name">${escapeHTML(s.name)}</span>
-            <span class="days-badge ${siteStatus(s)}">${siteStatus(s) === 'planned' ? '예정' : siteDays(s) + '일'}</span>
+            <span class="days-badge ${siteStatus(s)}">${siteStatus(s) === 'planned' ? '예정' : siteStatus(s) === 'waiting' ? `대기 ${siteDays(s)}일` : siteDays(s) + '일'}</span>
           </div>
           <div class="site-meta">${escapeHTML(siteDurationText(s))} · ${sitePeriodText(s)}</div>
+          ${['waiting', 'active'].includes(siteStatus(s)) && s.kind === 'repair' ? `
+          <div class="stage-row">
+            <span class="stage-pill ${siteStatus(s)}">${siteStatus(s) === 'waiting' ? '📥 입고됨' : '🔧 수리 중'}</span>
+            ${siteStatus(s) === 'waiting'
+              ? `<button type="button" class="btn btn-primary stage-btn" data-stage="${s.id}" data-on="1">🔧 수리 시작</button>`
+              : `<button type="button" class="btn btn-ghost stage-btn" data-stage="${s.id}" data-on="0">⏸ 수리 취소</button>`}
+          </div>` : ''}
           ${s.address ? `<div class="site-line">${k.addrIcon} ${escapeHTML(s.address)}${kind === 'repair' ? ` <a class="mini-link" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(s.address)}">지도</a>` : ''}</div>` : ''}
           ${s.manager || s.phone || s.email ? `<div class="site-line">👤 ${escapeHTML(s.manager || '')} ${s.phone ? `<a class="mini-link" href="tel:${escapeHTML(s.phone.replace(/[^0-9+]/g, ''))}">${escapeHTML(s.phone)}</a>` : ''} ${s.email ? `<a class="mini-link" href="mailto:${escapeHTML(s.email)}">✉️ ${escapeHTML(s.email)}</a>` : ''}</div>` : ''}
           <div class="site-line">📦 <b>총 ${siteDeviceCount(s)}대</b>${siteDeviceCount(s) ? ` <span class="muted">(${escapeHTML(breakdownText(siteDevices(s), 'model'))})</span>` : ''}</div>
+          ${s.nvrFen ? `<div class="site-line">🖥️ NVR FEN <span class="mono">${escapeHTML(s.nvrFen)}</span></div>` : ''}
           ${siteDeviceCount(s) ? `<div class="site-line">🛡️ 입고 시 ${warrantyCountsHTML(wc)}</div>` : ''}
+          ${s.kind === 'repair' && failSummary(siteDevices(s)) ? `<div class="site-line">${failSummary(siteDevices(s))}</div>` : ''}
           ${s.kind === 'repair' && s.endDate ? `<div class="site-line">${repairWarrantyHTML(s)}</div>` : ''}
           ${hits.map(({ i, d }) => `<div class="serial-hit">제품 ${i + 1} · ${escapeHTML(d.model || '-')} · 카메라 ${escapeHTML(d.camera || '-')} / 라우터 ${escapeHTML(d.router || '-')}${d.usim ? ` / 유심 ${escapeHTML(d.usim)}` : ''}${(d.history || []).length ? ` · 교체 ${(d.history || []).length}회` : ''}</div>`).join('')}
         </article>`;
@@ -694,8 +801,9 @@ function renderRecords(kind) {
       <button class="btn btn-primary ${kind === 'production' ? 'alt' : ''} btn-block" data-action="new-${kind}">＋ ${k.addBtn}</button>
     </div>
     <div class="card total-card">
-      <div><b>${active.length}${kind === 'repair' ? '곳' : '건'}</b><span>${k.status.active}</span></div>
-      <div><b>${activeDev}대</b><span>${k.status.active} 제품</span></div>
+      ${kind === 'repair' ? `<div><b>${waiting.length}곳</b><span>입고 · 수리 대기</span></div>
+      <div><b>${active.length}곳</b><span>수리 중 · ${activeDev}대</span></div>` : `<div><b>${active.length}건</b><span>${k.status.active}</span></div>
+      <div><b>${activeDev}대</b><span>${k.status.active} 제품</span></div>`}
       <div><b>${totalDev}대</b><span>${kind === 'repair' ? '누적 입고' : '누적 생산'}</span></div>
     </div>
     <div class="seg">
@@ -715,6 +823,7 @@ function renderMenu() {
     </button>`;
   viewEl.innerHTML = `
     <section class="card menu-list">
+      ${item('drafts', '📝', `임시저장글${draftCount() ? ` <span class="menu-badge">${draftCount()}</span>` : ''}`, `수리 ${loadRecDrafts().filter((x) => (x.draft.kind || 'repair') === 'repair').length}건 · 생산 ${loadRecDrafts().filter((x) => x.draft.kind === 'production').length}건 · 작성 중이던 글 이어쓰기`)}
       ${item('contacts', '📇', '거래처 · 담당자', `수리 ${state.contacts.filter((c) => c.kind === 'repair').length}곳 · 생산 ${state.contacts.filter((c) => c.kind === 'production').length}곳 · 마지막 수리일, 연락처, 이메일`)}
       ${item('logs', '📒', '업무일지', '날짜별 일지 목록과 검색')}
       ${item('stats', '📊', '통계', '근무시간, 수리·생산 현황, 무상/유상')}
@@ -1041,7 +1150,7 @@ function renderSettings() {
 /* =========================================================
  * 출퇴근
  * ========================================================= */
-function hasDrafts() { return !!(localStorage.getItem(DRAFT_REC_KEY) || localStorage.getItem(DRAFT_ENTRY_KEY)); }
+function hasDrafts() { return draftCount() > 0; }
 function clockIn() {
   const t = nowHM();
   upsertEntry(todayKey(), { start: t, end: '' });
@@ -1188,11 +1297,12 @@ const siteEditor = document.getElementById('siteEditor');
 const siteForm = document.getElementById('siteForm');
 let siteDraft = null;
 let recOriginal = '';
+let curDraftId = null;
 
 function normalizeRecord(r) {
   const kind = r.kind || 'repair';
   const devices = (r.devices || []).map((d) => ({ ...emptyDevice(null, kind), ...d, history: [...(d.history || [])] }));
-  return { ...r, kind, email: r.email || '', devices: devices.length ? devices : [emptyDevice(null, kind)] };
+  return { ...r, kind, email: r.email || '', nvrFen: r.nvrFen || '', devices: devices.length ? devices : [emptyDevice(null, kind)] };
 }
 
 /**
@@ -1200,57 +1310,67 @@ function normalizeRecord(r) {
  * @param kind 'repair' | 'production' (새로 만들 때)
  * @param startDate 새로 만들 때 기본 날짜
  */
-function openRecordEditor(id, kind, startDate) {
+function openRecordEditor(id, kind, startDate, did) {
+  // did: 임시저장글 id (임시저장글에서 이어서 쓸 때)
+  let dr = did ? recDraftById(did) : null;
+  if (!dr && id) dr = loadRecDrafts().find((x) => x.draft.id === id) || null; // 기존 기록 수정 중이던 임시저장
+  if (dr) { id = dr.draft.id || null; kind = dr.draft.kind || 'repair'; }
   const existing = id ? siteById(id) : null;
   kind = existing ? existing.kind : (kind || 'repair');
-
-  const dr = loadJSON(DRAFT_REC_KEY, null);
-  const draftMatches = dr?.draft && (dr.draft.id || null) === (id || null) && (id || dr.draft.kind === kind);
-  if (dr?.draft && !draftMatches) {
-    const k = KIND[dr.draft.kind || 'repair'];
-    if (confirm(`임시 저장된 ${k.label} 작성 내용 '${dr.draft.name || '(이름 없음)'}'이(가) 있어요.\n\n[확인] 그 내용 이어서 작성\n[취소] 임시 저장 버리고 새로 열기`)) {
-      return openRecordEditor(dr.draft.id, dr.draft.kind);
-    }
-    localStorage.removeItem(DRAFT_REC_KEY);
-  }
+  curDraftId = dr ? dr.did : uid();
 
   const base = existing
     ? normalizeRecord(JSON.parse(JSON.stringify(existing)))
-    : normalizeRecord({ id: null, kind, name: '', address: '', manager: '', phone: '', startDate: startDate || todayKey(), endDate: '', memo: '', color: nextSiteColor(), devices: [] });
+    : normalizeRecord({ id: dr ? id : null, kind, repairing: false, stageLog: [], name: '', address: '', manager: '', phone: '', startDate: startDate || todayKey(), endDate: '', memo: '', color: nextSiteColor(), devices: [] });
   siteDraft = base;
   renderSiteForm(false);
   syncDraftFromForm();
   recOriginal = JSON.stringify(siteDraft);
 
-  if (draftMatches) {
+  if (dr) {
     siteDraft = normalizeRecord(dr.draft);
     renderSiteForm(true);
   }
   siteEditor.showModal();
-  if (!existing && !draftMatches) siteForm.manager.focus();
+  if (!existing && !dr) siteForm.manager.focus();
 }
 
 function deviceHTML(d, i, kind, refKey) {
   const hist = d.history || [];
   const prior = priorRecordsHTML(d, siteDraft.id);
+  const rpBtn = (part, label = '교체') => `<button type="button" class="mini-btn" data-dev-replace="${i}" data-part="${part}">🔁 ${label}</button>`;
   return `
-    <div class="device" data-idx="${i}">
+    <div class="device ${d.failed ? 'failed' : ''}" data-idx="${i}">
       <div class="device-head">
         <b>제품 ${i + 1}</b>
         <span class="w-slot">${warrantyChip(d, refKey, siteDraft.id)}</span>
+        ${d.failed ? '<span class="w-chip fail">⛔ 수리 불가</span>' : ''}
         <span class="spacer"></span>
-        <button type="button" class="link-btn" data-dev-replace="${i}">🔁 부품 교체</button>
+        ${kind === 'repair' ? `<button type="button" class="link-btn ${d.failed ? '' : 'danger'}" data-dev-fail="${i}">${d.failed ? '판정 취소' : '⛔ 수리 불가'}</button>` : ''}
         <button type="button" class="link-btn danger" data-dev-remove="${i}" ${siteDraft.devices.length === 1 ? 'hidden' : ''}>삭제</button>
       </div>
       <div class="serial-row">
-        <label class="field"><span>🏷️ 제품명(모델)</span><input data-dev="model" list="dl-model" value="${escapeHTML(d.model)}" autocomplete="off" placeholder="제품명" /></label>
-        <label class="field"><span>🏭 카메라 제조사</span><input data-dev="maker" list="dl-maker" value="${escapeHTML(d.maker)}" autocomplete="off" placeholder="제조사" /></label>
+        <div class="field"><span>🏷️ 제품명(모델)</span><span class="combo"><input data-dev="model" value="${escapeHTML(d.model)}" autocomplete="off" placeholder="제품명" /><button type="button" class="combo-btn" data-combo tabindex="-1" aria-label="전에 등록한 제품명">▾</button></span><div class="combo-list" hidden></div></div>
+        <div class="field"><span class="field-head"><i>🏭 카메라 제조사</i>${rpBtn('camera', '카메라 교체')}</span><span class="combo"><input data-dev="maker" value="${escapeHTML(d.maker)}" autocomplete="off" placeholder="제조사" /><button type="button" class="combo-btn" data-combo tabindex="-1" aria-label="전에 등록한 제조사">▾</button></span><div class="combo-list" hidden></div></div>
+        <label class="field"><span>🌐 카메라 IP</span><input class="mono" data-dev="cameraIp" value="${escapeHTML(d.cameraIp || '')}" inputmode="decimal" spellcheck="false" autocomplete="off" placeholder="192.168.0.10" /></label>
         <label class="field"><span>📷 카메라 S/N</span><input class="mono" data-dev="camera" value="${escapeHTML(d.camera)}" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="카메라 시리얼" /></label>
-        <label class="field"><span>📶 라우터 S/N</span><input class="mono" data-dev="router" value="${escapeHTML(d.router)}" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="라우터 시리얼" /></label>
-        ${kind === 'production' ? `<label class="field"><span>💳 유심 번호</span><input class="mono" data-dev="usim" value="${escapeHTML(d.usim)}" inputmode="numeric" spellcheck="false" autocomplete="off" placeholder="유심(ICCID) 번호" /></label>` : ''}
-        <label class="field"><span>📅 라우터 개통일</span><input type="date" data-dev="openDate" value="${escapeHTML(d.openDate)}" /></label>
+        <div class="field"><span class="field-head"><i>📶 라우터 S/N</i>${rpBtn('router')}</span><input class="mono" data-dev="router" value="${escapeHTML(d.router)}" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="라우터 시리얼" /></div>
+        ${kind === 'production' ? `<div class="field"><span class="field-head"><i>💳 유심</i>${rpBtn('usim', '유심 교체')}</span><input class="mono" data-dev="usim" value="${escapeHTML(d.usim)}" inputmode="numeric" spellcheck="false" autocomplete="off" placeholder="유심(ICCID) 번호" /></div>` : ''}
+        <div class="field"><span class="field-head"><i>📅 라우터 개통일</i><button type="button" class="mini-btn ${d.openUnknown ? 'on' : ''}" data-open-unknown="${i}">${d.openUnknown ? '✓ 모름' : '모름'}</button></span>
+          ${d.openUnknown ? '<input class="unknown-box" value="모름 (파악 불가)" disabled />' : `<input type="date" data-dev="openDate" value="${escapeHTML(d.openDate)}" />`}</div>
       </div>
       ${kind === 'repair' ? `<label class="field"><span>🛠️ 증상 / 수리 내용</span><textarea data-dev="note" rows="2" placeholder="고장 증상, 조치 내용">${escapeHTML(d.note)}</textarea></label>` : ''}
+      ${d.failed ? `
+        <div class="fail-panel">
+          <b>⛔ 수리 불가 판정</b>
+          <div class="serial-row">
+            <label class="field"><span>판정일</span><input type="date" data-dev="failDate" value="${escapeHTML(d.failDate || '')}" /></label>
+            <label class="field"><span>제품 처리</span>
+              <select data-dev="failDisp">${Object.entries(FAIL_DISP).map(([v, t]) => `<option value="${v}" ${(d.failDisp || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+          </div>
+          <label class="field"><span>수리 불가 사유</span><textarea data-dev="failReason" rows="2" placeholder="예) 메인보드 침수, 부품 단종">${escapeHTML(d.failReason || '')}</textarea></label>
+          <p class="hint" style="margin:0 0 8px">제품 정보와 교체 이력은 그대로 남아요. <b>현장 반송</b> = 현장에 다시 보냄, <b>회사 처리</b> = 회사에서 보관·폐기, <b>처리 미정</b> = 아직 결정 안 됨.</p>
+        </div>` : ''}
       <div class="dev-prior" data-prior>${prior}</div>
       ${hist.length ? `
         <div class="history">
@@ -1262,15 +1382,14 @@ function deviceHTML(d, i, kind, refKey) {
             </div>`).join('')}
         </div>` : ''}
       <div class="replace-panel" hidden>
-        <b>부품 교체</b>
+        <b class="rp-title">부품 교체</b>
+        <input type="hidden" data-rp="part" value="camera" />
         <div class="serial-row">
-          <label class="field"><span>교체 부품</span>
-            <select data-rp="part">${partsOf(kind).map((pt) => `<option value="${pt}">${PART_LABEL[pt]}</option>`).join('')}</select></label>
           <label class="field"><span>교체일</span><input type="date" data-rp="date" value="${todayKey()}" /></label>
           <label class="field"><span>새 시리얼</span><input class="mono" data-rp="serial" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="새로 단 부품 번호" /></label>
-          <label class="field"><span>사유 (선택)</span><input data-rp="reason" autocomplete="off" placeholder="예) 영상 불량" /></label>
         </div>
-        <p class="hint" style="margin:0 0 8px">교체하면 위 시리얼이 새 번호로 바뀌고, 예전 번호는 교체 이력에 남아요. 개통일은 바뀌지 않아요.</p>
+        <label class="field"><span>사유 (선택)</span><input data-rp="reason" autocomplete="off" placeholder="예) 영상 불량" /></label>
+        <p class="hint" style="margin:0 0 8px">교체하면 시리얼이 새 번호로 바뀌고, 예전 번호는 교체 이력에 남아요. 개통일은 바뀌지 않아요.</p>
         <div class="setting-row">
           <button type="button" class="btn btn-ghost" data-rp-cancel>취소</button>
           <button type="button" class="btn btn-primary" data-rp-apply>교체 기록</button>
@@ -1293,6 +1412,7 @@ function renderSiteForm(restored) {
       <button type="button" class="icon-btn" data-site-close aria-label="닫기">✕</button>
     </div>
     ${restored ? `<div class="restore-banner">📝 임시 저장된 내용을 불러왔어요 <button type="button" class="link-btn" data-rec-discard>원래대로</button></div>` : ''}
+    ${!restored && isNew ? otherDraftsBanner(d.kind) : ''}
 
     <div class="setting-row">
       <label class="field"><span>${k.mgrLabel}</span><input name="manager" value="${escapeHTML(d.manager)}" placeholder="이름 입력 → 자동 입력" autocomplete="off" /></label>
@@ -1304,6 +1424,7 @@ function renderSiteForm(restored) {
     ${d.kind === 'repair' ? '<div class="suggest" data-suggest="name"></div>' : ''}
     <label class="field"><span>${k.addrLabel}</span><input name="address" value="${escapeHTML(d.address)}" placeholder="${k.addrPh}" autocomplete="off" /></label>
     ${d.kind === 'production' ? '<div class="suggest" data-suggest="address"></div>' : ''}
+    ${d.kind === 'repair' ? `<label class="field"><span>🖥️ NVR FEN <small class="muted">(현장당 1개)</small></span><input name="nvrFen" class="mono" value="${escapeHTML(d.nvrFen || '')}" placeholder="NVR FEN 번호" autocapitalize="characters" spellcheck="false" autocomplete="off" /></label>` : ''}
 
     <fieldset class="card">
       <legend>${d.kind === 'repair' ? '수리 기간' : '생산 기간'}</legend>
@@ -1313,9 +1434,12 @@ function renderSiteForm(restored) {
       </div>
       <div class="duration-line">
         <span id="siteDuration"></span>
-        <button type="button" class="chip" data-site-finish>${k.finish}</button>
+        <span class="duration-btns">
+          ${d.kind === 'repair' ? '<button type="button" class="chip stage-chip" data-stage-toggle hidden></button>' : ''}
+          <button type="button" class="chip" data-site-finish>${k.finish}</button>
+        </span>
       </div>
-      ${d.kind === 'repair' ? '<p class="hint repair-warranty" id="repairWarranty"></p>' : ''}
+      ${d.kind === 'repair' ? '<p class="hint stage-log" id="stageLog"></p><p class="hint repair-warranty" id="repairWarranty"></p>' : ''}
       ${!isNew && logs.days ? `<p class="hint">일지 기준 작업 ${logs.days}일 · 근무 ${fmtLong(logs.minutes)}</p>` : ''}
       <div class="color-row">${SITE_COLORS.map((c, i) => `<button type="button" class="color-dot ${d.color === i ? 'on' : ''}" data-color="${i}" style="background:${c}" aria-label="색 ${i + 1}"></button>`).join('')}</div>
     </fieldset>
@@ -1326,8 +1450,6 @@ function renderSiteForm(restored) {
       ${d.kind === 'repair' ? '<p class="hint" style="margin:0 0 4px">💡 시리얼을 입력하면 생산·이전 수리 기록에서 제품명, 개통일 등을 자동으로 불러와요.</p>' : ''}
       <p class="hint" id="devBreakdown" style="margin:0 0 10px"></p>
       <div id="deviceList">${devicesHTML(warrantyRef(d))}</div>
-      <datalist id="dl-model">${knownValues('model').map((v) => `<option value="${escapeHTML(v)}">`).join('')}</datalist>
-      <datalist id="dl-maker">${knownValues('maker').map((v) => `<option value="${escapeHTML(v)}">`).join('')}</datalist>
       <div class="setting-row">
         <button type="button" class="btn btn-ghost" data-dev-add="1">＋ 제품 추가</button>
         <button type="button" class="btn btn-ghost" data-dev-add="ask">여러 대 추가</button>
@@ -1336,9 +1458,10 @@ function renderSiteForm(restored) {
 
     <label class="field"><span>메모</span><textarea name="memo" rows="3" placeholder="${k.memoPh}">${escapeHTML(d.memo)}</textarea></label>
 
-    <p class="hint autosave-hint">✍️ 입력하는 내용은 자동으로 임시 저장돼요. 저장 버튼을 누르기 전에 닫아도 홈에서 이어서 쓸 수 있어요.</p>
+    <p class="hint autosave-hint">✍️ 입력하는 내용은 자동으로 임시 저장돼요. 다 못 썼으면 <b>임시저장</b>을 누르세요. 메뉴 › 임시저장글에서 이어서 쓸 수 있어요.</p>
     <div class="sheet-actions">
-      ${isNew ? '<span></span>' : '<button type="button" class="btn btn-danger" data-site-delete>삭제</button>'}
+      ${isNew ? '' : '<button type="button" class="btn btn-danger" data-site-delete>삭제</button>'}
+      <button type="button" class="btn btn-ghost" data-rec-temp>임시저장</button>
       <button type="submit" class="btn btn-primary">저장</button>
     </div>`;
   updateSiteDuration();
@@ -1499,7 +1622,7 @@ function migrateContacts() {
   [...state.sites].sort((a, b) => b.startDate.localeCompare(a.startDate)).forEach((s) => upsertContactFromRecord(s));
   saveContacts();
 }
-migrateContacts();
+migrateSites(); migrateContacts();
 
 function readDevicesFromForm() {
   return [...siteForm.querySelectorAll('.device')].map((el, i) => {
@@ -1512,31 +1635,46 @@ function readDevicesFromForm() {
 function syncDraftFromForm() {
   const f = siteForm;
   Object.assign(siteDraft, {
-    name: f.name.value.trim(), address: f.address.value.trim(), manager: f.manager.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(),
+    name: f.name.value.trim(), address: f.address.value.trim(), nvrFen: f.nvrFen ? f.nvrFen.value.trim() : (siteDraft.nvrFen || ''), manager: f.manager.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(),
     startDate: f.startDate.value, endDate: f.endDate.value, memo: f.memo.value.trim(),
   });
   siteDraft.devices = readDevicesFromForm();
 }
-function saveRecDraft() {
-  if (!siteEditor.open || !siteDraft) return;
-  syncDraftFromForm();
-  if (JSON.stringify(siteDraft) === recOriginal) { localStorage.removeItem(DRAFT_REC_KEY); return; }
-  localStorage.setItem(DRAFT_REC_KEY, JSON.stringify({ draft: siteDraft, savedAt: Date.now() }));
+function otherDraftsBanner(kind) {
+  const n = loadRecDrafts().filter((x) => (x.draft.kind || 'repair') === kind).length;
+  return n ? `<div class="restore-banner muted">📝 임시 저장된 ${KIND[kind].label} 글이 ${n}건 있어요 <button type="button" class="link-btn" data-rec-drafts>목록 보기</button></div>` : '';
 }
-function closeRecordEditor() {
+function saveRecDraft() {
+  if (!siteEditor.open || !siteDraft || !curDraftId) return;
+  syncDraftFromForm();
+  if (JSON.stringify(siteDraft) === recOriginal) { removeRecDraft(curDraftId); return; }
+  upsertRecDraft(curDraftId, siteDraft);
+}
+function closeRecordEditor(goDrafts) {
   saveRecDraft();
-  if (localStorage.getItem(DRAFT_REC_KEY)) toast('작성 중인 내용을 임시 저장했어요 · 홈에서 이어서 작성');
+  const saved = !!recDraftById(curDraftId);
+  if (saved) toast('임시 저장했어요 · 메뉴 › 임시저장글에서 이어서 작성', 2600);
   siteEditor.close();
-  if (state.view === 'home') render();
+  if (goDrafts) go('drafts');
+  else if (['home', 'menu', 'drafts'].includes(state.view)) render();
 }
 
 function updateSiteDuration() {
   const f = siteForm;
   const el = document.getElementById('siteDuration');
-  const tmp = { kind: siteDraft.kind, startDate: f.startDate.value, endDate: f.endDate.value };
+  const tmp = { kind: siteDraft.kind, startDate: f.startDate.value, endDate: f.endDate.value, repairing: siteDraft.repairing };
   if (!tmp.startDate) el.textContent = '';
   else if (tmp.endDate && tmp.endDate < tmp.startDate) el.textContent = `⚠️ ${KIND[tmp.kind].endLabel}이 ${KIND[tmp.kind].startLabel}보다 빨라요`;
   else el.textContent = siteDurationText(tmp);
+  const sb = f.querySelector('[data-stage-toggle]');
+  if (sb) {
+    const st = tmp.startDate ? siteStatus(tmp) : 'waiting';
+    sb.hidden = !['waiting', 'active'].includes(st);
+    sb.textContent = st === 'waiting' ? '🔧 수리 시작' : '⏸ 수리 취소';
+    sb.classList.toggle('go', st === 'waiting');
+    el.classList.toggle('waiting', st === 'waiting');
+    document.getElementById('stageLog').textContent = stageLogText(siteDraft);
+  }
 
   const devs = readDevicesFromForm();
   const filled = devs.filter(deviceFilled);
@@ -1545,7 +1683,7 @@ function updateSiteDuration() {
   const wc = { free: 0, paid: 0, none: 0 };
   filled.forEach((d) => wc[warrantyInfo(d, ref, siteDraft.id).state]++);
   document.getElementById('devBreakdown').innerHTML = filled.length
-    ? `${escapeHTML(breakdownText(filled, 'model', 5))} &nbsp; ${warrantyCountsHTML(wc)}` : '';
+    ? `${escapeHTML(breakdownText(filled, 'model', 5))} &nbsp; ${warrantyCountsHTML(wc)}${failSummary(filled) ? `<br>${failSummary(filled)}` : ''}` : '';
   // 제품별 무상/유상 표시 갱신
   siteForm.querySelectorAll('.device').forEach((row, i) => { row.querySelector('.w-slot').innerHTML = warrantyChip(devs[i], ref, siteDraft.id); });
   // 수리 보증 (출고일 기준)
@@ -1634,8 +1772,88 @@ siteForm.addEventListener('keydown', (ev) => {
 });
 
 // 추천 목록을 누를 때 입력칸 포커스가 빠지지 않게 (목록이 다시 그려져 클릭이 사라지는 것 방지)
-siteForm.addEventListener('pointerdown', (ev) => { if (ev.target.closest('.suggest-item')) ev.preventDefault(); });
-siteForm.addEventListener('mousedown', (ev) => { if (ev.target.closest('.suggest-item')) ev.preventDefault(); });
+siteForm.addEventListener('pointerdown', (ev) => { if (ev.target.closest('.suggest-item, .combo-item, .combo-btn')) ev.preventDefault(); });
+siteForm.addEventListener('mousedown', (ev) => { if (ev.target.closest('.suggest-item, .combo-item, .combo-btn')) ev.preventDefault(); });
+
+/* ---------- 제품명 / 카메라 제조사: 전에 등록한 값 드롭다운 ---------- */
+const COMBO_FIELDS = ['model', 'maker'];
+/** 전에 쓴 값: 최근에 쓴 순서, 같은 값은 몇 대인지 함께 */
+function valueStats(field, model) {
+  const m = new Map();
+  state.sites.forEach((s) => (s.devices || []).forEach((d) => {
+    const v = (d[field] || '').trim();
+    if (!v) return;
+    const key = v.toLowerCase();
+    const t = s.updatedAt || s.createdAt || 0;
+    const cur = m.get(key) || { v, n: 0, last: 0, withModel: 0 };
+    cur.n++; cur.last = Math.max(cur.last, t);
+    if (model && (d.model || '').trim().toLowerCase() === model) cur.withModel++;
+    m.set(key, cur);
+  }));
+  return [...m.values()].sort((a, b) => b.withModel - a.withModel || b.last - a.last || b.n - a.n);
+}
+function closeCombos(except) {
+  siteForm.querySelectorAll('.combo-list:not([hidden])').forEach((el) => { if (el !== except) el.hidden = true; });
+}
+function openCombo(inp, showAll) {
+  const field = inp.dataset.dev;
+  const list = inp.closest('.field').querySelector('.combo-list');
+  const row = inp.closest('.device');
+  const model = field === 'maker' ? row.querySelector('[data-dev=model]').value.trim().toLowerCase() : '';
+  const q = showAll ? '' : inp.value.trim().toLowerCase();
+  let items = valueStats(field, model).filter((x) => !q || x.v.toLowerCase().includes(q));
+  if (!showAll && items.length === 1 && items[0].v.toLowerCase() === q) items = []; // 이미 그대로 입력됨
+  closeCombos(list);
+  list.dataset.all = showAll ? '1' : '';
+  if (!items.length) {
+    list.innerHTML = showAll ? `<div class="combo-empty">아직 등록한 ${field === 'model' ? '제품명' : '제조사'}이 없어요</div>` : '';
+    list.hidden = !showAll;
+    return;
+  }
+  list.innerHTML = `<div class="combo-title">${field === 'model' ? '전에 쓴 제품명' : model ? '전에 쓴 제조사 · ⭐ 이 제품' : '전에 쓴 제조사'}</div>` +
+    items.slice(0, 30).map((x) => `<button type="button" class="combo-item ${x.v === inp.value.trim() ? 'on' : ''}" data-v="${escapeHTML(x.v)}">
+      <span>${x.withModel ? '⭐ ' : ''}${escapeHTML(x.v)}</span><small>${x.n}대</small></button>`).join('');
+  list.hidden = false;
+}
+siteForm.addEventListener('focusin', (ev) => {
+  if (COMBO_FIELDS.includes(ev.target.dataset?.dev)) openCombo(ev.target, !ev.target.value.trim());
+});
+siteForm.addEventListener('input', (ev) => {
+  if (COMBO_FIELDS.includes(ev.target.dataset?.dev)) openCombo(ev.target, false);
+});
+siteForm.addEventListener('focusout', (ev) => {
+  if (COMBO_FIELDS.includes(ev.target.dataset?.dev)) setTimeout(() => { if (!ev.target.closest('.field').contains(document.activeElement)) closeCombos(); }, 120);
+});
+siteForm.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && siteForm.querySelector('.combo-list:not([hidden])')) { ev.stopPropagation(); ev.preventDefault(); closeCombos(); } }, true);
+siteForm.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-combo]');
+  if (btn) {
+    const inp = btn.parentElement.querySelector('input');
+    const list = btn.closest('.field').querySelector('.combo-list');
+    if (!list.hidden && list.dataset.all === '1' && document.activeElement === inp) { list.hidden = true; return; }
+    inp.focus();
+    openCombo(inp, true);
+    return;
+  }
+  const item = ev.target.closest('.combo-item');
+  if (!item) return;
+  const field = item.closest('.field');
+  const inp = field.querySelector('input[data-dev]');
+  inp.value = item.dataset.v;
+  closeCombos();
+  // 제품명을 고르면 제조사가 비어 있을 때 그 제품에 쓰던 제조사를 자동으로 채움
+  if (inp.dataset.dev === 'model') {
+    const mk = inp.closest('.device').querySelector('[data-dev=maker]');
+    if (mk && !mk.value.trim()) {
+      const best = valueStats('maker', item.dataset.v.toLowerCase()).find((x) => x.withModel);
+      if (best) { mk.value = best.v; toast(`제조사 '${best.v}'도 함께 채웠어요`); }
+    }
+  }
+  inp.dispatchEvent(new Event('input', { bubbles: true }));
+  inp.dispatchEvent(new Event('change', { bubbles: true }));
+  closeCombos();
+  inp.blur();
+});
 
 siteForm.addEventListener('click', (ev) => {
   const t = ev.target;
@@ -1651,10 +1869,28 @@ siteForm.addEventListener('click', (ev) => {
     return;
   }
   if (t.closest('[data-rec-discard]')) {
-    localStorage.removeItem(DRAFT_REC_KEY);
-    const id = siteDraft.id, kind = siteDraft.kind;
+    if (!confirm('임시 저장된 내용을 버리고 원래대로 돌릴까요?')) return;
+    removeRecDraft(curDraftId);
+    const id = siteById(siteDraft.id) ? siteDraft.id : null, kind = siteDraft.kind;
     siteEditor.close();
     openRecordEditor(id, kind);
+    return;
+  }
+  if (t.closest('[data-rec-temp]')) {
+    saveRecDraft();
+    if (!recDraftById(curDraftId)) { toast('바뀐 내용이 없어서 임시저장할 게 없어요'); return; }
+    closeRecordEditor();
+    return;
+  }
+  if (t.closest('[data-rec-drafts]')) { closeRecordEditor(true); return; }
+  if (t.closest('[data-stage-toggle]')) {
+    const on = !siteDraft.repairing;
+    if (!on && !confirm('수리를 취소하고 \'입고됨 · 수리 대기\' 상태로 돌릴까요?\n(입력한 내용은 그대로 남아요)')) return;
+    syncDraftFromForm();
+    setRepairing(siteDraft, on);
+    updateSiteDuration();
+    saveRecDraft();
+    toast(on ? '수리 시작 · 저장을 누르면 반영돼요' : '수리 대기로 바꿨어요 · 저장을 누르면 반영돼요', 2400);
     return;
   }
   if (t.closest('[data-site-finish]')) {
@@ -1698,9 +1934,43 @@ siteForm.addEventListener('click', (ev) => {
   // 부품 교체
   const rpOpen = t.closest('[data-dev-replace]');
   if (rpOpen) {
-    const panel = rpOpen.closest('.device').querySelector('.replace-panel');
-    panel.hidden = !panel.hidden;
-    if (!panel.hidden) panel.querySelector('[data-rp=serial]').focus();
+    const row = rpOpen.closest('.device');
+    const panel = row.querySelector('.replace-panel');
+    const part = rpOpen.dataset.part;
+    const same = !panel.hidden && panel.querySelector('[data-rp=part]').value === part;
+    panel.hidden = same;
+    if (!panel.hidden) {
+      panel.querySelector('[data-rp=part]').value = part;
+      const cur = row.querySelector(`[data-dev=${part}]`).value.trim();
+      panel.querySelector('.rp-title').textContent = `🔁 ${PART_LABEL[part]} 교체${cur ? ` · 지금 ${cur}` : ''}`;
+      panel.querySelector('[data-rp=serial]').placeholder = `새 ${PART_LABEL[part]} 시리얼`;
+      panel.querySelector('[data-rp=serial]').focus();
+    }
+    return;
+  }
+  const fail = t.closest('[data-dev-fail]');
+  if (fail) {
+    syncDraftFromForm();
+    const d = siteDraft.devices[Number(fail.dataset.devFail)];
+    if (d.failed) {
+      if (!confirm('수리 불가 판정을 취소할까요?\n(적어 둔 사유와 처리 내용도 지워져요)')) return;
+      Object.assign(d, { failed: false, failDate: '', failReason: '', failDisp: '' });
+      rerenderDevices(false);
+    } else {
+      Object.assign(d, { failed: true, failDate: d.failDate || todayKey(), failDisp: d.failDisp || '' });
+      rerenderDevices(false);
+      siteForm.querySelector(`.device[data-idx="${fail.dataset.devFail}"] [data-dev=failReason]`)?.focus();
+      toast('수리 불가로 표시했어요 · 사유와 제품 처리를 적어 주세요', 2600);
+    }
+    return;
+  }
+  const unk = t.closest('[data-open-unknown]');
+  if (unk) {
+    syncDraftFromForm();
+    const d = siteDraft.devices[Number(unk.dataset.openUnknown)];
+    d.openUnknown = !d.openUnknown;
+    if (d.openUnknown) d.openDate = '';
+    rerenderDevices(false);
     return;
   }
   if (t.closest('[data-rp-cancel]')) { t.closest('.replace-panel').hidden = true; return; }
@@ -1739,7 +2009,8 @@ siteForm.addEventListener('click', (ev) => {
     state.sites = state.sites.filter((s) => s.id !== siteDraft.id);
     Object.values(state.entries).forEach((e) => { if (e.siteIds) e.siteIds = e.siteIds.filter((x) => x !== siteDraft.id); });
     saveSites(); saveEntries();
-    localStorage.removeItem(DRAFT_REC_KEY);
+    const delId = siteDraft.id;
+    storeRecDrafts(loadRecDrafts().filter((x) => x.did !== curDraftId && x.draft.id !== delId));
     siteEditor.close();
     render();
     toast('삭제했어요');
@@ -1769,7 +2040,7 @@ siteForm.addEventListener('submit', (ev) => {
   rec.updatedAt = Date.now();
   saveSites();
   const ct = upsertContactFromRecord(rec);
-  localStorage.removeItem(DRAFT_REC_KEY);
+  removeRecDraft(curDraftId);
   siteEditor.close();
   if (state.view === 'calendar') state.month = startOfMonth(fromKey(rec.startDate));
   render();
@@ -1844,24 +2115,24 @@ function exportCSV() {
 function exportRecordsCSV(kind) {
   const k = KIND[kind];
   const isRep = kind === 'repair';
-  const head = [k.nameLabel, k.addrLabel, k.mgrLabel, '연락처', '이메일', k.startLabel, k.endLabel, '상태', '기간(일)', '총 대수', '제품번호', '제품명', '카메라 제조사', '카메라 S/N', '라우터 S/N'];
+  const head = [k.nameLabel, k.addrLabel, k.mgrLabel, '연락처', '이메일', ...(isRep ? ['NVR FEN'] : []), k.startLabel, k.endLabel, '상태', '기간(일)', '총 대수', '제품번호', '제품명', '카메라 제조사', '카메라 IP', '카메라 S/N', '라우터 S/N'];
   if (!isRep) head.push('유심 번호');
   head.push('라우터 개통일', '무상 종료일', '무상/유상');
-  if (isRep) head.push('수리 보증 종료일', '증상/수리 내용');
+  if (isRep) head.push('수리 보증 종료일', '증상/수리 내용', '수리 불가', '불가 판정일', '불가 사유', '불가 제품 처리');
   head.push('부품 교체 이력', '메모');
   const rows = [head];
   const wLabel = { free: '무상', paid: '유상', none: '개통일 미입력' };
   sitesOfKind(kind).sort((a, b) => a.startDate.localeCompare(b.startDate)).forEach((s) => {
     const devs = siteDevices(s);
-    const base = [s.name, s.address, s.manager, s.phone, s.email || '', s.startDate, s.endDate, k.status[siteStatus(s)], siteDays(s), devs.length];
+    const base = [s.name, s.address, s.manager, s.phone, s.email || '', ...(isRep ? [s.nvrFen || ''] : []), s.startDate, s.endDate, k.status[siteStatus(s)], siteDays(s), devs.length];
     if (!devs.length) rows.push([...base, ...Array(head.length - base.length - 1).fill(''), s.memo]);
     devs.forEach((d, i) => {
       const w = warrantyInfo(d, warrantyRef(s), s.id);
       const hist = (d.history || []).map((h) => `${h.date} ${PART_LABEL[h.part]} ${h.from || '(없음)'}→${h.to}${h.reason ? ` (${h.reason})` : ''}`).join(' / ');
-      const row = [...base, i + 1, d.model, d.maker, d.camera, d.router];
+      const row = [...base, i + 1, d.model, d.maker, d.cameraIp || '', d.camera, d.router];
       if (!isRep) row.push(d.usim);
-      row.push(d.openDate, w.end || '', w.why === 'repair' ? '무상(수리보증)' : wLabel[w.state]);
-      if (isRep) row.push(s.endDate ? repairWarrantyEnd(s.endDate) : '', d.note);
+      row.push(d.openDate || (d.openUnknown ? '모름' : ''), w.end || '', w.why === 'repair' ? '무상(수리보증)' : wLabel[w.state]);
+      if (isRep) row.push(s.endDate ? repairWarrantyEnd(s.endDate) : '', d.note, d.failed ? '수리 불가' : '', d.failed ? d.failDate : '', d.failed ? d.failReason : '', d.failed ? FAIL_DISP[d.failDisp || ''] : '');
       row.push(hist, i === 0 ? s.memo : '');
       rows.push(row);
     });
@@ -1978,7 +2249,7 @@ function applyBackup(mode) {
     });
     state.contacts = [...cById.values()];
   }
-  migrateContacts();
+  migrateSites(); migrateContacts();
   saveEntries(); saveSites(); saveContacts(); saveSettings();
   pendingBackup = null;
   backupSheet.close();
@@ -2004,10 +2275,35 @@ viewEl.addEventListener('click', (ev) => {
     go(g.dataset.go);
     return;
   }
+  const stg = ev.target.closest('[data-stage]');
+  if (stg) {
+    const s = siteById(stg.dataset.stage);
+    const on = stg.dataset.on === '1';
+    if (!s) return;
+    if (!on && !confirm(`'${s.name}' 수리를 취소하고 입고(수리 대기) 상태로 돌릴까요?\n나중에 다시 '수리 시작'을 누르면 돼요.`)) return;
+    setRepairing(s, on);
+    s.updatedAt = Date.now();
+    saveSites();
+    render();
+    toast(on ? `'${s.name}' 수리 시작` : `'${s.name}' 수리 대기로 바꿨어요`);
+    return;
+  }
   const site = ev.target.closest('[data-site]');
   if (site) { openRecordEditor(site.dataset.site); return; }
   const ctc = ev.target.closest('[data-contact]');
   if (ctc) { openContactEditor(ctc.dataset.contact); return; }
+  const dop = ev.target.closest('[data-draft-open]');
+  if (dop) { const x = recDraftById(dop.dataset.draftOpen); if (x) openRecordEditor(null, null, null, x.did); else render(); return; }
+  const ddel = ev.target.closest('[data-draft-del]');
+  if (ddel) {
+    const did = ddel.dataset.draftDel;
+    const x = did === 'entry' ? null : recDraftById(did);
+    const name = did === 'entry' ? '업무일지' : `'${x?.draft.name || '(이름 없음)'}'`;
+    if (!confirm(`${name} 임시저장글을 삭제할까요?`)) return;
+    if (did === 'entry') localStorage.removeItem(DRAFT_ENTRY_KEY); else removeRecDraft(did);
+    render(); toast('임시저장글을 삭제했어요');
+    return;
+  }
   const entry = ev.target.closest('[data-entry]');
   if (entry) { openEditor(entry.dataset.entry); return; }
   const day = ev.target.closest('.cal-day[data-date]');
@@ -2031,7 +2327,9 @@ viewEl.addEventListener('click', (ev) => {
     case 'new-production': openRecordEditor(null, 'production'); break;
     case 'write-today': case 'edit-today': openEditor(todayKey()); break;
     case 'edit-yesterday': openEditor(addDaysKey(todayKey(), -1)); break;
-    case 'resume-record': { const dr = loadJSON(DRAFT_REC_KEY, null); if (dr?.draft) openRecordEditor(dr.draft.id, dr.draft.kind); break; }
+    case 'drafts-clear':
+      if (confirm('임시저장글을 모두 삭제할까요? 되돌릴 수 없어요.')) { storeRecDrafts([]); localStorage.removeItem(DRAFT_ENTRY_KEY); render(); toast('임시저장글을 모두 삭제했어요'); }
+      break;
     case 'resume-entry': { const dr = loadJSON(DRAFT_ENTRY_KEY, null); if (dr?.key) openEditor(dr.key); break; }
     case 'clock-in': clockIn(); break;
     case 'clock-out': clockOut(); break;
@@ -2116,6 +2414,115 @@ document.addEventListener('visibilitychange', () => {
   if (!anyDialogOpen()) render();
 });
 window.addEventListener('pagehide', () => { saveRecDraft(); saveEntryDraft(); });
+
+/* =========================================================
+ * 입력 도우미: 연락처 하이픈 자동, 날짜 숫자 입력(260101 → 2026.01.01) + 달력
+ * ========================================================= */
+function formatPhone(v) {
+  const d = String(v).replace(/\D/g, '').slice(0, 11);
+  if (!d) return '';
+  if (/^(15|16|18)\d{2}/.test(d) && d.length <= 8) return d.length > 4 ? `${d.slice(0, 4)}-${d.slice(4)}` : d; // 1588-0000
+  if (d.startsWith('02')) {
+    if (d.length <= 2) return d;
+    if (d.length <= 5) return `${d.slice(0, 2)}-${d.slice(2)}`;
+    if (d.length <= 9) return `${d.slice(0, 2)}-${d.slice(2, d.length - 4)}-${d.slice(-4)}`;
+    return `${d.slice(0, 2)}-${d.slice(2, 6)}-${d.slice(6, 10)}`;
+  }
+  if (d.length <= 3) return d;
+  if (d.length <= 6) return `${d.slice(0, 3)}-${d.slice(3)}`;
+  if (d.length <= 10) return `${d.slice(0, 3)}-${d.slice(3, d.length - 4)}-${d.slice(-4)}`;
+  return `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}`;
+}
+document.addEventListener('input', (ev) => {
+  const el = ev.target;
+  if (!(el instanceof HTMLInputElement) || el.type !== 'tel' || ev.isComposing) return;
+  const atEnd = el.selectionStart === el.value.length;
+  const f = formatPhone(el.value);
+  if (f !== el.value) {
+    el.value = f;
+    if (atEnd) el.setSelectionRange(f.length, f.length);
+  }
+}, true);
+
+const nativeValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+function dotDate(k) { return k ? k.replaceAll('-', '.') : ''; }
+/** 260101 / 20260101 / 2026.1.1 → '2026-01-01' (잘못된 날짜면 null) */
+function parseDateText(t) {
+  const str = String(t).trim();
+  let y, m, d;
+  const parts = str.split(/[.\-/\s]+/).filter(Boolean);
+  if (parts.length === 3) [y, m, d] = parts.map(Number);
+  else {
+    const n = str.replace(/\D/g, '');
+    if (n.length === 6) { y = +n.slice(0, 2); m = +n.slice(2, 4); d = +n.slice(4, 6); }
+    else if (n.length === 8) { y = +n.slice(0, 4); m = +n.slice(4, 6); d = +n.slice(6, 8); }
+    else return null;
+  }
+  if (y < 100) y += 2000;
+  const dt = new Date(y, m - 1, d);
+  if (!(y >= 1990 && y <= 2100) || dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+  return toKey(dt);
+}
+function enhanceDate(inp) {
+  if (inp.dataset.enh) return;
+  inp.dataset.enh = '1';
+  const wrap = document.createElement('span');
+  wrap.className = 'date-wrap';
+  const txt = document.createElement('input');
+  Object.assign(txt, { type: 'text', inputMode: 'numeric', className: 'date-text', placeholder: '예) 260101', autocomplete: 'off', enterKeyHint: 'next' });
+  txt.required = inp.required;
+  inp.required = false;
+  const btn = document.createElement('span');
+  btn.className = 'date-btn';
+  btn.textContent = '📅';
+  inp.parentNode.insertBefore(wrap, inp);
+  wrap.append(txt, btn, inp);
+  inp.classList.add('date-native');
+  inp.tabIndex = -1;
+  Object.defineProperty(inp, 'value', {
+    configurable: true,
+    get() { return nativeValue.get.call(this); },
+    set(v) { nativeValue.set.call(this, v); txt.value = dotDate(nativeValue.get.call(this)); },
+  });
+  txt.value = dotDate(inp.value);
+  const commit = (k) => {
+    if (inp.value === k) { txt.value = dotDate(k); return; }
+    inp.value = k;
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  // 누르면 칸을 비워서 바로 숫자 입력 (아무것도 안 쓰고 나가면 원래 날짜로 되돌림)
+  let before = '';
+  txt.addEventListener('focus', () => {
+    before = inp.value;
+    txt.placeholder = before ? `${dotDate(before)} → 예) 260101` : '예) 260101';
+    txt.value = '';
+  });
+  txt.addEventListener('input', () => {
+    const n = txt.value.replace(/\D/g, '');
+    if ((n.length === 6 && !/[.\-/]/.test(txt.value)) || n.length === 8) {
+      const k = parseDateText(txt.value);
+      if (k) commit(k);
+    }
+  });
+  txt.addEventListener('blur', () => {
+    const v = txt.value.trim();
+    txt.placeholder = '예) 260101';
+    if (!v) { txt.value = dotDate(inp.value); return; }
+    const k = parseDateText(v);
+    if (k) commit(k);
+    else { txt.value = dotDate(inp.value); toast('날짜는 260101 처럼 6자리 숫자로 입력하세요'); }
+  });
+  txt.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); txt.blur(); } });
+  // 달력 아이콘: 진짜 날짜 칸이 아이콘 위에 투명하게 겹쳐 있어서 누르면 달력이 열림
+  inp.addEventListener('click', () => { try { inp.showPicker(); } catch {} });
+  inp.addEventListener('input', () => { txt.value = dotDate(inp.value); });
+  inp.addEventListener('change', () => { txt.value = dotDate(inp.value); });
+  if (inp.disabled) txt.disabled = true;
+}
+function enhanceDates(root = document) { root.querySelectorAll('input[type=date]:not([data-enh])').forEach(enhanceDate); }
+new MutationObserver(() => enhanceDates()).observe(document.body, { childList: true, subtree: true });
+enhanceDates();
 
 render();
 

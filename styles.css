@@ -709,3 +709,68 @@ button.bk-row.ct-rec { width: 100%; background: none; border: 0; border-top: 1px
 .ct-kind.production { background: #efe6ff; color: #6b3fd1; }
 .ct-last { display: flex; flex-direction: column; padding: 10px 12px; margin: 4px 0 8px; border-radius: 12px; border: 1px solid var(--line); font-weight: 700; color: var(--blue-700); font-size: 0.9rem; }
 .ct-last small { font-weight: 400; color: var(--muted); margin-top: 2px; }
+
+/* ---------- v10: 임시저장글 ---------- */
+.draft-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.draft-head h3 { margin: 0; }
+.draft-head h3 small { font-weight: 600; color: var(--muted); font-size: 0.8rem; margin-left: 4px; }
+.draft-row > div:first-child { min-width: 0; }
+.draft-row b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.draft-btns { display: flex; gap: 6px; flex: none; }
+.draft-btns .btn { padding: 8px 12px; }
+.draft-card.plain { border: 1px solid var(--line); background: var(--card, #fff); }
+.draft-card.plain h3 { color: var(--navy); }
+.restore-banner.muted { background: #f4f8ff; border-color: #cfe0ff; color: var(--navy); }
+.menu-badge { display: inline-block; min-width: 20px; padding: 1px 7px; margin-left: 4px; border-radius: 999px; background: #ff9f1a; color: #fff; font-size: 0.75rem; text-align: center; vertical-align: 1px; }
+
+/* ---------- v11: 입력 도우미, 부품별 교체, 수리 불가 ---------- */
+.field > span.field-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 22px; }
+.mini-btn { flex: none; border: 1px solid var(--blue-100, #d6e6ff); background: #fff; color: var(--blue-600); font-size: 0.72rem; font-weight: 800; border-radius: 999px; padding: 2px 8px; cursor: pointer; white-space: nowrap; }
+.mini-btn:active { transform: scale(0.96); }
+.mini-btn.on { background: var(--blue-600); border-color: var(--blue-600); color: #fff; }
+.unknown-box { color: var(--muted) !important; background: #eef1f6 !important; font-weight: 700; }
+
+.date-wrap { position: relative; display: block; }
+.field .date-wrap input.date-text { width: 100%; padding-right: 46px; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+.date-btn { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 38px; height: 38px; display: grid; place-items: center; border-radius: 10px; background: var(--blue-50); font-size: 1.05rem; pointer-events: none; }
+.field .date-wrap input.date-native { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 38px; height: 38px; min-width: 0; padding: 0; margin: 0; border: 0; opacity: 0; cursor: pointer; }
+.date-wrap input.date-native::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; cursor: pointer; }
+
+.device.failed { background: #fff3f4; box-shadow: inset 0 0 0 1.5px #ffc2cc; }
+.w-chip.fail { background: #d2365a; color: #fff; }
+.fail-panel { background: #fff; border: 1.5px dashed #ffb3c0; border-radius: 12px; padding: 10px 12px 2px; margin-bottom: 10px; }
+.fail-panel > b { display: block; color: #d2365a; margin-bottom: 8px; font-size: 0.9rem; }
+.replace-panel .rp-title { display: block; margin-bottom: 8px; color: var(--navy); }
+.field > span.field-head > i { font-style: normal; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.field .date-wrap input.date-text { padding-left: 10px; padding-right: 40px; }
+.date-btn, .field .date-wrap input.date-native { width: 34px; height: 34px; right: 3px; }
+.field > span.field-head { flex-wrap: wrap; justify-content: flex-start; row-gap: 4px; }
+.field > span.field-head > i { overflow: visible; text-overflow: clip; margin-right: auto; }
+.serial-row .field { justify-content: flex-end; }
+
+/* ---------- v12: 입고 → 수리 시작 / 취소 ---------- */
+.duration-btns { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.stage-chip.go { background: var(--blue-600); color: #fff; border-color: var(--blue-600); }
+#siteDuration.waiting { color: #b07000; }
+.stage-log:empty { display: none; }
+.stage-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); }
+.stage-pill { font-size: 0.8rem; font-weight: 800; padding: 3px 10px; border-radius: 999px; }
+.stage-pill.waiting { background: #fff4dc; color: #b07000; }
+.stage-pill.active { background: var(--blue-50); color: var(--blue-600); }
+.stage-btn { padding: 7px 14px; font-size: 0.85rem; }
+.days-badge.waiting { background: #ffb020; }
+
+/* ---------- v13: 제품명 / 제조사 드롭다운 ---------- */
+.serial-row .field { position: relative; }
+.combo { position: relative; display: block; }
+.field .combo input { width: 100%; padding-right: 36px; }
+.combo-btn { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); width: 32px; height: 34px; border: 0; border-radius: 9px; background: var(--blue-50); color: var(--blue-600); font-size: 0.9rem; font-weight: 900; cursor: pointer; }
+.combo-list { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% - 4px); max-height: 240px; overflow-y: auto; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 28px rgba(20, 60, 120, 0.18); padding: 4px; animation: fadeUp 0.15s ease both; }
+.serial-row .field:nth-child(even) .combo-list { left: auto; right: 0; min-width: 100%; }
+.combo-title { font-size: 0.72rem; font-weight: 800; color: var(--muted); padding: 6px 8px 4px; }
+.combo-item { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 8px; border: 0; background: none; text-align: left; padding: 10px 8px; border-radius: 8px; font-size: 0.92rem; color: var(--navy); cursor: pointer; }
+.combo-item + .combo-item { border-top: 1px solid #f0f4fa; }
+.combo-item:active, .combo-item.on { background: var(--blue-50); }
+.combo-item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.combo-item small { flex: none; font-size: 0.72rem; color: var(--muted); }
+.combo-empty { padding: 10px 8px; font-size: 0.82rem; color: var(--muted); }
