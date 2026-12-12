@@ -14,6 +14,7 @@ const SITES_KEY = 'worklog.sites.v1';
 const SETTINGS_KEY = 'worklog.settings.v1';
 const DRAFT_REC_KEY = 'worklog.draft.record';
 const DRAFT_ENTRY_KEY = 'worklog.draft.entry';
+const DRAFTS_KEY = 'worklog.drafts.v1'; // 수리·생산 임시저장글 여러 건
 const LAST_BACKUP_KEY = 'worklog.lastBackup';
 const CONTACTS_KEY = 'worklog.contacts.v1';
 
@@ -322,8 +323,8 @@ function priorRecordsHTML(dev, excludeId) {
  * 화면 (Views)
  * ========================================================= */
 const viewEl = document.getElementById('view');
-const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', menu: 'menu', logs: 'menu', stats: 'menu', settings: 'menu', contacts: 'menu' };
-const TITLE_OF = { home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', menu: '메뉴', logs: '업무일지 목록', stats: '통계', settings: '설정 · 백업', contacts: '거래처 · 담당자' };
+const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', menu: 'menu', logs: 'menu', stats: 'menu', settings: 'menu', contacts: 'menu', drafts: 'menu' };
+const TITLE_OF = { home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', menu: '메뉴', logs: '업무일지 목록', stats: '통계', settings: '설정 · 백업', contacts: '거래처 · 담당자', drafts: '임시저장글' };
 let lastView = null;
 let enterTimer;
 
@@ -335,7 +336,7 @@ function render() {
   document.getElementById('pageTitle').textContent = TITLE_OF[state.view];
   ({
     home: renderHome, calendar: renderCalendar, repair: () => renderRecords('repair'), production: () => renderRecords('production'),
-    menu: renderMenu, logs: renderLogs, stats: renderStats, settings: renderSettings, contacts: renderContacts,
+    menu: renderMenu, logs: renderLogs, stats: renderStats, settings: renderSettings, contacts: renderContacts, drafts: renderDrafts,
   })[state.view]();
   if (animate) {
     viewEl.classList.remove('enter');
@@ -386,19 +387,85 @@ function todayCardHTML() {
     </section>`;
 }
 
+/* ---------- 임시저장글 (수리·생산 여러 건) ---------- */
+function loadRecDrafts() {
+  let list = loadJSON(DRAFTS_KEY, null);
+  if (!Array.isArray(list)) {
+    list = [];
+    const old = loadJSON(DRAFT_REC_KEY, null); // 예전 버전(1건만 저장) 옮기기
+    if (old?.draft) list.push({ did: uid(), savedAt: old.savedAt || Date.now(), draft: old.draft });
+    localStorage.removeItem(DRAFT_REC_KEY);
+    storeRecDrafts(list);
+  }
+  return list.filter((x) => x && x.draft).sort((a, b) => b.savedAt - a.savedAt);
+}
+function storeRecDrafts(list) { localStorage.setItem(DRAFTS_KEY, JSON.stringify(list)); }
+function recDraftById(did) { return did ? loadRecDrafts().find((x) => x.did === did) || null : null; }
+function removeRecDraft(did) { storeRecDrafts(loadRecDrafts().filter((x) => x.did !== did)); }
+function upsertRecDraft(did, draft) {
+  const list = loadRecDrafts().filter((x) => x.did !== did);
+  list.unshift({ did, savedAt: Date.now(), draft });
+  storeRecDrafts(list);
+}
+function entryDraft() { const ed = loadJSON(DRAFT_ENTRY_KEY, null); return ed?.key ? ed : null; }
+function draftCount() { return loadRecDrafts().length + (entryDraft() ? 1 : 0); }
+
+function recDraftRowHTML(x, withDelete) {
+  const d = x.draft;
+  const k = KIND[d.kind || 'repair'];
+  const editing = d.id && siteById(d.id);
+  const n = (d.devices || []).filter(deviceFilled).length;
+  const bits = [editing ? '기존 기록 수정' : `새 ${k.label}`, d.manager, `제품 ${n}대`, timeAgo(x.savedAt)].filter(Boolean);
+  return `<div class="draft-row">
+    <div><b>${k.icon} ${escapeHTML(d.name || '(이름 없음)')}</b><span>${escapeHTML(bits.join(' · '))}</span></div>
+    <div class="draft-btns">
+      ${withDelete ? `<button class="btn btn-ghost" data-draft-del="${x.did}">삭제</button>` : ''}
+      <button class="btn btn-primary" data-draft-open="${x.did}">이어서</button>
+    </div>
+  </div>`;
+}
+function entryDraftRowHTML(ed, withDelete) {
+  return `<div class="draft-row">
+    <div><b>📒 ${fmtDateKo(ed.key)} 일지</b><span>${timeAgo(ed.savedAt)}</span></div>
+    <div class="draft-btns">
+      ${withDelete ? '<button class="btn btn-ghost" data-draft-del="entry">삭제</button>' : ''}
+      <button class="btn btn-primary" data-action="resume-entry">이어서</button>
+    </div>
+  </div>`;
+}
 function draftsCardHTML() {
-  const rd = loadJSON(DRAFT_REC_KEY, null);
-  const ed = loadJSON(DRAFT_ENTRY_KEY, null);
-  if (!rd && !ed) return '';
+  const recs = loadRecDrafts();
+  const ed = entryDraft();
+  const total = recs.length + (ed ? 1 : 0);
+  if (!total) return '';
   const rows = [];
-  if (rd?.draft) {
-    const k = KIND[rd.draft.kind || 'repair'];
-    rows.push(`<div class="draft-row"><div><b>${k.icon} ${escapeHTML(rd.draft.name || '(이름 없음)')}</b><span>${k.label} · 제품 ${(rd.draft.devices || []).filter(deviceFilled).length}대 · ${timeAgo(rd.savedAt)}</span></div><button class="btn btn-primary" data-action="resume-record">이어서 작성</button></div>`);
-  }
-  if (ed?.key) {
-    rows.push(`<div class="draft-row"><div><b>📒 ${fmtDateKo(ed.key)} 일지</b><span>${timeAgo(ed.savedAt)}</span></div><button class="btn btn-primary" data-action="resume-entry">이어서 작성</button></div>`);
-  }
-  return `<section class="card draft-card"><h3>📝 작성 중이던 내용 (임시 저장됨)</h3>${rows.join('')}</section>`;
+  if (ed) rows.push(entryDraftRowHTML(ed, false));
+  recs.slice(0, ed ? 2 : 3).forEach((x) => rows.push(recDraftRowHTML(x, false)));
+  return `<section class="card draft-card">
+    <div class="draft-head"><h3>📝 임시저장글 ${total}건</h3><button class="link-btn" data-go="drafts">모두 보기 ›</button></div>
+    ${rows.join('')}
+  </section>`;
+}
+
+function renderDrafts() {
+  const recs = loadRecDrafts();
+  const ed = entryDraft();
+  const group = (kind) => {
+    const k = KIND[kind];
+    const list = recs.filter((x) => (x.draft.kind || 'repair') === kind);
+    return `<section class="card draft-card plain">
+      <div class="draft-head"><h3>${k.icon} ${k.label} 임시저장 <small>${list.length}건</small></h3>
+        <button class="link-btn" data-action="new-${kind}">＋ 새 ${k.label}</button></div>
+      ${list.length ? list.map((x) => recDraftRowHTML(x, true)).join('') : `<p class="hint" style="margin:6px 0">임시 저장된 ${k.label} 글이 없어요.</p>`}
+    </section>`;
+  };
+  viewEl.innerHTML = `
+    ${subHead('임시저장글')}
+    <p class="hint">수리·생산을 작성하다 닫거나 <b>임시저장</b> 버튼을 누르면 여기에 보관돼요. 여러 건을 따로 저장해 두고 나중에 이어서 쓸 수 있어요.</p>
+    ${group('repair')}
+    ${group('production')}
+    ${ed ? `<section class="card draft-card plain"><div class="draft-head"><h3>📒 업무일지 임시저장 <small>1건</small></h3></div>${entryDraftRowHTML(ed, true)}</section>` : ''}
+    ${recs.length + (ed ? 1 : 0) > 1 ? '<button class="btn btn-danger btn-block" data-action="drafts-clear">임시저장글 모두 삭제</button>' : ''}`;
 }
 function backupReminderHTML() {
   const has = state.sites.length || Object.keys(state.entries).length;
@@ -715,6 +782,7 @@ function renderMenu() {
     </button>`;
   viewEl.innerHTML = `
     <section class="card menu-list">
+      ${item('drafts', '📝', `임시저장글${draftCount() ? ` <span class="menu-badge">${draftCount()}</span>` : ''}`, `수리 ${loadRecDrafts().filter((x) => (x.draft.kind || 'repair') === 'repair').length}건 · 생산 ${loadRecDrafts().filter((x) => x.draft.kind === 'production').length}건 · 작성 중이던 글 이어쓰기`)}
       ${item('contacts', '📇', '거래처 · 담당자', `수리 ${state.contacts.filter((c) => c.kind === 'repair').length}곳 · 생산 ${state.contacts.filter((c) => c.kind === 'production').length}곳 · 마지막 수리일, 연락처, 이메일`)}
       ${item('logs', '📒', '업무일지', '날짜별 일지 목록과 검색')}
       ${item('stats', '📊', '통계', '근무시간, 수리·생산 현황, 무상/유상')}
@@ -1041,7 +1109,7 @@ function renderSettings() {
 /* =========================================================
  * 출퇴근
  * ========================================================= */
-function hasDrafts() { return !!(localStorage.getItem(DRAFT_REC_KEY) || localStorage.getItem(DRAFT_ENTRY_KEY)); }
+function hasDrafts() { return draftCount() > 0; }
 function clockIn() {
   const t = nowHM();
   upsertEntry(todayKey(), { start: t, end: '' });
@@ -1188,6 +1256,7 @@ const siteEditor = document.getElementById('siteEditor');
 const siteForm = document.getElementById('siteForm');
 let siteDraft = null;
 let recOriginal = '';
+let curDraftId = null;
 
 function normalizeRecord(r) {
   const kind = r.kind || 'repair';
@@ -1200,34 +1269,29 @@ function normalizeRecord(r) {
  * @param kind 'repair' | 'production' (새로 만들 때)
  * @param startDate 새로 만들 때 기본 날짜
  */
-function openRecordEditor(id, kind, startDate) {
+function openRecordEditor(id, kind, startDate, did) {
+  // did: 임시저장글 id (임시저장글에서 이어서 쓸 때)
+  let dr = did ? recDraftById(did) : null;
+  if (!dr && id) dr = loadRecDrafts().find((x) => x.draft.id === id) || null; // 기존 기록 수정 중이던 임시저장
+  if (dr) { id = dr.draft.id || null; kind = dr.draft.kind || 'repair'; }
   const existing = id ? siteById(id) : null;
   kind = existing ? existing.kind : (kind || 'repair');
-
-  const dr = loadJSON(DRAFT_REC_KEY, null);
-  const draftMatches = dr?.draft && (dr.draft.id || null) === (id || null) && (id || dr.draft.kind === kind);
-  if (dr?.draft && !draftMatches) {
-    const k = KIND[dr.draft.kind || 'repair'];
-    if (confirm(`임시 저장된 ${k.label} 작성 내용 '${dr.draft.name || '(이름 없음)'}'이(가) 있어요.\n\n[확인] 그 내용 이어서 작성\n[취소] 임시 저장 버리고 새로 열기`)) {
-      return openRecordEditor(dr.draft.id, dr.draft.kind);
-    }
-    localStorage.removeItem(DRAFT_REC_KEY);
-  }
+  curDraftId = dr ? dr.did : uid();
 
   const base = existing
     ? normalizeRecord(JSON.parse(JSON.stringify(existing)))
-    : normalizeRecord({ id: null, kind, name: '', address: '', manager: '', phone: '', startDate: startDate || todayKey(), endDate: '', memo: '', color: nextSiteColor(), devices: [] });
+    : normalizeRecord({ id: dr ? id : null, kind, name: '', address: '', manager: '', phone: '', startDate: startDate || todayKey(), endDate: '', memo: '', color: nextSiteColor(), devices: [] });
   siteDraft = base;
   renderSiteForm(false);
   syncDraftFromForm();
   recOriginal = JSON.stringify(siteDraft);
 
-  if (draftMatches) {
+  if (dr) {
     siteDraft = normalizeRecord(dr.draft);
     renderSiteForm(true);
   }
   siteEditor.showModal();
-  if (!existing && !draftMatches) siteForm.manager.focus();
+  if (!existing && !dr) siteForm.manager.focus();
 }
 
 function deviceHTML(d, i, kind, refKey) {
@@ -1293,6 +1357,7 @@ function renderSiteForm(restored) {
       <button type="button" class="icon-btn" data-site-close aria-label="닫기">✕</button>
     </div>
     ${restored ? `<div class="restore-banner">📝 임시 저장된 내용을 불러왔어요 <button type="button" class="link-btn" data-rec-discard>원래대로</button></div>` : ''}
+    ${!restored && isNew ? otherDraftsBanner(d.kind) : ''}
 
     <div class="setting-row">
       <label class="field"><span>${k.mgrLabel}</span><input name="manager" value="${escapeHTML(d.manager)}" placeholder="이름 입력 → 자동 입력" autocomplete="off" /></label>
@@ -1336,9 +1401,10 @@ function renderSiteForm(restored) {
 
     <label class="field"><span>메모</span><textarea name="memo" rows="3" placeholder="${k.memoPh}">${escapeHTML(d.memo)}</textarea></label>
 
-    <p class="hint autosave-hint">✍️ 입력하는 내용은 자동으로 임시 저장돼요. 저장 버튼을 누르기 전에 닫아도 홈에서 이어서 쓸 수 있어요.</p>
+    <p class="hint autosave-hint">✍️ 입력하는 내용은 자동으로 임시 저장돼요. 다 못 썼으면 <b>임시저장</b>을 누르세요. 메뉴 › 임시저장글에서 이어서 쓸 수 있어요.</p>
     <div class="sheet-actions">
-      ${isNew ? '<span></span>' : '<button type="button" class="btn btn-danger" data-site-delete>삭제</button>'}
+      ${isNew ? '' : '<button type="button" class="btn btn-danger" data-site-delete>삭제</button>'}
+      <button type="button" class="btn btn-ghost" data-rec-temp>임시저장</button>
       <button type="submit" class="btn btn-primary">저장</button>
     </div>`;
   updateSiteDuration();
@@ -1517,17 +1583,23 @@ function syncDraftFromForm() {
   });
   siteDraft.devices = readDevicesFromForm();
 }
-function saveRecDraft() {
-  if (!siteEditor.open || !siteDraft) return;
-  syncDraftFromForm();
-  if (JSON.stringify(siteDraft) === recOriginal) { localStorage.removeItem(DRAFT_REC_KEY); return; }
-  localStorage.setItem(DRAFT_REC_KEY, JSON.stringify({ draft: siteDraft, savedAt: Date.now() }));
+function otherDraftsBanner(kind) {
+  const n = loadRecDrafts().filter((x) => (x.draft.kind || 'repair') === kind).length;
+  return n ? `<div class="restore-banner muted">📝 임시 저장된 ${KIND[kind].label} 글이 ${n}건 있어요 <button type="button" class="link-btn" data-rec-drafts>목록 보기</button></div>` : '';
 }
-function closeRecordEditor() {
+function saveRecDraft() {
+  if (!siteEditor.open || !siteDraft || !curDraftId) return;
+  syncDraftFromForm();
+  if (JSON.stringify(siteDraft) === recOriginal) { removeRecDraft(curDraftId); return; }
+  upsertRecDraft(curDraftId, siteDraft);
+}
+function closeRecordEditor(goDrafts) {
   saveRecDraft();
-  if (localStorage.getItem(DRAFT_REC_KEY)) toast('작성 중인 내용을 임시 저장했어요 · 홈에서 이어서 작성');
+  const saved = !!recDraftById(curDraftId);
+  if (saved) toast('임시 저장했어요 · 메뉴 › 임시저장글에서 이어서 작성', 2600);
   siteEditor.close();
-  if (state.view === 'home') render();
+  if (goDrafts) go('drafts');
+  else if (['home', 'menu', 'drafts'].includes(state.view)) render();
 }
 
 function updateSiteDuration() {
@@ -1651,12 +1723,20 @@ siteForm.addEventListener('click', (ev) => {
     return;
   }
   if (t.closest('[data-rec-discard]')) {
-    localStorage.removeItem(DRAFT_REC_KEY);
-    const id = siteDraft.id, kind = siteDraft.kind;
+    if (!confirm('임시 저장된 내용을 버리고 원래대로 돌릴까요?')) return;
+    removeRecDraft(curDraftId);
+    const id = siteById(siteDraft.id) ? siteDraft.id : null, kind = siteDraft.kind;
     siteEditor.close();
     openRecordEditor(id, kind);
     return;
   }
+  if (t.closest('[data-rec-temp]')) {
+    saveRecDraft();
+    if (!recDraftById(curDraftId)) { toast('바뀐 내용이 없어서 임시저장할 게 없어요'); return; }
+    closeRecordEditor();
+    return;
+  }
+  if (t.closest('[data-rec-drafts]')) { closeRecordEditor(true); return; }
   if (t.closest('[data-site-finish]')) {
     siteForm.endDate.value = todayKey();
     if (siteForm.startDate.value > todayKey()) siteForm.startDate.value = todayKey();
@@ -1739,7 +1819,8 @@ siteForm.addEventListener('click', (ev) => {
     state.sites = state.sites.filter((s) => s.id !== siteDraft.id);
     Object.values(state.entries).forEach((e) => { if (e.siteIds) e.siteIds = e.siteIds.filter((x) => x !== siteDraft.id); });
     saveSites(); saveEntries();
-    localStorage.removeItem(DRAFT_REC_KEY);
+    const delId = siteDraft.id;
+    storeRecDrafts(loadRecDrafts().filter((x) => x.did !== curDraftId && x.draft.id !== delId));
     siteEditor.close();
     render();
     toast('삭제했어요');
@@ -1769,7 +1850,7 @@ siteForm.addEventListener('submit', (ev) => {
   rec.updatedAt = Date.now();
   saveSites();
   const ct = upsertContactFromRecord(rec);
-  localStorage.removeItem(DRAFT_REC_KEY);
+  removeRecDraft(curDraftId);
   siteEditor.close();
   if (state.view === 'calendar') state.month = startOfMonth(fromKey(rec.startDate));
   render();
@@ -2008,6 +2089,18 @@ viewEl.addEventListener('click', (ev) => {
   if (site) { openRecordEditor(site.dataset.site); return; }
   const ctc = ev.target.closest('[data-contact]');
   if (ctc) { openContactEditor(ctc.dataset.contact); return; }
+  const dop = ev.target.closest('[data-draft-open]');
+  if (dop) { const x = recDraftById(dop.dataset.draftOpen); if (x) openRecordEditor(null, null, null, x.did); else render(); return; }
+  const ddel = ev.target.closest('[data-draft-del]');
+  if (ddel) {
+    const did = ddel.dataset.draftDel;
+    const x = did === 'entry' ? null : recDraftById(did);
+    const name = did === 'entry' ? '업무일지' : `'${x?.draft.name || '(이름 없음)'}'`;
+    if (!confirm(`${name} 임시저장글을 삭제할까요?`)) return;
+    if (did === 'entry') localStorage.removeItem(DRAFT_ENTRY_KEY); else removeRecDraft(did);
+    render(); toast('임시저장글을 삭제했어요');
+    return;
+  }
   const entry = ev.target.closest('[data-entry]');
   if (entry) { openEditor(entry.dataset.entry); return; }
   const day = ev.target.closest('.cal-day[data-date]');
@@ -2031,7 +2124,9 @@ viewEl.addEventListener('click', (ev) => {
     case 'new-production': openRecordEditor(null, 'production'); break;
     case 'write-today': case 'edit-today': openEditor(todayKey()); break;
     case 'edit-yesterday': openEditor(addDaysKey(todayKey(), -1)); break;
-    case 'resume-record': { const dr = loadJSON(DRAFT_REC_KEY, null); if (dr?.draft) openRecordEditor(dr.draft.id, dr.draft.kind); break; }
+    case 'drafts-clear':
+      if (confirm('임시저장글을 모두 삭제할까요? 되돌릴 수 없어요.')) { storeRecDrafts([]); localStorage.removeItem(DRAFT_ENTRY_KEY); render(); toast('임시저장글을 모두 삭제했어요'); }
+      break;
     case 'resume-entry': { const dr = loadJSON(DRAFT_ENTRY_KEY, null); if (dr?.key) openEditor(dr.key); break; }
     case 'clock-in': clockIn(); break;
     case 'clock-out': clockOut(); break;
