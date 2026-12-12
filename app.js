@@ -2735,19 +2735,20 @@ function autofillFromSerial(row, value) {
 
 /** 같은 기록 안 중복, 그리고 생산끼리 중복되는 시리얼 찾기. 수리는 이전 기록과 겹치는 게 정상(재입고) */
 function findDuplicateSerials(draft) {
+  // 결과: [{ serial, part, here: [제품 번호...], others: ['다른 기록 이름 · 제품 N', ...] }]
   const owners = new Map();
-  const add = (serial, label) => {
+  const add = (serial, f, mine, label) => {
     const k = normSerial(serial);
     if (!k) return;
-    if (!owners.has(k)) owners.set(k, []);
-    owners.get(k).push(label);
+    if (!owners.has(k)) owners.set(k, { serial: k, part: PART_LABEL[f], here: [], others: [] });
+    owners.get(k)[mine ? 'here' : 'others'].push(label);
   };
   if (draft.kind === 'production') {
     sitesOfKind('production').filter((s) => s.id !== draft.id).forEach((s) =>
-      (s.devices || []).forEach((d, i) => SERIAL_FIELDS.forEach((f) => add(d[f], `${s.name} 제품${i + 1} ${PART_LABEL[f]}`))));
+      (s.devices || []).forEach((d, i) => SERIAL_FIELDS.forEach((f) => add(d[f], f, false, `${s.name} · 제품 ${i + 1}`))));
   }
-  draft.devices.forEach((d, i) => SERIAL_FIELDS.forEach((f) => add(d[f], `이 기록 제품${i + 1} ${PART_LABEL[f]}`)));
-  return [...owners.entries()].filter(([, v]) => v.length > 1 && v.some((x) => x.startsWith('이 기록')));
+  draft.devices.forEach((d, i) => SERIAL_FIELDS.forEach((f) => add(d[f], f, true, `제품 ${i + 1}`)));
+  return [...owners.values()].filter((x) => x.here.length && x.here.length + x.others.length > 1);
 }
 
 siteForm.addEventListener('input', (ev) => {
@@ -3193,8 +3194,8 @@ siteForm.addEventListener('submit', (ev) => {
   const devices = d.devices.filter((x) => deviceFilled(x) || (x.history || []).length);
   const dups = findDuplicateSerials({ ...d, devices });
   if (dups.length) {
-    const msg = dups.slice(0, 5).map(([serial, where]) => `• ${serial}\n   ${where.join(', ')}`).join('\n');
-    if (!confirm(`중복된 번호가 있어요 (입력 실수일 수 있어요):\n\n${msg}${dups.length > 5 ? `\n…외 ${dups.length - 5}건` : ''}\n\n그래도 저장할까요?`)) return;
+    const msg = dups.slice(0, 5).map((x) => `• ${x.part} ${x.serial}\n   ${x.here.length > 1 ? `지금 입력한 ${x.here.join(', ')}에 같이 적혀 있어요` : `지금 입력한 ${x.here[0]}`}${x.others.length ? `${x.here.length > 1 ? '\n   ' : ' · '}다른 기록: ${x.others.join(', ')}` : ''}`).join('\n');
+    if (!confirm(`같은 시리얼 번호가 두 번 적혀 있어요 (입력 실수일 수 있어요)\n\n${msg}${dups.length > 5 ? `\n…외 ${dups.length - 5}건` : ''}\n\n그래도 저장할까요?`)) return;
   }
   const rc = typeof routerConflicts === 'function' ? routerConflicts(devices, d.id) : [];
   if (rc.length && !confirm(routerConflictText(rc))) return;
