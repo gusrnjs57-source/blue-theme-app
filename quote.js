@@ -449,6 +449,7 @@ function renderQuote() {
       <button type="button" class="btn btn-primary pdf" data-q-pdf ${tpl ? '' : 'disabled'}>📄 PDF 저장</button>
       <button type="button" class="btn btn-ghost" data-q-preview ${tpl ? '' : 'disabled'}>👁 미리보기</button>
     </div>
+    ${rec?.quote ? '<button type="button" class="link-btn danger q-remove" data-q-remove>🗑 이 견적서 삭제 (수리비 품목은 남아요)</button>' : ''}
     <p class="hint">품목은 수리 기록의 수리비 품목과 같아요. 여기서 고쳐도 수리비에 그대로 반영돼요. 수리비·부품 단가는 다음 견적에 기본값으로 쓰여요.</p>
     <div class="q-preview" hidden></div>`;
 }
@@ -564,6 +565,13 @@ quoteSheet.addEventListener('click', async (ev) => {
     return;
   }
   if (t.closest('[data-q-save]')) { commitQuote(); quoteSheet.close(); return; }
+  if (t.closest('[data-q-remove]')) {
+    const rec = siteById(quoteRecId);
+    if (!rec?.quote || !confirm(`'${rec.name}' 견적서를 지울까요?\n견적번호 ${rec.quote.no} · 수리비 품목은 그대로 남아요.`)) return;
+    delete rec.quote; rec.updatedAt = Date.now(); saveSites();
+    quoteSheet.close(); render(); toast('견적서를 지웠어요');
+    return;
+  }
   if (t.closest('[data-q-xlsx]')) { quoteExport('xlsx'); return; }
   if (t.closest('[data-q-pdf]')) { quoteExport('pdf'); return; }
   if (t.closest('[data-q-preview]')) {

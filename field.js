@@ -8,6 +8,8 @@ const FIELD_KEY = 'worklog.field.v1';
 state.field = (() => { const f = loadJSON(FIELD_KEY, null) || {}; return { meta: f.meta || {}, events: Array.isArray(f.events) ? f.events : [] }; })();
 function saveField() { localStorage.setItem(FIELD_KEY, JSON.stringify(state.field)); }
 
+/** 시리얼 비교용: 대소문자·공백·하이픈 무시 */
+const cmpSerial = (v) => normSerial(v).replace(/[\s\-_.:/]/g, '');
 const siteKey = (name) => String(name || '').replace(/\s+/g, '').toLowerCase();
 const LOC = { company: '@company', disposed: '@disposed', failed: '@failed' };
 const LOC_LABEL = { '@company': '우리 회사 (수리 중)', '@disposed': '폐기', '@failed': '수리 불가 · 회사 처리' };
@@ -46,7 +48,13 @@ function allSites() {
     if (meta.name) s.name = meta.name;
     if (meta.biz) s.biz = meta.biz;
   });
-  for (const s of m.values()) s.meta = state.field.meta[s.key] || {};
+  // 회사명이 없는 현장: 현장명이 아는 회사명으로 시작하면 그 회사로 (가장 긴 이름 우선)
+  const bizs = bizNameList().map((b) => ({ b, k: siteKey(b) })).filter((x) => x.k.length >= 2).sort((x, y) => y.k.length - x.k.length);
+  for (const s of m.values()) {
+    s.meta = state.field.meta[s.key] || {};
+    if (!s.biz) { const hit = bizs.find((x) => s.key.startsWith(x.k)); if (hit) s.biz = hit.b; }
+    s.bizOnly = !!s.biz && siteKey(s.biz) === s.key; // 납품처에 회사명만 적음 → 현장 미정
+  }
   return m;
 }
 function siteInfo(name) { return allSites().get(siteKey(name)) || null; }
@@ -65,15 +73,48 @@ function siteBiz(name) { return siteInfo(name)?.biz || ''; }
 function isSiteClosed(k) { return !!state.field.meta[k]?.closed; }
 
 /* ---------- 제품(유닛) 위치 계산 ---------- */
-const unitKeyOf = (d) => (normSerial(d?.camera) ? 'C:' + normSerial(d.camera) : normSerial(d?.router) ? 'R:' + normSerial(d.router) : '');
+// 제품 키: 시리얼의 공백·하이픈은 무시 (RT-1 = RT1)
+const unitKeyOf = (d) => (cmpSerial(d?.camera) ? 'C:' + cmpSerial(d.camera) : cmpSerial(d?.router) ? 'R:' + cmpSerial(d.router) : '');
+const normUnitKey = (k) => (k && k[1] === ':' ? k.slice(0, 2) + cmpSerial(k.slice(2)) : k || '');
 function unitAliases() {
   // 부품 교체: 예전 카메라 시리얼 → 새 시리얼 (같은 제품)
   const a = new Map();
+  // 카메라와 라우터가 함께 적힌 적이 있으면 라우터만 적은 기록도 같은 제품 (가장 최근 짝 기준)
+  const pairs = [];
+  state.sites.forEach((r) => (r.devices || []).forEach((d) => pairs.push({ t: `${r.startDate || ''}|${pad15(r.createdAt)}`, d })));
+  state.field.events.forEach((e) => e.type === 'add' && e.dev && pairs.push({ t: `${e.date || keyDate(e.createdAt)}|${pad15(e.createdAt)}`, d: e.dev }));
+  pairs.sort((x, y) => x.t.localeCompare(y.t)).forEach(({ d }) => {
+    const c = cmpSerial(d.camera), rt = cmpSerial(d.router);
+    if (c && rt) a.set('R:' + rt, 'C:' + c);
+  });
   state.sites.forEach((r) => (r.devices || []).forEach((d) => (d.history || []).forEach((h) => {
-    if (h.part === 'camera' && h.from && h.to) a.set('C:' + normSerial(h.from), 'C:' + normSerial(h.to));
-    if (h.part === 'router' && h.from && h.to && !normSerial(d.camera)) a.set('R:' + normSerial(h.from), 'R:' + normSerial(h.to));
+    if (h.part === 'camera' && h.from && h.to) a.set('C:' + cmpSerial(h.from), 'C:' + cmpSerial(h.to));
+    if (h.part === 'router' && h.from && h.to && !cmpSerial(d.camera) && !a.has('R:' + cmpSerial(h.from))) a.set('R:' + cmpSerial(h.from), 'R:' + cmpSerial(h.to));
   })));
-  return (k) => { const seen = new Set(); while (a.has(k) && !seen.has(k)) { seen.add(k); k = a.get(k); } return k; };
+  return (k) => { k = normUnitKey(k); const seen = new Set(); while (a.has(k) && !seen.has(k)) { seen.add(k); k = a.get(k); } return k; };
+}
+/** 아무 시리얼(카메라·라우터·유심·예전 부품)로 그 제품의 키 찾기 */
+function unitKeyForSerial(q) {
+  const c = cmpSerial(q);
+  if (!c) return '';
+  const resolve = unitAliases();
+  const devMatch = (d) => d && (['camera', 'router', 'usim'].some((f) => cmpSerial(d[f]) === c) || (d.history || []).some((h) => cmpSerial(h.from) === c || cmpSerial(h.to) === c));
+  for (const r of state.sites) for (const d of r.devices || []) if (devMatch(d) && unitKeyOf(d)) return resolve(unitKeyOf(d));
+  for (const e of state.field.events) if (e.type === 'add' && devMatch(e.dev) && unitKeyOf(e.dev)) return resolve(unitKeyOf(e.dev));
+  return '';
+}
+/** 검색어가 들어간 시리얼 후보 (일부만 입력했을 때) */
+function traceSerialCandidates(q, max = 12) {
+  const c = cmpSerial(q);
+  if (c.length < 3) return [];
+  const m = new Map();
+  const add = (v, kind, where) => { const n = normSerial(v); if (n && cmpSerial(n).includes(c) && !m.has(n)) m.set(n, { serial: n, kind, where }); };
+  state.sites.forEach((r) => (r.devices || []).forEach((d) => {
+    add(d.camera, '📷', r.name); add(d.router, '📶', r.name); add(d.usim, '💳', r.name);
+    (d.history || []).forEach((h) => { add(h.from, '🔁', r.name); add(h.to, '🔁', r.name); });
+  }));
+  state.field.events.forEach((e) => { if (e.type === 'add' && e.dev) { add(e.dev.camera, '📷', e.site); add(e.dev.router, '📶', e.site); } });
+  return [...m.values()].sort((a, b) => cmpSerial(a.serial).indexOf(c) - cmpSerial(b.serial).indexOf(c) || a.serial.localeCompare(b.serial)).slice(0, max);
 }
 /** 제품마다 이벤트를 모아 지금 위치 계산 → Map(unitKey → unit) */
 function fieldUnits() {
@@ -197,7 +238,7 @@ function unitRowHTML(u, k, mode) {
   const l = unitLabel(u);
   const e = u.last;
   const where = mode === 'gone' ? (u.loc.startsWith('@') ? LOC_LABEL[u.loc] : (allSites().get(u.loc)?.name || u.loc)) : '';
-  const how = mode === 'here' ? ({ out: '수리 후 출고', add: '현장에서 확인 (직접 등록)', move: '다른 현장에서 이동해 옴', prod: '생산 납품', seen: '입고 예정' }[e.kind] || '') : mode === 'company' ? '수리 중 (아직 출고 전)' : `→ ${where}`;
+  const how = mode === 'here' ? ({ out: '수리 후 출고', add: '현장에서 확인 (직접 등록)', move: '다른 현장에서 이동해 옴', prod: '생산 납품', seen: '입고 예정' }[e.kind] || '') : mode === 'company' ? (e.rec && siteStatus(e.rec) === 'hold' ? '💤 보류 (회사에 있음)' : '수리 중 (아직 출고 전)') : `→ ${where}`;
   return `<div class="unit-row ${mode}">
     <button type="button" class="unit-main" data-unit-trace="${escapeHTML(l.camera || l.router)}">
       <b>${escapeHTML(l.model)}</b>
@@ -223,7 +264,8 @@ function renderSite() {
   const closed = meta.closed;
   const recs = [...s.repairs].sort((a, b) => b.startDate.localeCompare(a.startDate));
   viewEl.innerHTML = `
-    <div class="sub-head"><button type="button" class="icon-btn" data-go="biz" aria-label="뒤로">‹</button><h2>🏗️ ${escapeHTML(s.name)}</h2></div>
+    <div class="sub-head"><button type="button" class="icon-btn" data-go="biz" aria-label="뒤로">‹</button><h2>${s.bizOnly ? '📦' : '🏗️'} ${escapeHTML(s.name)}${s.bizOnly ? ' <small class="muted">(현장 미정)</small>' : ''}</h2></div>
+    ${s.bizOnly ? '<p class="hint card-hint">납품처에 <b>회사명만</b> 적은 제품이에요. 실제 현장을 알게 되면 제품의 <b>🚚 이동</b>으로 옮겨 주세요.</p>' : ''}
     <section class="card site-hero ${closed ? 'closed' : ''}">
       <div class="site-hero-top">
         <span class="biz-link">${s.biz ? `🏢 ${escapeHTML(s.biz)}` : '<span class="muted">🏢 회사명 없음</span>'}</span>
@@ -242,6 +284,7 @@ function renderSite() {
         <button type="button" class="act-btn" data-site-memo>📝 메모</button>
         <button type="button" class="act-btn" data-site-rename>✏️ 이름·합치기</button>
         <button type="button" class="act-btn ${closed ? 'on' : 'del'}" data-site-close>${closed ? '↩ 종료 취소' : '🏁 현장 종료'}</button>
+        <button type="button" class="act-btn del" data-site-remove>🗑 현장 삭제</button>
       </div>
     </section>
     ${closed && st.here.length ? `<section class="card close-warn">
@@ -325,6 +368,7 @@ function openMoveUnits(site, keys) {
     <label class="field"><span>메모 (선택)</span><input name="note" placeholder="예) 현장 종료로 이동, 담당자에게 들음" /></label>`, (f) => {
     const to = pickedSite(f);
     if (!to) { alert('옮긴 현장을 골라 주세요.'); return false; }
+    if (siteKey(to) === site.key) { alert('지금 현장과 같은 현장이에요. 다른 현장을 골라 주세요.'); return false; }
     keys.forEach((key) => addFieldEvent({ type: 'move', key, from: site.name, to, date: f.date.value, note: f.note.value.trim() }));
     if (!siteInfo(to)?.biz && site.biz) siteMeta(siteKey(to)).biz = site.biz, saveField();
     toast(`🚚 ${keys.length}대 → ${to}`);
@@ -362,6 +406,7 @@ viewEl.addEventListener('click', (ev) => {
     state.field.events = state.field.events.filter((x) => x !== e);
     done(); return;
   }
+  if (t.closest('[data-site-remove]')) { removeSiteFlow(s); return; }
   const tr = t.closest('[data-unit-trace]');
   if (tr) { openTrace(tr.dataset.unitTrace); return; }
   if (t.closest('[data-site-total]')) {
@@ -421,6 +466,37 @@ viewEl.addEventListener('click', (ev) => {
   }
 });
 
+/** 현장을 쓰는 곳 세기 */
+function siteRefs(k) {
+  const r = { recs: 0, prods: 0, ship: 0, moves: 0, events: [] };
+  state.sites.forEach((x) => {
+    if (x.kind === 'repair' && siteKey(x.name) === k) r.recs++;
+    if (x.kind === 'production' && siteKey(x.address) === k) r.prods++;
+    (x.devices || []).forEach((d) => {
+      if (d.shipTo && siteKey(d.shipTo) === k) r.ship++;
+      (d.moves || []).forEach((m) => { if (siteKey(m.from) === k || siteKey(m.to) === k) r.moves++; });
+    });
+  });
+  r.events = state.field.events.filter((e) => [e.site, e.from, e.to].some((v) => v && siteKey(v) === k));
+  return r;
+}
+function removeSiteFlow(s) {
+  const r = siteRefs(s.key);
+  const block = [r.recs && `수리 기록 ${r.recs}건`, r.prods && `생산 기록(납품처) ${r.prods}건`, r.ship && `이 현장으로 출고한 제품 ${r.ship}대`, r.moves && `수리 기록 안의 현장 이동 ${r.moves}건`].filter(Boolean);
+  if (block.length) {
+    alert(`이 현장을 쓰는 기록이 있어서 바로 지울 수 없어요.\n\n• ${block.join('\n• ')}\n\n같은 현장을 다르게 적은 거라면 ✏️ 이름·합치기로 합쳐 주세요.\n아니면 그 기록을 먼저 고치거나 지워 주세요.`);
+    return;
+  }
+  const n = r.events.length;
+  const mv = r.events.filter((e) => e.type === 'move' && siteKey(e.to) === s.key).length;
+  if (!confirm(`'${s.name}' 현장을 지울까요?${n ? `\n\n현장에서 적은 기록 ${n}건(직접 등록·이동·폐기)도 같이 지워져요.` : ''}${mv ? `\n이 현장으로 옮긴 기록 ${mv}건이 지워지면 그 제품은 원래 현장에 있는 걸로 돌아가요.` : ''}`)) return;
+  const ids = new Set(r.events.map((e) => e.id));
+  state.field.events = state.field.events.filter((e) => !ids.has(e.id));
+  delete state.field.meta[s.key];
+  saveField();
+  toast(`🗑 '${s.name}' 현장을 지웠어요`);
+  go('biz');
+}
 /** 회사명도 띄어쓰기 무시하고 기존 이름으로 맞춤 */
 function canonicalBizName(v) {
   v = (v || '').trim();
@@ -438,21 +514,36 @@ siteForm.addEventListener('change', (ev) => {
     const s = siteInfo(c);
     if (s?.biz && siteForm.bizName && !siteForm.bizName.value.trim()) { siteForm.bizName.value = s.biz; }
     if (s && isSiteClosed(s.key)) toast('🏁 종료로 표시된 현장이에요', 2400);
+    refreshShipTo();
   }
   if (ev.target.name === 'bizName') {
     const v = ev.target.value.trim();
     const c = canonicalBizName(v);
     if (c && c !== v) { ev.target.value = c; toast(`기존 회사 '${c}'(으)로 맞췄어요`); }
+    refreshShipTo();
   }
   if (ev.target.dataset?.dev === 'shipTo' && ev.target.value === '__new') {
     const n = (prompt('출고할 새 현장 이름') || '').trim();
     const sel = ev.target;
     if (!n) { sel.value = ''; return; }
     const c = canonicalSiteName(n);
+    if (siteKey(c) === siteKey(siteForm.name.value)) { sel.value = ''; toast('지금 현장이라 \'이 현장으로\'로 둘게요'); return; }
     if (![...sel.options].some((o) => o.value === c)) sel.insertAdjacentHTML('afterbegin', `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`);
     sel.value = c;
   }
 });
+/** 현장명·회사명을 바꾸면 제품마다 '출고할 현장' 목록을 다시 만듦 */
+function refreshShipTo() {
+  if (!siteDraft || siteDraft.kind !== 'repair') return;
+  siteDraft.name = siteForm.name.value.trim();
+  if (siteForm.bizName) siteDraft.bizName = siteForm.bizName.value.trim();
+  siteForm.querySelectorAll('.device').forEach((row, i) => {
+    const box = row.querySelector('.ship-to');
+    if (!box) return;
+    const v = box.querySelector('select').value;
+    box.outerHTML = shipToHTML({ shipTo: v === '__new' || siteKey(v) === siteKey(siteDraft.name) ? '' : v }, i);
+  });
+}
 /** 제품 카드: 출고할 현장 (기본: 이 현장, 같은 회사 현장 먼저) */
 function shipToHTML(d, i) {
   const cur = (siteDraft.name || '').trim();
