@@ -2409,14 +2409,13 @@ function renderSiteForm(restored) {
     <fieldset class="card">
       <legend>${d.kind === 'repair' ? '수리 기간' : '생산 기간'}</legend>
       <div class="time-row">
-        <label class="field"><span>${k.startLabel} *</span><input type="date" name="startDate" required value="${d.startDate}" /></label>
-        <label class="field"><span>${k.endLabel}</span><input type="date" name="endDate" value="${d.endDate}" /></label>
+        <div class="field"><span class="field-head"><i>${k.startLabel} *</i><button type="button" class="mini-btn" data-today="startDate">오늘</button></span><input type="date" name="startDate" required value="${d.startDate}" /></div>
+        <div class="field"><span class="field-head"><i>${k.endLabel}</i><button type="button" class="mini-btn" data-today="endDate">오늘</button></span><input type="date" name="endDate" value="${d.endDate}" /></div>
       </div>
       <div class="duration-line">
         <span id="siteDuration"></span>
         <span class="duration-btns">
           ${d.kind === 'repair' ? '<button type="button" class="chip hold-chip" data-hold-toggle hidden></button><button type="button" class="chip stage-chip" data-stage-toggle hidden></button>' : ''}
-          <button type="button" class="chip" data-site-finish>${k.finish}</button>
         </span>
       </div>
       ${d.kind === 'repair' ? '<p class="hint stage-log" id="stageLog"></p><p class="hint repair-warranty" id="repairWarranty"></p>' : ''}
@@ -2958,9 +2957,12 @@ siteForm.addEventListener('click', (ev) => {
     toast(on ? '수리 시작 · 저장을 누르면 반영돼요' : '수리 대기로 바꿨어요 · 저장을 누르면 반영돼요', 2400);
     return;
   }
-  if (t.closest('[data-site-finish]')) {
-    siteForm.endDate.value = todayKey();
-    if (siteForm.startDate.value > todayKey()) siteForm.startDate.value = todayKey();
+  const td = t.closest('[data-today]');
+  if (td) {
+    const today = todayKey();
+    siteForm[td.dataset.today].value = today;
+    if (td.dataset.today === 'endDate' && siteForm.startDate.value > today) siteForm.startDate.value = today;
+    if (td.dataset.today === 'startDate' && siteForm.endDate.value && siteForm.endDate.value < today) toast(`⚠️ ${K(siteDraft).endLabel}이 오늘보다 빨라요. 확인해 주세요`, 2600);
     updateSiteDuration();
     saveRecDraft();
     return;
@@ -3197,7 +3199,7 @@ function openEndAsk(wantQuote) {
   endAsk.innerHTML = `<form class="sheet-body" method="dialog">
     <div class="sheet-head"><h2>📤 출고일을 안 적었어요</h2><button type="button" class="icon-btn" data-end-close aria-label="닫기">✕</button></div>
     <p class="hint" style="margin:-6px 0 10px"><b>${escapeHTML(d.name)}</b> 수리가 끝났으면 출고일을 넣어 주세요. 아직 수리 중이면 그냥 저장하면 돼요.</p>
-    <label class="field"><span>출고일</span><input type="date" name="endAskDate" value="${todayKey() < d.startDate ? d.startDate : todayKey()}" min="${d.startDate}" /></label>
+    <div class="field"><span class="field-head"><i>출고일</i><button type="button" class="mini-btn" data-end-today>오늘</button></span><input type="date" name="endAskDate" value="${todayKey() < d.startDate ? d.startDate : todayKey()}" min="${d.startDate}" /></div>
     <div class="sheet-actions end-ask-acts">
       <button type="button" class="btn btn-ghost" data-end-skip>아직 수리 중 · 그냥 저장</button>
       <button type="submit" class="btn btn-primary">출고일 넣고 저장</button>
@@ -3214,6 +3216,7 @@ function openEndAsk(wantQuote) {
   endAsk.onclick = (ev) => {
     if (ev.target === endAsk || ev.target.closest('[data-end-close]')) { endAsk.close(); return; }
     if (ev.target.closest('[data-end-skip]')) resubmit();
+    if (ev.target.closest('[data-end-today]')) endAsk.querySelector('[name=endAskDate]').value = todayKey() < d.startDate ? d.startDate : todayKey();
   };
   endAsk.showModal();
 }
