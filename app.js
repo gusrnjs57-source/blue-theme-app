@@ -332,7 +332,7 @@ function warrantyRef(s, startOverride) {
 }
 function warrantyChip(dev, refKey, excludeId) {
   const w = warrantyInfo(dev, refKey, excludeId);
-  if (w.state === 'none') return `<span class="w-chip none">${dev.openUnknown ? '개통일 모름' : '개통일 미입력'}</span>`;
+  if (w.state === 'none') return `<span class="w-chip none">${dev.openUnknown ? '개통일 없음' : '개통일 미입력'}</span>`;
   if (w.state === 'free' && w.why === 'repair') return `<span class="w-chip free" title="${escapeHTML(w.rec.name)} 수리 보증">무상(수리보증) · ~${fmtYMD(w.end)}</span>`;
   if (w.state === 'free') return `<span class="w-chip free">무상 · ~${fmtYMD(w.end)}</span>`;
   return `<span class="w-chip paid">유상 · ${fmtYMD(w.end)} 만료</span>`;
@@ -1514,8 +1514,8 @@ function deviceHTML(d, i, kind, refKey) {
         <label class="field"><span>📷 카메라 S/N</span><input class="mono" data-dev="camera" value="${escapeHTML(d.camera)}" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="카메라 시리얼" /></label>
         <div class="field"><span class="field-head"><i>📶 라우터 S/N</i>${rpBtn('router')}</span><input class="mono" data-dev="router" value="${escapeHTML(d.router)}" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="라우터 시리얼" /></div>
         ${kind === 'production' ? `<div class="field"><span class="field-head"><i>💳 유심</i>${rpBtn('usim', '유심 교체')}</span><input class="mono" data-dev="usim" value="${escapeHTML(d.usim)}" inputmode="numeric" spellcheck="false" autocomplete="off" placeholder="유심(ICCID) 번호" /></div>` : ''}
-        <div class="field"><span class="field-head"><i>📅 라우터 개통일</i><button type="button" class="mini-btn ${d.openUnknown ? 'on' : ''}" data-open-unknown="${i}">${d.openUnknown ? '✓ 모름' : '모름'}</button></span>
-          ${d.openUnknown ? '<input class="unknown-box" value="모름 (파악 불가)" disabled />' : `<input type="date" data-dev="openDate" value="${escapeHTML(d.openDate)}" />`}</div>
+        <div class="field"><span class="field-head"><i>📅 라우터 개통일</i><button type="button" class="mini-btn ${d.openUnknown ? 'on' : ''}" data-open-unknown="${i}">${d.openUnknown ? '✓ 없음' : '없음'}</button></span>
+          ${d.openUnknown ? '<input class="unknown-box" value="개통일 없음" disabled />' : `<input type="date" data-dev="openDate" value="${escapeHTML(d.openDate)}" />`}</div>
       </div>
       ${kind === 'repair' ? `<label class="field"><span>🛠️ 증상 / 수리 내용</span><textarea data-dev="note" rows="2" placeholder="고장 증상, 조치 내용">${escapeHTML(d.note)}</textarea></label>` : ''}
       ${d.failed ? `
@@ -2289,7 +2289,7 @@ function exportRecordsCSV(kind) {
       const hist = (d.history || []).map((h) => `${h.date} ${PART_LABEL[h.part]} ${h.from || '(없음)'}→${h.to}${h.reason ? ` (${h.reason})` : ''}`).join(' / ');
       const row = [...base, i + 1, d.model, d.maker, d.cameraIp || '', d.camera, d.router];
       if (!isRep) row.push(d.usim);
-      row.push(d.openDate || (d.openUnknown ? '모름' : ''), w.end || '', w.why === 'repair' ? '무상(수리보증)' : wLabel[w.state]);
+      row.push(d.openDate || (d.openUnknown ? '없음' : ''), w.end || '', w.why === 'repair' ? '무상(수리보증)' : wLabel[w.state]);
       if (isRep) row.push(s.endDate ? repairWarrantyEnd(s.endDate) : '', d.note, d.failed ? '수리 불가' : '', d.failed ? d.failDate : '', d.failed ? d.failReason : '', d.failed ? FAIL_DISP[d.failDisp || ''] : '');
       row.push(hist, i === 0 ? s.memo : '');
       rows.push(row);
