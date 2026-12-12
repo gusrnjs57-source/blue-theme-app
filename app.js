@@ -1968,6 +1968,7 @@ function costItemsHTML() {
         <label><span>수량</span><input data-ci="qty" inputmode="numeric" value="${escapeHTML(it.qty)}" /></label>
         <label><span>단가</span><input data-ci="price" inputmode="numeric" value="${it.price === '' ? '' : Number(it.price).toLocaleString('ko-KR')}" placeholder="0" /></label>
       </div>
+      <div class="ci-quick">${[[1000, '+1천'], [5000, '+5천'], [10000, '+1만'], [50000, '+5만'], [100000, '+10만']].map(([v, l]) => `<button type="button" class="chip" data-ci-plus="${v}">${l}</button>`).join('')}<button type="button" class="chip off" data-ci-plus="0">0</button></div>
     </div>`).join('');
 }
 function rerenderCostItems() {
@@ -2726,6 +2727,17 @@ siteForm.addEventListener('click', (ev) => {
     rerenderCostItems(); saveRecDraft();
     const row = siteForm.querySelector(same ? `.ci-row[data-ci-i="${items.indexOf(same)}"]` : '.ci-row:last-child');
     if (row) { const f = row.querySelector(pre.spec ? (pre.price === '' ? '[data-ci=price]' : '[data-ci=qty]') : '[data-ci=spec]'); f?.focus(); }
+    return;
+  }
+  const ciPlus = t.closest('[data-ci-plus]');
+  if (ciPlus) {
+    const row = ciPlus.closest('.ci-row');
+    const it = siteDraft.costItems[Number(row.dataset.ciI)];
+    const add = Number(ciPlus.dataset.ciPlus);
+    it.price = add ? (Number(it.price) || 0) + add : 0;
+    row.querySelector('[data-ci=price]').value = it.price.toLocaleString('ko-KR');
+    row.querySelector('output').textContent = `${((Number(it.qty) || 0) * it.price).toLocaleString('ko-KR')}원`;
+    updateCostSum(); saveRecDraft();
     return;
   }
   const ciDel = t.closest('[data-ci-del]');

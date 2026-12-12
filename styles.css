@@ -1127,3 +1127,8 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 [data-cost-quote] small { font-weight: 600; opacity: .85; }
 .ci-grid { grid-template-columns: 1.2fr 0.55fr 1.3fr; }
 .ci-amt { font-weight: 800; color: var(--navy); font-size: 0.9rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ci-quick { display: flex; gap: 4px; margin-top: 6px; flex-wrap: nowrap; overflow-x: auto; }
+.ci-quick .chip { padding: 5px 8px; font-size: 0.74rem; flex: none; }
+.ci-quick { display: grid; grid-template-columns: repeat(6, 1fr); overflow: visible; }
+.ci-quick .chip { padding: 5px 0; font-size: 0.72rem; text-align: center; min-width: 0; }
+[data-cost-quote] small { display: none; }
