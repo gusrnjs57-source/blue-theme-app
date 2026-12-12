@@ -722,3 +722,28 @@ button.bk-row.ct-rec { width: 100%; background: none; border: 0; border-top: 1px
 .draft-card.plain h3 { color: var(--navy); }
 .restore-banner.muted { background: #f4f8ff; border-color: #cfe0ff; color: var(--navy); }
 .menu-badge { display: inline-block; min-width: 20px; padding: 1px 7px; margin-left: 4px; border-radius: 999px; background: #ff9f1a; color: #fff; font-size: 0.75rem; text-align: center; vertical-align: 1px; }
+
+/* ---------- v11: 입력 도우미, 부품별 교체, 수리 불가 ---------- */
+.field > span.field-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 22px; }
+.mini-btn { flex: none; border: 1px solid var(--blue-100, #d6e6ff); background: #fff; color: var(--blue-600); font-size: 0.72rem; font-weight: 800; border-radius: 999px; padding: 2px 8px; cursor: pointer; white-space: nowrap; }
+.mini-btn:active { transform: scale(0.96); }
+.mini-btn.on { background: var(--blue-600); border-color: var(--blue-600); color: #fff; }
+.unknown-box { color: var(--muted) !important; background: #eef1f6 !important; font-weight: 700; }
+
+.date-wrap { position: relative; display: block; }
+.field .date-wrap input.date-text { width: 100%; padding-right: 46px; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; }
+.date-btn { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 38px; height: 38px; display: grid; place-items: center; border-radius: 10px; background: var(--blue-50); font-size: 1.05rem; pointer-events: none; }
+.field .date-wrap input.date-native { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 38px; height: 38px; min-width: 0; padding: 0; margin: 0; border: 0; opacity: 0; cursor: pointer; }
+.date-wrap input.date-native::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; cursor: pointer; }
+
+.device.failed { background: #fff3f4; box-shadow: inset 0 0 0 1.5px #ffc2cc; }
+.w-chip.fail { background: #d2365a; color: #fff; }
+.fail-panel { background: #fff; border: 1.5px dashed #ffb3c0; border-radius: 12px; padding: 10px 12px 2px; margin-bottom: 10px; }
+.fail-panel > b { display: block; color: #d2365a; margin-bottom: 8px; font-size: 0.9rem; }
+.replace-panel .rp-title { display: block; margin-bottom: 8px; color: var(--navy); }
+.field > span.field-head > i { font-style: normal; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.field .date-wrap input.date-text { padding-left: 10px; padding-right: 40px; }
+.date-btn, .field .date-wrap input.date-native { width: 34px; height: 34px; right: 3px; }
+.field > span.field-head { flex-wrap: wrap; justify-content: flex-start; row-gap: 4px; }
+.field > span.field-head > i { overflow: visible; text-overflow: clip; margin-right: auto; }
+.serial-row .field { justify-content: flex-end; }

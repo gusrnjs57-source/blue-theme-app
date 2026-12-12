@@ -191,12 +191,22 @@ function sitePeriodText(s) {
 
 function emptyDevice(from, kind) {
   return {
-    model: from?.model || '', maker: from?.maker || '', camera: '', router: '', usim: '',
-    openDate: kind === 'production' ? (from?.openDate || '') : '',
+    model: from?.model || '', maker: from?.maker || '', cameraIp: '', camera: '', router: '', usim: '',
+    openDate: kind === 'production' ? (from?.openDate || '') : '', openUnknown: false,
     note: '', history: [],
+    failed: false, failDate: '', failReason: '', failDisp: '', // 수리 불가 판정
   };
 }
-function deviceFilled(d) { return ['model', 'maker', 'camera', 'router', 'usim'].some((f) => d[f]); }
+function deviceFilled(d) { return ['model', 'maker', 'cameraIp', 'camera', 'router', 'usim'].some((f) => d[f]); }
+const FAIL_DISP = { '': '처리 미정', site: '현장 반송', company: '회사 처리' };
+function failSummary(devs) {
+  const f = devs.filter((d) => d.failed);
+  if (!f.length) return '';
+  const c = { site: 0, company: 0, '': 0 };
+  f.forEach((d) => { c[d.failDisp in c ? d.failDisp : '']++; });
+  const parts = Object.entries(c).filter(([, n]) => n).map(([k, n]) => `${FAIL_DISP[k]} ${n}`);
+  return `⛔ 수리 불가 <b>${f.length}대</b> <span class="muted">(${parts.join(' · ')})</span>`;
+}
 function siteDevices(s) { return (s.devices || []).filter(deviceFilled); }
 function siteDeviceCount(s) { return siteDevices(s).length; }
 function sitesOfKind(kind) { return state.sites.filter((s) => (s.kind || 'repair') === kind); }
@@ -268,7 +278,7 @@ function warrantyRef(s, startOverride) {
 }
 function warrantyChip(dev, refKey, excludeId) {
   const w = warrantyInfo(dev, refKey, excludeId);
-  if (w.state === 'none') return `<span class="w-chip none">개통일 미입력</span>`;
+  if (w.state === 'none') return `<span class="w-chip none">${dev.openUnknown ? '개통일 모름' : '개통일 미입력'}</span>`;
   if (w.state === 'free' && w.why === 'repair') return `<span class="w-chip free" title="${escapeHTML(w.rec.name)} 수리 보증">무상(수리보증) · ~${fmtYMD(w.end)}</span>`;
   if (w.state === 'free') return `<span class="w-chip free">무상 · ~${fmtYMD(w.end)}</span>`;
   return `<span class="w-chip paid">유상 · ${fmtYMD(w.end)} 만료</span>`;
@@ -726,9 +736,9 @@ function renderRecords(kind) {
     .filter((s) => filter === 'all' || siteStatus(s) === filter)
     .map((s) => {
       if (!q) return { s, hits: [] };
-      const hay = normSerial([s.name, s.address, s.manager, s.phone, s.email, s.memo].join(' '));
+      const hay = normSerial([s.name, s.address, s.manager, s.phone, s.email, s.nvrFen, s.memo].join(' '));
       const hits = (s.devices || []).map((d, i) => ({ i, d })).filter(({ d }) =>
-        ['model', 'maker', ...SERIAL_FIELDS, 'note'].some((f) => normSerial(d[f]).includes(q)) ||
+        ['model', 'maker', 'cameraIp', ...SERIAL_FIELDS, 'note', 'failReason'].some((f) => normSerial(d[f]).includes(q)) ||
         (d.history || []).some((h) => normSerial(h.from).includes(q)));
       return hay.includes(q) || hits.length ? { s, hits } : null;
     })
@@ -748,7 +758,9 @@ function renderRecords(kind) {
           ${s.address ? `<div class="site-line">${k.addrIcon} ${escapeHTML(s.address)}${kind === 'repair' ? ` <a class="mini-link" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(s.address)}">지도</a>` : ''}</div>` : ''}
           ${s.manager || s.phone || s.email ? `<div class="site-line">👤 ${escapeHTML(s.manager || '')} ${s.phone ? `<a class="mini-link" href="tel:${escapeHTML(s.phone.replace(/[^0-9+]/g, ''))}">${escapeHTML(s.phone)}</a>` : ''} ${s.email ? `<a class="mini-link" href="mailto:${escapeHTML(s.email)}">✉️ ${escapeHTML(s.email)}</a>` : ''}</div>` : ''}
           <div class="site-line">📦 <b>총 ${siteDeviceCount(s)}대</b>${siteDeviceCount(s) ? ` <span class="muted">(${escapeHTML(breakdownText(siteDevices(s), 'model'))})</span>` : ''}</div>
+          ${s.nvrFen ? `<div class="site-line">🖥️ NVR FEN <span class="mono">${escapeHTML(s.nvrFen)}</span></div>` : ''}
           ${siteDeviceCount(s) ? `<div class="site-line">🛡️ 입고 시 ${warrantyCountsHTML(wc)}</div>` : ''}
+          ${s.kind === 'repair' && failSummary(siteDevices(s)) ? `<div class="site-line">${failSummary(siteDevices(s))}</div>` : ''}
           ${s.kind === 'repair' && s.endDate ? `<div class="site-line">${repairWarrantyHTML(s)}</div>` : ''}
           ${hits.map(({ i, d }) => `<div class="serial-hit">제품 ${i + 1} · ${escapeHTML(d.model || '-')} · 카메라 ${escapeHTML(d.camera || '-')} / 라우터 ${escapeHTML(d.router || '-')}${d.usim ? ` / 유심 ${escapeHTML(d.usim)}` : ''}${(d.history || []).length ? ` · 교체 ${(d.history || []).length}회` : ''}</div>`).join('')}
         </article>`;
@@ -1261,7 +1273,7 @@ let curDraftId = null;
 function normalizeRecord(r) {
   const kind = r.kind || 'repair';
   const devices = (r.devices || []).map((d) => ({ ...emptyDevice(null, kind), ...d, history: [...(d.history || [])] }));
-  return { ...r, kind, email: r.email || '', devices: devices.length ? devices : [emptyDevice(null, kind)] };
+  return { ...r, kind, email: r.email || '', nvrFen: r.nvrFen || '', devices: devices.length ? devices : [emptyDevice(null, kind)] };
 }
 
 /**
@@ -1297,24 +1309,39 @@ function openRecordEditor(id, kind, startDate, did) {
 function deviceHTML(d, i, kind, refKey) {
   const hist = d.history || [];
   const prior = priorRecordsHTML(d, siteDraft.id);
+  const rpBtn = (part, label = '교체') => `<button type="button" class="mini-btn" data-dev-replace="${i}" data-part="${part}">🔁 ${label}</button>`;
   return `
-    <div class="device" data-idx="${i}">
+    <div class="device ${d.failed ? 'failed' : ''}" data-idx="${i}">
       <div class="device-head">
         <b>제품 ${i + 1}</b>
         <span class="w-slot">${warrantyChip(d, refKey, siteDraft.id)}</span>
+        ${d.failed ? '<span class="w-chip fail">⛔ 수리 불가</span>' : ''}
         <span class="spacer"></span>
-        <button type="button" class="link-btn" data-dev-replace="${i}">🔁 부품 교체</button>
+        ${kind === 'repair' ? `<button type="button" class="link-btn ${d.failed ? '' : 'danger'}" data-dev-fail="${i}">${d.failed ? '판정 취소' : '⛔ 수리 불가'}</button>` : ''}
         <button type="button" class="link-btn danger" data-dev-remove="${i}" ${siteDraft.devices.length === 1 ? 'hidden' : ''}>삭제</button>
       </div>
       <div class="serial-row">
         <label class="field"><span>🏷️ 제품명(모델)</span><input data-dev="model" list="dl-model" value="${escapeHTML(d.model)}" autocomplete="off" placeholder="제품명" /></label>
-        <label class="field"><span>🏭 카메라 제조사</span><input data-dev="maker" list="dl-maker" value="${escapeHTML(d.maker)}" autocomplete="off" placeholder="제조사" /></label>
+        <div class="field"><span class="field-head"><i>🏭 카메라 제조사</i>${rpBtn('camera', '카메라 교체')}</span><input data-dev="maker" list="dl-maker" value="${escapeHTML(d.maker)}" autocomplete="off" placeholder="제조사" /></div>
+        <label class="field"><span>🌐 카메라 IP</span><input class="mono" data-dev="cameraIp" value="${escapeHTML(d.cameraIp || '')}" inputmode="decimal" spellcheck="false" autocomplete="off" placeholder="192.168.0.10" /></label>
         <label class="field"><span>📷 카메라 S/N</span><input class="mono" data-dev="camera" value="${escapeHTML(d.camera)}" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="카메라 시리얼" /></label>
-        <label class="field"><span>📶 라우터 S/N</span><input class="mono" data-dev="router" value="${escapeHTML(d.router)}" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="라우터 시리얼" /></label>
-        ${kind === 'production' ? `<label class="field"><span>💳 유심 번호</span><input class="mono" data-dev="usim" value="${escapeHTML(d.usim)}" inputmode="numeric" spellcheck="false" autocomplete="off" placeholder="유심(ICCID) 번호" /></label>` : ''}
-        <label class="field"><span>📅 라우터 개통일</span><input type="date" data-dev="openDate" value="${escapeHTML(d.openDate)}" /></label>
+        <div class="field"><span class="field-head"><i>📶 라우터 S/N</i>${rpBtn('router')}</span><input class="mono" data-dev="router" value="${escapeHTML(d.router)}" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="라우터 시리얼" /></div>
+        ${kind === 'production' ? `<div class="field"><span class="field-head"><i>💳 유심</i>${rpBtn('usim', '유심 교체')}</span><input class="mono" data-dev="usim" value="${escapeHTML(d.usim)}" inputmode="numeric" spellcheck="false" autocomplete="off" placeholder="유심(ICCID) 번호" /></div>` : ''}
+        <div class="field"><span class="field-head"><i>📅 라우터 개통일</i><button type="button" class="mini-btn ${d.openUnknown ? 'on' : ''}" data-open-unknown="${i}">${d.openUnknown ? '✓ 모름' : '모름'}</button></span>
+          ${d.openUnknown ? '<input class="unknown-box" value="모름 (파악 불가)" disabled />' : `<input type="date" data-dev="openDate" value="${escapeHTML(d.openDate)}" />`}</div>
       </div>
       ${kind === 'repair' ? `<label class="field"><span>🛠️ 증상 / 수리 내용</span><textarea data-dev="note" rows="2" placeholder="고장 증상, 조치 내용">${escapeHTML(d.note)}</textarea></label>` : ''}
+      ${d.failed ? `
+        <div class="fail-panel">
+          <b>⛔ 수리 불가 판정</b>
+          <div class="serial-row">
+            <label class="field"><span>판정일</span><input type="date" data-dev="failDate" value="${escapeHTML(d.failDate || '')}" /></label>
+            <label class="field"><span>제품 처리</span>
+              <select data-dev="failDisp">${Object.entries(FAIL_DISP).map(([v, t]) => `<option value="${v}" ${(d.failDisp || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+          </div>
+          <label class="field"><span>수리 불가 사유</span><textarea data-dev="failReason" rows="2" placeholder="예) 메인보드 침수, 부품 단종">${escapeHTML(d.failReason || '')}</textarea></label>
+          <p class="hint" style="margin:0 0 8px">제품 정보와 교체 이력은 그대로 남아요. <b>현장 반송</b> = 현장에 다시 보냄, <b>회사 처리</b> = 회사에서 보관·폐기, <b>처리 미정</b> = 아직 결정 안 됨.</p>
+        </div>` : ''}
       <div class="dev-prior" data-prior>${prior}</div>
       ${hist.length ? `
         <div class="history">
@@ -1326,15 +1353,14 @@ function deviceHTML(d, i, kind, refKey) {
             </div>`).join('')}
         </div>` : ''}
       <div class="replace-panel" hidden>
-        <b>부품 교체</b>
+        <b class="rp-title">부품 교체</b>
+        <input type="hidden" data-rp="part" value="camera" />
         <div class="serial-row">
-          <label class="field"><span>교체 부품</span>
-            <select data-rp="part">${partsOf(kind).map((pt) => `<option value="${pt}">${PART_LABEL[pt]}</option>`).join('')}</select></label>
           <label class="field"><span>교체일</span><input type="date" data-rp="date" value="${todayKey()}" /></label>
           <label class="field"><span>새 시리얼</span><input class="mono" data-rp="serial" autocapitalize="characters" spellcheck="false" autocomplete="off" placeholder="새로 단 부품 번호" /></label>
-          <label class="field"><span>사유 (선택)</span><input data-rp="reason" autocomplete="off" placeholder="예) 영상 불량" /></label>
         </div>
-        <p class="hint" style="margin:0 0 8px">교체하면 위 시리얼이 새 번호로 바뀌고, 예전 번호는 교체 이력에 남아요. 개통일은 바뀌지 않아요.</p>
+        <label class="field"><span>사유 (선택)</span><input data-rp="reason" autocomplete="off" placeholder="예) 영상 불량" /></label>
+        <p class="hint" style="margin:0 0 8px">교체하면 시리얼이 새 번호로 바뀌고, 예전 번호는 교체 이력에 남아요. 개통일은 바뀌지 않아요.</p>
         <div class="setting-row">
           <button type="button" class="btn btn-ghost" data-rp-cancel>취소</button>
           <button type="button" class="btn btn-primary" data-rp-apply>교체 기록</button>
@@ -1369,6 +1395,7 @@ function renderSiteForm(restored) {
     ${d.kind === 'repair' ? '<div class="suggest" data-suggest="name"></div>' : ''}
     <label class="field"><span>${k.addrLabel}</span><input name="address" value="${escapeHTML(d.address)}" placeholder="${k.addrPh}" autocomplete="off" /></label>
     ${d.kind === 'production' ? '<div class="suggest" data-suggest="address"></div>' : ''}
+    ${d.kind === 'repair' ? `<label class="field"><span>🖥️ NVR FEN <small class="muted">(현장당 1개)</small></span><input name="nvrFen" class="mono" value="${escapeHTML(d.nvrFen || '')}" placeholder="NVR FEN 번호" autocapitalize="characters" spellcheck="false" autocomplete="off" /></label>` : ''}
 
     <fieldset class="card">
       <legend>${d.kind === 'repair' ? '수리 기간' : '생산 기간'}</legend>
@@ -1578,7 +1605,7 @@ function readDevicesFromForm() {
 function syncDraftFromForm() {
   const f = siteForm;
   Object.assign(siteDraft, {
-    name: f.name.value.trim(), address: f.address.value.trim(), manager: f.manager.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(),
+    name: f.name.value.trim(), address: f.address.value.trim(), nvrFen: f.nvrFen ? f.nvrFen.value.trim() : (siteDraft.nvrFen || ''), manager: f.manager.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(),
     startDate: f.startDate.value, endDate: f.endDate.value, memo: f.memo.value.trim(),
   });
   siteDraft.devices = readDevicesFromForm();
@@ -1617,7 +1644,7 @@ function updateSiteDuration() {
   const wc = { free: 0, paid: 0, none: 0 };
   filled.forEach((d) => wc[warrantyInfo(d, ref, siteDraft.id).state]++);
   document.getElementById('devBreakdown').innerHTML = filled.length
-    ? `${escapeHTML(breakdownText(filled, 'model', 5))} &nbsp; ${warrantyCountsHTML(wc)}` : '';
+    ? `${escapeHTML(breakdownText(filled, 'model', 5))} &nbsp; ${warrantyCountsHTML(wc)}${failSummary(filled) ? `<br>${failSummary(filled)}` : ''}` : '';
   // 제품별 무상/유상 표시 갱신
   siteForm.querySelectorAll('.device').forEach((row, i) => { row.querySelector('.w-slot').innerHTML = warrantyChip(devs[i], ref, siteDraft.id); });
   // 수리 보증 (출고일 기준)
@@ -1778,9 +1805,43 @@ siteForm.addEventListener('click', (ev) => {
   // 부품 교체
   const rpOpen = t.closest('[data-dev-replace]');
   if (rpOpen) {
-    const panel = rpOpen.closest('.device').querySelector('.replace-panel');
-    panel.hidden = !panel.hidden;
-    if (!panel.hidden) panel.querySelector('[data-rp=serial]').focus();
+    const row = rpOpen.closest('.device');
+    const panel = row.querySelector('.replace-panel');
+    const part = rpOpen.dataset.part;
+    const same = !panel.hidden && panel.querySelector('[data-rp=part]').value === part;
+    panel.hidden = same;
+    if (!panel.hidden) {
+      panel.querySelector('[data-rp=part]').value = part;
+      const cur = row.querySelector(`[data-dev=${part}]`).value.trim();
+      panel.querySelector('.rp-title').textContent = `🔁 ${PART_LABEL[part]} 교체${cur ? ` · 지금 ${cur}` : ''}`;
+      panel.querySelector('[data-rp=serial]').placeholder = `새 ${PART_LABEL[part]} 시리얼`;
+      panel.querySelector('[data-rp=serial]').focus();
+    }
+    return;
+  }
+  const fail = t.closest('[data-dev-fail]');
+  if (fail) {
+    syncDraftFromForm();
+    const d = siteDraft.devices[Number(fail.dataset.devFail)];
+    if (d.failed) {
+      if (!confirm('수리 불가 판정을 취소할까요?\n(적어 둔 사유와 처리 내용도 지워져요)')) return;
+      Object.assign(d, { failed: false, failDate: '', failReason: '', failDisp: '' });
+      rerenderDevices(false);
+    } else {
+      Object.assign(d, { failed: true, failDate: d.failDate || todayKey(), failDisp: d.failDisp || '' });
+      rerenderDevices(false);
+      siteForm.querySelector(`.device[data-idx="${fail.dataset.devFail}"] [data-dev=failReason]`)?.focus();
+      toast('수리 불가로 표시했어요 · 사유와 제품 처리를 적어 주세요', 2600);
+    }
+    return;
+  }
+  const unk = t.closest('[data-open-unknown]');
+  if (unk) {
+    syncDraftFromForm();
+    const d = siteDraft.devices[Number(unk.dataset.openUnknown)];
+    d.openUnknown = !d.openUnknown;
+    if (d.openUnknown) d.openDate = '';
+    rerenderDevices(false);
     return;
   }
   if (t.closest('[data-rp-cancel]')) { t.closest('.replace-panel').hidden = true; return; }
@@ -1925,24 +1986,24 @@ function exportCSV() {
 function exportRecordsCSV(kind) {
   const k = KIND[kind];
   const isRep = kind === 'repair';
-  const head = [k.nameLabel, k.addrLabel, k.mgrLabel, '연락처', '이메일', k.startLabel, k.endLabel, '상태', '기간(일)', '총 대수', '제품번호', '제품명', '카메라 제조사', '카메라 S/N', '라우터 S/N'];
+  const head = [k.nameLabel, k.addrLabel, k.mgrLabel, '연락처', '이메일', ...(isRep ? ['NVR FEN'] : []), k.startLabel, k.endLabel, '상태', '기간(일)', '총 대수', '제품번호', '제품명', '카메라 제조사', '카메라 IP', '카메라 S/N', '라우터 S/N'];
   if (!isRep) head.push('유심 번호');
   head.push('라우터 개통일', '무상 종료일', '무상/유상');
-  if (isRep) head.push('수리 보증 종료일', '증상/수리 내용');
+  if (isRep) head.push('수리 보증 종료일', '증상/수리 내용', '수리 불가', '불가 판정일', '불가 사유', '불가 제품 처리');
   head.push('부품 교체 이력', '메모');
   const rows = [head];
   const wLabel = { free: '무상', paid: '유상', none: '개통일 미입력' };
   sitesOfKind(kind).sort((a, b) => a.startDate.localeCompare(b.startDate)).forEach((s) => {
     const devs = siteDevices(s);
-    const base = [s.name, s.address, s.manager, s.phone, s.email || '', s.startDate, s.endDate, k.status[siteStatus(s)], siteDays(s), devs.length];
+    const base = [s.name, s.address, s.manager, s.phone, s.email || '', ...(isRep ? [s.nvrFen || ''] : []), s.startDate, s.endDate, k.status[siteStatus(s)], siteDays(s), devs.length];
     if (!devs.length) rows.push([...base, ...Array(head.length - base.length - 1).fill(''), s.memo]);
     devs.forEach((d, i) => {
       const w = warrantyInfo(d, warrantyRef(s), s.id);
       const hist = (d.history || []).map((h) => `${h.date} ${PART_LABEL[h.part]} ${h.from || '(없음)'}→${h.to}${h.reason ? ` (${h.reason})` : ''}`).join(' / ');
-      const row = [...base, i + 1, d.model, d.maker, d.camera, d.router];
+      const row = [...base, i + 1, d.model, d.maker, d.cameraIp || '', d.camera, d.router];
       if (!isRep) row.push(d.usim);
-      row.push(d.openDate, w.end || '', w.why === 'repair' ? '무상(수리보증)' : wLabel[w.state]);
-      if (isRep) row.push(s.endDate ? repairWarrantyEnd(s.endDate) : '', d.note);
+      row.push(d.openDate || (d.openUnknown ? '모름' : ''), w.end || '', w.why === 'repair' ? '무상(수리보증)' : wLabel[w.state]);
+      if (isRep) row.push(s.endDate ? repairWarrantyEnd(s.endDate) : '', d.note, d.failed ? '수리 불가' : '', d.failed ? d.failDate : '', d.failed ? d.failReason : '', d.failed ? FAIL_DISP[d.failDisp || ''] : '');
       row.push(hist, i === 0 ? s.memo : '');
       rows.push(row);
     });
@@ -2211,6 +2272,115 @@ document.addEventListener('visibilitychange', () => {
   if (!anyDialogOpen()) render();
 });
 window.addEventListener('pagehide', () => { saveRecDraft(); saveEntryDraft(); });
+
+/* =========================================================
+ * 입력 도우미: 연락처 하이픈 자동, 날짜 숫자 입력(260101 → 2026.01.01) + 달력
+ * ========================================================= */
+function formatPhone(v) {
+  const d = String(v).replace(/\D/g, '').slice(0, 11);
+  if (!d) return '';
+  if (/^(15|16|18)\d{2}/.test(d) && d.length <= 8) return d.length > 4 ? `${d.slice(0, 4)}-${d.slice(4)}` : d; // 1588-0000
+  if (d.startsWith('02')) {
+    if (d.length <= 2) return d;
+    if (d.length <= 5) return `${d.slice(0, 2)}-${d.slice(2)}`;
+    if (d.length <= 9) return `${d.slice(0, 2)}-${d.slice(2, d.length - 4)}-${d.slice(-4)}`;
+    return `${d.slice(0, 2)}-${d.slice(2, 6)}-${d.slice(6, 10)}`;
+  }
+  if (d.length <= 3) return d;
+  if (d.length <= 6) return `${d.slice(0, 3)}-${d.slice(3)}`;
+  if (d.length <= 10) return `${d.slice(0, 3)}-${d.slice(3, d.length - 4)}-${d.slice(-4)}`;
+  return `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}`;
+}
+document.addEventListener('input', (ev) => {
+  const el = ev.target;
+  if (!(el instanceof HTMLInputElement) || el.type !== 'tel' || ev.isComposing) return;
+  const atEnd = el.selectionStart === el.value.length;
+  const f = formatPhone(el.value);
+  if (f !== el.value) {
+    el.value = f;
+    if (atEnd) el.setSelectionRange(f.length, f.length);
+  }
+}, true);
+
+const nativeValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+function dotDate(k) { return k ? k.replaceAll('-', '.') : ''; }
+/** 260101 / 20260101 / 2026.1.1 → '2026-01-01' (잘못된 날짜면 null) */
+function parseDateText(t) {
+  const str = String(t).trim();
+  let y, m, d;
+  const parts = str.split(/[.\-/\s]+/).filter(Boolean);
+  if (parts.length === 3) [y, m, d] = parts.map(Number);
+  else {
+    const n = str.replace(/\D/g, '');
+    if (n.length === 6) { y = +n.slice(0, 2); m = +n.slice(2, 4); d = +n.slice(4, 6); }
+    else if (n.length === 8) { y = +n.slice(0, 4); m = +n.slice(4, 6); d = +n.slice(6, 8); }
+    else return null;
+  }
+  if (y < 100) y += 2000;
+  const dt = new Date(y, m - 1, d);
+  if (!(y >= 1990 && y <= 2100) || dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) return null;
+  return toKey(dt);
+}
+function enhanceDate(inp) {
+  if (inp.dataset.enh) return;
+  inp.dataset.enh = '1';
+  const wrap = document.createElement('span');
+  wrap.className = 'date-wrap';
+  const txt = document.createElement('input');
+  Object.assign(txt, { type: 'text', inputMode: 'numeric', className: 'date-text', placeholder: '예) 260101', autocomplete: 'off', enterKeyHint: 'next' });
+  txt.required = inp.required;
+  inp.required = false;
+  const btn = document.createElement('span');
+  btn.className = 'date-btn';
+  btn.textContent = '📅';
+  inp.parentNode.insertBefore(wrap, inp);
+  wrap.append(txt, btn, inp);
+  inp.classList.add('date-native');
+  inp.tabIndex = -1;
+  Object.defineProperty(inp, 'value', {
+    configurable: true,
+    get() { return nativeValue.get.call(this); },
+    set(v) { nativeValue.set.call(this, v); txt.value = dotDate(nativeValue.get.call(this)); },
+  });
+  txt.value = dotDate(inp.value);
+  const commit = (k) => {
+    if (inp.value === k) { txt.value = dotDate(k); return; }
+    inp.value = k;
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  // 누르면 칸을 비워서 바로 숫자 입력 (아무것도 안 쓰고 나가면 원래 날짜로 되돌림)
+  let before = '';
+  txt.addEventListener('focus', () => {
+    before = inp.value;
+    txt.placeholder = before ? `${dotDate(before)} → 예) 260101` : '예) 260101';
+    txt.value = '';
+  });
+  txt.addEventListener('input', () => {
+    const n = txt.value.replace(/\D/g, '');
+    if ((n.length === 6 && !/[.\-/]/.test(txt.value)) || n.length === 8) {
+      const k = parseDateText(txt.value);
+      if (k) commit(k);
+    }
+  });
+  txt.addEventListener('blur', () => {
+    const v = txt.value.trim();
+    txt.placeholder = '예) 260101';
+    if (!v) { txt.value = dotDate(inp.value); return; }
+    const k = parseDateText(v);
+    if (k) commit(k);
+    else { txt.value = dotDate(inp.value); toast('날짜는 260101 처럼 6자리 숫자로 입력하세요'); }
+  });
+  txt.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); txt.blur(); } });
+  // 달력 아이콘: 진짜 날짜 칸이 아이콘 위에 투명하게 겹쳐 있어서 누르면 달력이 열림
+  inp.addEventListener('click', () => { try { inp.showPicker(); } catch {} });
+  inp.addEventListener('input', () => { txt.value = dotDate(inp.value); });
+  inp.addEventListener('change', () => { txt.value = dotDate(inp.value); });
+  if (inp.disabled) txt.disabled = true;
+}
+function enhanceDates(root = document) { root.querySelectorAll('input[type=date]:not([data-enh])').forEach(enhanceDate); }
+new MutationObserver(() => enhanceDates()).observe(document.body, { childList: true, subtree: true });
+enhanceDates();
 
 render();
 
