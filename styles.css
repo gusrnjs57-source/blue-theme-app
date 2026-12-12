@@ -1229,3 +1229,4 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 /* v34: 입고·출고일 칸 좁을 때 날짜가 잘리지 않게 */
 .time-row .field .date-wrap input.date-text { font-size: 0.86rem; letter-spacing: 0; padding-left: 7px; padding-right: 31px; }
 .time-row .date-btn, .time-row .field .date-wrap input.date-native { width: 28px; height: 30px; right: 2px; font-size: 0.95rem; }
+.mini-btn.undo { color: var(--muted); border-color: var(--line); }

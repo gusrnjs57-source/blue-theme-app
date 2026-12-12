@@ -2255,7 +2255,19 @@ function rerenderCostItems() {
  * @param kind 'repair' | 'production' (새로 만들 때)
  * @param startDate 새로 만들 때 기본 날짜
  */
+/** 입고일·출고일 '오늘' 버튼: 누른 뒤엔 '되돌리기', 출고일이 차 있으면 '지우기' */
+let todayUndo = {};
+function updateTodayBtns() {
+  siteForm.querySelectorAll('[data-today]').forEach((b) => {
+    const f = b.dataset.today, v = siteForm[f]?.value || '';
+    const mode = todayUndo[f] && v === todayKey() ? 'undo' : f === 'endDate' && v ? 'clear' : 'today';
+    b.dataset.mode = mode;
+    b.textContent = { undo: '↩ 되돌리기', clear: '지우기', today: '오늘' }[mode];
+    b.classList.toggle('undo', mode !== 'today');
+  });
+}
 function openRecordEditor(id, kind, startDate, did) {
+  todayUndo = {};
   // did: 임시저장글 id (임시저장글에서 이어서 쓸 때)
   let dr = did ? recDraftById(did) : null;
   if (!dr && id) dr = loadRecDrafts().find((x) => x.draft.id === id) || null; // 기존 기록 수정 중이던 임시저장
@@ -2669,6 +2681,7 @@ function updateCostSum() {
 }
 function updateSiteDuration() {
   const f = siteForm;
+  updateTodayBtns();
   const el = document.getElementById('siteDuration');
   const tmp = { kind: siteDraft.kind, startDate: f.startDate.value, endDate: f.endDate.value, repairing: siteDraft.repairing, hold: siteDraft.hold };
   if (!tmp.startDate) el.textContent = '';
@@ -2959,10 +2972,21 @@ siteForm.addEventListener('click', (ev) => {
   }
   const td = t.closest('[data-today]');
   if (td) {
-    const today = todayKey();
-    siteForm[td.dataset.today].value = today;
-    if (td.dataset.today === 'endDate' && siteForm.startDate.value > today) siteForm.startDate.value = today;
-    if (td.dataset.today === 'startDate' && siteForm.endDate.value && siteForm.endDate.value < today) toast(`⚠️ ${K(siteDraft).endLabel}이 오늘보다 빨라요. 확인해 주세요`, 2600);
+    const f = td.dataset.today, today = todayKey(), mode = td.dataset.mode || 'today';
+    if (mode === 'undo') {
+      // 오늘 누르기 전 날짜로 (출고일은 비어 있던 상태로)
+      const u = todayUndo[f];
+      siteForm[f].value = u.value;
+      if (u.start != null) siteForm.startDate.value = u.start;
+      delete todayUndo[f];
+    } else if (mode === 'clear') {
+      siteForm.endDate.value = '';
+    } else {
+      todayUndo[f] = { value: siteForm[f].value, start: f === 'endDate' ? siteForm.startDate.value : null };
+      siteForm[f].value = today;
+      if (f === 'endDate' && siteForm.startDate.value > today) siteForm.startDate.value = today;
+      if (f === 'startDate' && siteForm.endDate.value && siteForm.endDate.value < today) toast(`⚠️ ${K(siteDraft).endLabel}이 오늘보다 빨라요. 확인해 주세요`, 2600);
+    }
     updateSiteDuration();
     saveRecDraft();
     return;
