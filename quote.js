@@ -360,16 +360,13 @@ async function buildQuotePdf(q) {
 /* ---------- 저장 / 공유 ---------- */
 function quoteFileBase(q) { return `quote_${String(q.no || 'new').replace(/[^\w-]/g, '')}_${q.date}`; }
 async function saveBlob(blob, name) {
-  const file = new File([blob], name, { type: blob.type });
-  const touch = matchMedia('(pointer: coarse)').matches;
-  if (touch && navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e?.name === 'AbortError') return; }
-  }
+  // 공유 창 없이 바로 파일로 저장 (안드로이드: 내 파일 › 다운로드)
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
   document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  toast(`📥 ${name} 저장 · 내 파일 › 다운로드`, 3200);
 }
 
 /* ---------- 견적서 화면 ---------- */
