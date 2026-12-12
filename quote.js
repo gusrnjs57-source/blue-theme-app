@@ -358,7 +358,13 @@ async function buildQuotePdf(q) {
 }
 
 /* ---------- 저장 / 공유 ---------- */
-function quoteFileBase(q) { return `quote_${String(q.no || 'new').replace(/[^\w-]/g, '')}_${q.date}`; }
+/** 파일 이름: 견적서 현장명_26_01_01 (날짜 = 출고일, 없으면 견적일자) */
+function quoteFileBase(q) {
+  const rec = siteById(quoteRecId);
+  const site = String(rec?.name || q.to || '현장').replace(/[\\/:*?"<>|\n\r\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const k = rec?.endDate || q.date || todayKey();
+  return `견적서 ${site}_${k.slice(2).replace(/-/g, '_')}`;
+}
 async function saveBlob(blob, name) {
   // 공유 창 없이 바로 파일로 저장 (안드로이드: 내 파일 › 다운로드)
   const a = document.createElement('a');

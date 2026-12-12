@@ -1420,6 +1420,7 @@ function renderRecords(kind) {
               ? `<button type="button" class="btn btn-primary stage-btn" data-stage="${s.id}" data-on="1">🔧 수리 시작</button>`
               : `<button type="button" class="btn btn-ghost stage-btn" data-stage="${s.id}" data-on="0">⏸ 수리 취소</button>`}
           </div>` : ''}
+          ${s.bizName ? `<div class="site-line">🏢 <b>${escapeHTML(s.bizName)}</b></div>` : ''}
           ${s.address ? `<div class="site-line">${k.addrIcon} ${escapeHTML(s.address)}${kind === 'repair' ? ` <a class="mini-link" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(s.address)}">지도</a>` : ''}</div>` : ''}
           ${s.manager || s.phone || s.email ? `<div class="site-line">👤 ${escapeHTML(s.manager || '')} ${s.phone ? `<a class="mini-link" href="tel:${escapeHTML(s.phone.replace(/[^0-9+]/g, ''))}">${escapeHTML(s.phone)}</a>` : ''} ${s.email ? `<a class="mini-link" href="mailto:${escapeHTML(s.email)}">✉️ ${escapeHTML(s.email)}</a>` : ''}</div>` : ''}
           <div class="site-line">📦 <b>총 ${siteDeviceCount(s)}대</b>${siteDeviceCount(s) ? ` <span class="muted">(${escapeHTML(breakdownText(siteDevices(s), 'model'))})</span>` : ''}</div>
@@ -1931,7 +1932,20 @@ let curDraftId = null;
 function normalizeRecord(r) {
   const kind = r.kind || 'repair';
   const devices = (r.devices || []).map((d) => ({ ...emptyDevice(null, kind), ...d, history: [...(d.history || [])], moves: [...(d.moves || [])] }));
-  return { ...r, kind, email: r.email || '', nvrFen: r.nvrFen || '', cost: r.cost || '', costMode: r.costMode || 'excl', costFree: !!r.costFree, costMemo: r.costMemo || '', costItems: initialCostItems(r), devices: devices.length ? devices : [emptyDevice(null, kind)] };
+  return { ...r, kind, bizName: r.bizName || '', email: r.email || '', nvrFen: r.nvrFen || '', cost: r.cost || '', costMode: r.costMode || 'excl', costFree: !!r.costFree, costMemo: r.costMemo || '', costItems: initialCostItems(r), devices: devices.length ? devices : [emptyDevice(null, kind)] };
+}
+/** 전에 쓴 회사명 (최근 순) */
+function bizNameList() {
+  const m = new Map();
+  [...state.sites].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).forEach((s) => { const v = (s.bizName || '').trim(); if (v && !m.has(v.toLowerCase())) m.set(v.toLowerCase(), v); });
+  return [...m.values()];
+}
+/** 같은 현장명으로 전에 적은 회사명 */
+function bizNameForSite(name, excludeId) {
+  const key = (name || '').trim().toLowerCase();
+  if (!key) return '';
+  const hit = [...state.sites].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).find((s) => s.id !== excludeId && (s.name || '').trim().toLowerCase() === key && (s.bizName || '').trim());
+  return hit ? hit.bizName.trim() : '';
 }
 /* ---------- 수리비 품목 (견적서 품목과 같은 데이터) ---------- */
 const blankCostItem = (o = {}) => ({ cat: '', name: '', perf: '', spec: '', period: '', qty: 1, price: '', etc: '', ...o });
@@ -2199,6 +2213,8 @@ function renderSiteForm(restored) {
     </div>
     <label class="field"><span>이메일</span><input name="email" type="email" inputmode="email" value="${escapeHTML(d.email || '')}" placeholder="name@company.com" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
     <div class="suggest" data-suggest="manager"></div>
+    ${d.kind === 'repair' ? `<label class="field"><span>🏢 회사명</span><input name="bizName" list="dl-biz" value="${escapeHTML(d.bizName || '')}" placeholder="예) OO건설, OO통신" autocomplete="off" /></label>
+    <datalist id="dl-biz">${bizNameList().map((v) => `<option value="${escapeHTML(v)}">`).join('')}</datalist>` : ''}
     <label class="field"><span>${k.nameLabel} *</span><input name="name" required value="${escapeHTML(d.name)}" placeholder="${k.namePh}" autocomplete="off" /></label>
     ${d.kind === 'repair' ? '<div class="suggest" data-suggest="name"></div>' : ''}
     <label class="field"><span>${k.addrLabel}</span><input name="address" value="${escapeHTML(d.address)}" placeholder="${k.addrPh}" autocomplete="off" /></label>
@@ -2429,7 +2445,7 @@ function readDevicesFromForm() {
 function syncDraftFromForm() {
   const f = siteForm;
   Object.assign(siteDraft, {
-    name: f.name.value.trim(), address: f.address.value.trim(), nvrFen: f.nvrFen ? f.nvrFen.value.trim() : (siteDraft.nvrFen || ''), manager: f.manager.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(),
+    name: f.name.value.trim(), bizName: f.bizName ? f.bizName.value.trim() : (siteDraft.bizName || ''), address: f.address.value.trim(), nvrFen: f.nvrFen ? f.nvrFen.value.trim() : (siteDraft.nvrFen || ''), manager: f.manager.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(),
     startDate: f.startDate.value, endDate: f.endDate.value, memo: f.memo.value.trim(),
     ...(f.costFree ? { cost: f.costFree.checked ? '' : costItemsTotal(siteDraft.costItems) || '', costMode: 'excl', costFree: f.costFree.checked, costMemo: f.costMemo.value.trim() } : {}),
   });
@@ -2564,6 +2580,10 @@ function refreshPriors() {
 }
 siteForm.addEventListener('change', (ev) => {
   if (ev.target.name === 'name' || ev.target.name === 'address') refreshPriors();
+  if (ev.target.name === 'name' && siteForm.bizName && !siteForm.bizName.value.trim()) {
+    const b = bizNameForSite(ev.target.value, siteDraft.id);
+    if (b) { siteForm.bizName.value = b; toast(`회사명 '${b}'도 채웠어요`); }
+  }
   if (ev.target.name === 'costFree') { updateCostSum(); saveRecDraft(); }
 });
 siteForm.addEventListener('input', (ev) => {
@@ -3064,7 +3084,7 @@ function exportCSV() {
 function exportRecordsCSV(kind) {
   const k = KIND[kind];
   const isRep = kind === 'repair';
-  const head = [k.nameLabel, k.addrLabel, k.mgrLabel, '연락처', '이메일', ...(isRep ? ['NVR FEN'] : []), k.startLabel, k.endLabel, '상태', '기간(일)', '총 대수', '제품번호', '제품명', '카메라 제조사', '카메라 IP', '카메라 S/N', '라우터 S/N'];
+  const head = [...(isRep ? ['회사명'] : []), k.nameLabel, k.addrLabel, k.mgrLabel, '연락처', '이메일', ...(isRep ? ['NVR FEN'] : []), k.startLabel, k.endLabel, '상태', '기간(일)', '총 대수', '제품번호', '제품명', '카메라 제조사', '카메라 IP', '카메라 S/N', '라우터 S/N'];
   if (!isRep) head.push('유심 번호');
   head.push('라우터 개통일', '무상 종료일', '무상/유상');
   if (isRep) head.push('수리 보증 종료일', '증상/수리 내용', '수리 불가', '불가 판정일', '불가 사유', '불가 제품 처리', '수리비 공급가액', '부가세', '수리비 합계', '비용 메모');
@@ -3073,7 +3093,7 @@ function exportRecordsCSV(kind) {
   const wLabel = { free: '무상', paid: '유상', none: '개통일 미입력' };
   sitesOfKind(kind).sort((a, b) => a.startDate.localeCompare(b.startDate)).forEach((s) => {
     const devs = siteDevices(s);
-    const base = [s.name, s.address, s.manager, s.phone, s.email || '', ...(isRep ? [s.nvrFen || ''] : []), s.startDate, s.endDate, k.status[siteStatus(s)], siteDays(s), devs.length];
+    const base = [...(isRep ? [s.bizName || ''] : []), s.name, s.address, s.manager, s.phone, s.email || '', ...(isRep ? [s.nvrFen || ''] : []), s.startDate, s.endDate, k.status[siteStatus(s)], siteDays(s), devs.length];
     if (!devs.length) rows.push([...base, ...Array(head.length - base.length - 1).fill(''), s.memo]);
     devs.forEach((d, i) => {
       const w = warrantyInfo(d, warrantyRef(s), s.id);
