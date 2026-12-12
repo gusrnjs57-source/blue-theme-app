@@ -1079,3 +1079,10 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .att-time { flex: 1; color: var(--muted); }
 .att-row b { color: var(--blue-600); }
 .card h3 small { font-weight: 600; font-size: 0.78rem; margin-left: 6px; }
+
+/* ---------- v25: 상단 날짜 옆 출퇴근 시간 ---------- */
+.topbar-date { cursor: pointer; }
+.topbar-date.with-clock { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.2; }
+.topbar-date small { font-size: 0.72rem; font-weight: 700; color: var(--blue-600); white-space: nowrap; }
+.topbar-date.working small { color: #12a372; }
+.switch-row { margin: 0; }

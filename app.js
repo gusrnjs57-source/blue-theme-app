@@ -478,7 +478,7 @@ function render() {
   const animate = state.view !== lastView;
   lastView = state.view;
   document.querySelectorAll('.tab[data-view]').forEach((t) => t.classList.toggle('active', t.dataset.view === TAB_OF[state.view]));
-  document.getElementById('topbarDate').textContent = fmtDateKo(todayKey());
+  updateTopClock();
   document.getElementById('pageTitle').textContent = TITLE_OF[state.view];
   updateBell();
   ({
@@ -706,6 +706,26 @@ function subHead(title) {
 }
 
 /* ---------- 홈 ---------- */
+/** 상단 날짜 옆 출퇴근 시간 (설정에서 표시/숨김) */
+function topClockText() {
+  const e = state.entries[todayKey()];
+  if (e?.start && !e?.end) return `⏰ ${e.start} 출근 · ${fmtShort(workedMinutes({ ...e, end: nowHM() }))}`;
+  if (e?.start && e?.end) return `⏰ ${e.start} ~ ${e.end}`;
+  if (e?.type && e.type !== 'work') return `🌴 ${TYPE_LABEL[e.type]}`;
+  return '⏰ 출근 전';
+}
+function updateTopClock() {
+  const el = document.getElementById('topbarDate');
+  const show = state.settings.showTopClock !== false;
+  const e = state.entries[todayKey()];
+  el.classList.toggle('with-clock', show);
+  el.classList.toggle('working', show && !!(e?.start && !e?.end));
+  el.innerHTML = `<span>${fmtDateKo(todayKey())}</span>${show ? `<small>${escapeHTML(topClockText())}</small>` : ''}`;
+}
+function topClockToggleHTML() {
+  const on = state.settings.showTopClock !== false;
+  return `<label class="check-row switch-row"><input type="checkbox" data-topclock ${on ? 'checked' : ''} /> <span>상단 날짜 옆에 출퇴근 시간 표시</span></label>`;
+}
 /** 홈: 오늘 근무 상태만 (출퇴근 버튼은 ☰ 메뉴 › 출퇴근) */
 function todayStatusHTML() {
   const k = todayKey();
@@ -873,7 +893,6 @@ function renderHome() {
   const longest = [...repActive].sort((a, b) => siteDays(b) - siteDays(a)).slice(0, 3);
 
   viewEl.innerHTML = `
-    ${todayStatusHTML()}
     <section class="quick-grid">
       <button class="quick" data-go="repair"><span>🔧 수리 중</span><b>${repActive.length}곳</b><small>${repWaiting.length ? `입고 대기 ${repWaiting.length}곳 · ` : ''}제품 ${devCount(repActive)}대</small></button>
       <button class="quick" data-go="production"><span>🏭 생산 중</span><b>${prodActive.length}건</b><small>제품 ${devCount(prodActive)}대</small></button>
@@ -914,7 +933,8 @@ function renderAttend() {
       <h3>최근 7일 <small class="muted">이번 주 ${fmtShort(weekMinutes())}</small></h3>
       <div class="att-list">${rows}</div>
       <p class="hint">날짜를 누르면 출근·퇴근 시간을 직접 고칠 수 있어요.</p>
-    </section>`;
+    </section>
+    <section class="card">${topClockToggleHTML()}</section>`;
 }
 
 /* ---------- 캘린더 ---------- */
@@ -1725,6 +1745,7 @@ function renderSettings() {
         </div>
         <p class="hint" style="margin:0 0 12px">수리 입고 시 ① 개통일 + ${st.warrantyMonths}개월 이내이거나 ② 이전 수리 출고일 + ${st.repairWarrantyMonths}개월 이내에 다시 들어오면 무상으로 표시해요.</p>
         <h3>기본 근무시간</h3>
+        ${topClockToggleHTML()}
         <div class="setting-row">
           <label class="field"><span>출근</span><input type="time" name="start" value="${st.start}" /></label>
           <label class="field"><span>퇴근</span><input type="time" name="end" value="${st.end}" /></label>
@@ -3132,6 +3153,14 @@ viewEl.addEventListener('input', (ev) => {
 });
 viewEl.addEventListener('change', (ev) => { if (ev.target.dataset?.calcolorInput) render(); });
 viewEl.addEventListener('change', (ev) => {
+  if (!ev.target.matches('[data-topclock]')) return;
+  ev.stopImmediatePropagation();
+  state.settings.showTopClock = ev.target.checked;
+  saveSettings(); updateTopClock();
+  toast(ev.target.checked ? '상단에 출퇴근 시간을 표시해요' : '상단 출퇴근 시간을 숨겼어요');
+}, true);
+document.getElementById('topbarDate').addEventListener('click', () => go('attend'));
+viewEl.addEventListener('change', (ev) => {
   if (!ev.target.matches('[data-hire]')) return;
   state.settings.hireDate = ev.target.value || '';
   saveSettings(); render();
@@ -3374,6 +3403,7 @@ function anyDialogOpen() { return (typeof quoteSheet !== 'undefined' && quoteShe
 setInterval(() => {
   const e = state.entries[todayKey()];
   if (['home', 'attend'].includes(state.view) && e?.start && !e?.end && !anyDialogOpen()) render();
+  else updateTopClock();
 }, 60 * 1000);
 
 // 앱을 내리거나 화면이 꺼질 때 작성 중인 내용을 바로 임시 저장
