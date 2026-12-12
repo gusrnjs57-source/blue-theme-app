@@ -1,5 +1,5 @@
 // 앱 파일을 바꾼 뒤에는 이 버전을 올려야 사용자 기기에 새 버전이 반영됩니다.
-const CACHE = 'worklog-v28';
+const CACHE = 'worklog-v29';
 const ASSETS = [
   './',
   'index.html',
@@ -15,6 +15,10 @@ const ASSETS = [
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',
+  'icons/sc-clock-in.png',
+  'icons/sc-clock-out.png',
+  'icons/sc-repair.png',
+  'icons/sc-log.png',
 ];
 
 self.addEventListener('install', (event) => {

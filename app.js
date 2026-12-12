@@ -3567,6 +3567,29 @@ enhanceDates();
 
 render();
 
+/* ---------- 앱 아이콘 꾹 누르기 메뉴 (안드로이드 바로가기: manifest shortcuts) ---------- */
+function runLaunchAction() {
+  const act = new URLSearchParams(location.search).get('action');
+  if (!act) return;
+  history.replaceState(null, '', location.pathname); // 새로고침해도 다시 기록되지 않게
+  const k = todayKey();
+  const e = state.entries[k];
+  if (act === 'clock-in') {
+    go('attend');
+    if (e?.start) { toast(e.end ? `오늘은 이미 ${e.start} ~ ${e.end} 기록이 있어요` : `이미 ${e.start}에 출근했어요`, 3000); return; }
+    clockIn();
+    navigator.vibrate?.(60);
+  } else if (act === 'clock-out') {
+    go('attend');
+    if (!e?.start) { toast('오늘 출근 기록이 없어요. 먼저 출근을 눌러 주세요', 3000); return; }
+    if (e.end && !confirm(`이미 ${e.end}에 퇴근 기록이 있어요.\n지금 시각(${nowHM()})으로 바꿀까요?`)) return;
+    clockOut();
+    navigator.vibrate?.(60);
+  } else if (act === 'new-repair') openRecordEditor(null, 'repair');
+  else if (act === 'write-today') openEditor(k);
+}
+runLaunchAction();
+
 /* ---------- service worker ---------- */
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
