@@ -6,7 +6,7 @@
  * ========================================================= */
 const FIELD_KEY = 'worklog.field.v1';
 state.field = (() => { const f = loadJSON(FIELD_KEY, null) || {}; return { meta: f.meta || {}, events: Array.isArray(f.events) ? f.events : [] }; })();
-function saveField() { localStorage.setItem(FIELD_KEY, JSON.stringify(state.field)); }
+function saveField() { safeSet(FIELD_KEY, JSON.stringify(state.field)); }
 
 /** 시리얼 비교용: 대소문자·공백·하이픈 무시 */
 const cmpSerial = (v) => normSerial(v).replace(/[\s\-_.:/]/g, '');
@@ -323,6 +323,7 @@ function renderSite() {
         <div><b>${st.gone.length}</b><span>나간 제품</span></div>
       </div>
       ${total ? `<div class="stock-bar"><i style="width:${Math.min(100, Math.round((st.here.length / total) * 100))}%"></i></div><p class="hint" style="margin:4px 0 0">전체 ${total}대 중 ${st.here.length}대 확인 · 아직 모르는 제품 ${Math.max(0, total - st.here.length)}대</p>` : ''}
+      ${(() => { const nvr = siteNvr(s.name); return nvr ? `<p class="site-memo">🖥️ NVR FEN <span class="mono">${escapeHTML(nvr)}</span></p>` : ''; })()}
       ${meta.memo ? `<p class="site-memo">📝 ${escapeHTML(meta.memo)}</p>` : ''}
       <div class="device-actions site-acts">
         <button type="button" class="act-btn" data-site-total>🔢 전체 대수</button>
@@ -562,6 +563,12 @@ siteForm.addEventListener('change', (ev) => {
     const s = siteInfo(c);
     if (s?.biz && siteForm.bizName && !siteForm.bizName.value.trim()) { siteForm.bizName.value = s.biz; }
     if (s && isSiteClosed(s.key)) toast('🏁 종료로 표시된 현장이에요', 2400);
+    // NVR FEN은 현장당 하나 → 비어 있으면 그 현장 기록에서 가져옴
+    const nvr = siteNvr(c, siteDraft.id);
+    // 자동으로 넣었던 NVR(다른 현장 것)이면 새 현장 것으로 바꿈
+    if (siteForm.nvrFen && lastAutoNvr && siteForm.nvrFen.value.trim() === lastAutoNvr && lastAutoNvr !== nvr) { siteForm.nvrFen.value = ''; lastAutoNvr = ''; }
+    if (nvr && siteForm.nvrFen && !siteForm.nvrFen.value.trim()) {
+      lastAutoNvr = nvr; siteForm.nvrFen.value = nvr; siteForm.nvrFen.classList.remove('filled'); void siteForm.nvrFen.offsetWidth; siteForm.nvrFen.classList.add('filled'); toast(`🖥️ 이 현장 NVR FEN '${nvr}'을(를) 넣었어요`, 2400); }
     refreshShipTo();
   }
   if (ev.target.name === 'bizName') {
@@ -578,6 +585,48 @@ siteForm.addEventListener('change', (ev) => {
     if (siteKey(c) === siteKey(siteForm.name.value)) { sel.value = ''; toast('지금 현장이라 \'이 현장으로\'로 둘게요'); return; }
     if (![...sel.options].some((o) => o.value === c)) sel.insertAdjacentHTML('afterbegin', `<option value="${escapeHTML(c)}">${escapeHTML(c)}</option>`);
     sel.value = c;
+  }
+});
+let lastAutoNvr = '';
+function resetAutoNvr() { lastAutoNvr = ''; }
+/** 현장의 NVR FEN (가장 최근 기록 기준) */
+function siteNvr(name, excludeId) {
+  const k = siteKey(name);
+  if (!k) return '';
+  const hit = state.sites.filter((r) => r.kind === 'repair' && r.id !== excludeId && siteKey(r.name) === k && (r.nvrFen || '').trim())
+    .sort((a, b) => (b.startDate || '').localeCompare(a.startDate || '') || (b.updatedAt || 0) - (a.updatedAt || 0))[0];
+  return hit ? hit.nvrFen.trim() : '';
+}
+/* ---------- 수리 기록 폼: ▾ 기존 현장 고르기 ---------- */
+siteForm.addEventListener('click', (ev) => {
+  const btn = ev.target.closest('[data-site-pick]');
+  if (btn) {
+    const box = siteForm.querySelector('.site-pick');
+    if (!box.hidden) { box.hidden = true; return; }
+    const biz = canonicalBizName(siteForm.bizName?.value || '');
+    const list = [...allSites().values()].filter((x) => !x.bizOnly);
+    const same = list.filter((x) => biz && bizKey(x.biz) === bizKey(biz)).sort((a, b) => a.name.localeCompare(b.name));
+    const other = list.filter((x) => !same.includes(x)).sort((a, b) => (a.biz || '\uffff').localeCompare(b.biz || '\uffff') || a.name.localeCompare(b.name));
+    const item = (x) => `<button type="button" class="site-pick-item ${x.meta.closed ? 'closed' : ''}" data-pick-site="${escapeHTML(x.name)}"><span>${x.meta.closed ? '🏁' : '🏗️'} ${escapeHTML(x.name)}</span><small>${escapeHTML(x.biz || '회사 미입력')}</small></button>`;
+    box.innerHTML = list.length
+      ? `<p class="hint" style="margin:0 0 6px">고르면 이 수리 기록(제품 포함)이 그 현장 기록이 돼요. 회사명·NVR도 같이 맞춰요.</p>${same.length ? `<div class="pick-group">같은 회사 · ${escapeHTML(biz)}</div>${same.map(item).join('')}` : ''}${other.length ? `<div class="pick-group">${same.length ? '다른 현장' : '현장 목록'}</div>${other.map(item).join('')}` : ''}`
+      : '<p class="hint" style="margin:0">아직 등록된 현장이 없어요.</p>';
+    box.hidden = false;
+    return;
+  }
+  const pk = ev.target.closest('[data-pick-site]');
+  if (pk) {
+    const inp = siteForm.name;
+    const before = inp.value.trim();
+    // 원래 현장의 NVR이 들어 있으면 비우고 새 현장 것으로
+    if (before && siteForm.nvrFen && siteForm.nvrFen.value.trim() && siteForm.nvrFen.value.trim() === siteNvr(before, siteDraft.id)) lastAutoNvr = siteForm.nvrFen.value.trim();
+    inp.value = pk.dataset.pickSite;
+    siteForm.querySelector('.site-pick').hidden = true;
+    const s = siteInfo(inp.value);
+    // 다른 회사 현장으로 바꾸면 회사명도 그 현장 것으로
+    if (s?.biz && siteForm.bizName && bizKey(siteForm.bizName.value) !== bizKey(s.biz)) siteForm.bizName.value = s.biz;
+    inp.dispatchEvent(new Event('change', { bubbles: true }));
+    if (before && siteKey(before) !== siteKey(inp.value)) toast(`현장을 '${inp.value}'(으)로 바꿨어요 · 저장하면 반영돼요`, 2600);
   }
 });
 /** 현장명·회사명을 바꾸면 제품마다 '출고할 현장' 목록을 다시 만듦 */

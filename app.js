@@ -80,14 +80,34 @@ const state = {
   recFilter: { repair: 'active', production: 'active' },
 };
 
-function saveEntries() { localStorage.setItem(ENTRIES_KEY, JSON.stringify(state.entries)); }
-function saveSites() { localStorage.setItem(SITES_KEY, JSON.stringify(state.sites)); }
-function saveContacts() { localStorage.setItem(CONTACTS_KEY, JSON.stringify(state.contacts)); }
+/* ---------- 저장: 공간이 꽉 차면 알려줌 ---------- */
+let quotaWarnedAt = 0;
+function safeSet(key, val) {
+  try { localStorage.setItem(key, val); return true; } catch (e) {
+    if (Date.now() - quotaWarnedAt > 30000) {
+      quotaWarnedAt = Date.now();
+      alert('⚠️ 앱 저장 공간이 가득 차서 방금 내용을 저장하지 못했어요.\n\n설정 › 💾 백업 파일 저장으로 먼저 백업해 주세요.\n그다음 오래된 임시저장글이나 견적서 양식을 정리하면 공간이 생겨요.');
+    }
+    return false;
+  }
+}
+/** 브라우저 저장소 사용량 (글자 수 기준, 한도 약 5MB) */
+function storageUsage() {
+  let n = 0;
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); n += k.length + (localStorage.getItem(k) || '').length; }
+  return { mb: n / 1048576, pct: Math.min(100, Math.round((n / (5 * 1048576)) * 100)) };
+}
+/* 브라우저가 공간이 부족할 때 이 앱 데이터를 지우지 않도록 요청 */
+let storagePersisted = null;
+if (navigator.storage?.persisted) navigator.storage.persisted().then((p) => p || navigator.storage.persist()).then((p) => { storagePersisted = !!p; }).catch(() => {});
+function saveEntries() { safeSet(ENTRIES_KEY, JSON.stringify(state.entries)); }
+function saveSites() { safeSet(SITES_KEY, JSON.stringify(state.sites)); }
+function saveContacts() { safeSet(CONTACTS_KEY, JSON.stringify(state.contacts)); }
 if (state.settings.hireDate === undefined) {
   state.settings.hireDate = '2026-10-12'; // 입사일 (확인됨)
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+  safeSet(SETTINGS_KEY, JSON.stringify(state.settings));
 }
-function saveSettings() { localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings)); }
+function saveSettings() { safeSet(SETTINGS_KEY, JSON.stringify(state.settings)); }
 
 /* ---------- date / time helpers ---------- */
 function pad(n) { return String(n).padStart(2, '0'); }
@@ -220,7 +240,7 @@ function summarize(entries) {
 }
 function weekMinutes() {
   const now = new Date();
-  const ws = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay());
+  const ws = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7)); // 월요일부터
   let total = 0;
   for (let i = 0; i < 7; i++) { const d = new Date(ws); d.setDate(ws.getDate() + i); total += workedMinutes(state.entries[toKey(d)]); }
   return total;
@@ -258,7 +278,7 @@ function siteStatus(s, today = todayKey()) {
 /** 목록 필터: '입고·수리 중'(active)은 대기 중인 것도 함께 보여줌 */
 function statusMatches(s, filter) {
   const st = siteStatus(s);
-  return filter === 'all' || st === filter || (filter === 'active' && (st === 'waiting' || st === 'hold'));
+  return filter === 'all' || st === filter || (filter === 'active' && st === 'waiting');
 }
 function stageLogText(s) {
   const log = s.stageLog || [];
@@ -287,13 +307,14 @@ function siteDurationText(s) {
   const k = K(s), st = siteStatus(s), days = siteDays(s);
   if (st === 'done') return `${k.status.done} · ${days}일 걸림`;
   if (st === 'planned') return `${k.status.planned} · ${fmtMD(s.startDate)}`;
-  if (st === 'hold') return `💤 보류${s.hold?.date ? ` · ${fmtMD(s.hold.date)}부터` : ''}${s.hold?.note ? ` · ${s.hold.note}` : ''}`;
+  if (st === 'hold') return `보류 중${s.hold?.date ? ` · ${fmtMD(s.hold.date)}부터` : ''}${s.hold?.note ? ` · ${s.hold.note}` : ''}`;
   if (st === 'waiting') return `입고됨 · 수리 대기 ${days}일째${s.endDate ? ` (${fmtMD(s.endDate)} 출고 예정)` : ''}`;
   return `${k.status.active} · ${days}일째${s.endDate ? ` (${fmtMD(s.endDate)} ${s.kind === 'production' ? '완료' : '출고'} 예정)` : ''}`;
 }
 function sitePeriodText(s) {
   if (s.kind === 'production') return `${fmtMD(s.startDate)} 시작 ~ ${s.endDate ? fmtMD(s.endDate) + ' 완료' : '생산 중'}`;
-  return `${fmtMD(s.startDate)} 입고 ~ ${s.endDate ? fmtMD(s.endDate) + ' 출고' : { waiting: '수리 대기', hold: '보류' }[siteStatus(s)] || '수리 중'}`;
+  if (!s.endDate && siteStatus(s) === 'hold') return `${fmtMD(s.startDate)} 입고`;
+  return `${fmtMD(s.startDate)} 입고 ~ ${s.endDate ? fmtMD(s.endDate) + ' 출고' : { waiting: '수리 대기' }[siteStatus(s)] || '수리 중'}`;
 }
 
 function emptyDevice(from, kind) {
@@ -511,7 +532,7 @@ function go(view) {
  * ========================================================= */
 const NOTI_KEY = 'worklog.noti.v1'; // { backupSnooze: ts, waitSeen: 'id,id' }
 function notiState() { return loadJSON(NOTI_KEY, {}); }
-function saveNotiState(v) { localStorage.setItem(NOTI_KEY, JSON.stringify(v)); }
+function saveNotiState(v) { safeSet(NOTI_KEY, JSON.stringify(v)); }
 const WAIT_DAYS = 7;
 /** 수리 기록을 열고 수리비 칸으로 바로 이동 */
 function openCostOf(id) {
@@ -832,7 +853,7 @@ function loadRecDrafts() {
   }
   return list.filter((x) => x && x.draft).sort((a, b) => b.savedAt - a.savedAt);
 }
-function storeRecDrafts(list) { localStorage.setItem(DRAFTS_KEY, JSON.stringify(list)); }
+function storeRecDrafts(list) { safeSet(DRAFTS_KEY, JSON.stringify(list)); }
 function recDraftById(did) { return did ? loadRecDrafts().find((x) => x.did === did) || null : null; }
 function removeRecDraft(did) { storeRecDrafts(loadRecDrafts().filter((x) => x.did !== did)); }
 function upsertRecDraft(did, draft) {
@@ -1301,6 +1322,7 @@ function traceEvents(serial) {
     const whole = cur === 'unit' || inUnit(d, recT(rec));
     const hist = (d.history || []).filter((h) => whole || cmpSer(h.from) === k || cmpSer(h.to) === k);
     if (!cur && !hist.length) return;
+    const evStart = ev.length;
     const site = siteNameOf(rec);
     const label = `${d.model || '제품'}${d.maker ? ` · ${d.maker}` : ''}`;
     if (rec.kind === 'production') {
@@ -1312,6 +1334,7 @@ function traceEvents(serial) {
     }
     hist.forEach((h) => ev.push({ date: h.date, icon: '🔁', title: `${PART_LABEL[h.part]} 교체${cmpSer(h.from) === k ? ' (이 부품을 뺌)' : cmpSer(h.to) === k ? ' (이 부품으로 바꿈)' : ''}`, sub: `${h.from || '(없음)'} → ${h.to}${h.reason ? ` · ${h.reason}` : ''}`, rec }));
     if (cur) (d.moves || []).forEach((m) => ev.push({ date: m.date, icon: '🚚', title: `현장 이동`, sub: `${m.from || '(모름)'} → ${m.to || '(모름)'}${m.reason ? ` · ${m.reason}` : ''}`, rec, move: m }));
+    for (let x = evStart; x < ev.length; x++) ev[x].dev = d;
   }));
   // 현장 관리에서 적은 기록 (직접 등록 · 이동 · 폐기)
   if (typeof state.field !== 'undefined') {
@@ -1365,14 +1388,70 @@ function renderTrace() {
         <div>${path.map((n, i) => `<span class="${i === path.length - 1 ? 'now' : ''}">${escapeHTML(n)}</span>`).join('<i>→</i>')}</div>
         ${(() => { const uk = typeof unitKeyForSerial === 'function' ? unitKeyForSerial(q) : ''; const u = uk ? fieldUnits().get(uk) : null; const now = u ? (u.loc === '@company' && u.last.rec && siteStatus(u.last.rec) === 'hold' ? '우리 회사 (보류)' : u.loc.startsWith('@') ? LOC_LABEL[u.loc] : (() => { const st = allSites().get(u.loc); return st ? st.name + (st.bizOnly ? ' (현장 미정)' : '') : u.loc; })()) : path.at(-1); return now ? `<small>지금 위치: <b>${escapeHTML(now)}</b>${u && !u.loc.startsWith('@') ? ` <button type="button" class="link-btn" data-trace-site="${escapeHTML(now.replace(/ \(현장 미정\)$/, ''))}">현장 보기 ›</button>` : ''}</small>` : ''; })()}
       </div>
-      <div class="timeline">
-        ${events.map((e) => `${e.evId ? '<div class="tl-wrap">' : ''}
-          <button type="button" class="tl-row ${e.warn ? 'warn' : ''} ${e.move ? 'move' : ''}" ${e.field ? `data-trace-site="${escapeHTML(e.site || e.move?.to || '')}"` : `data-trace-rec="${e.rec.id}"`}>
+      ${traceProductHTML(events)}
+      <div class="timeline tr-list">${traceCardsHTML(events)}
+      </div>`}`;
+}
+/** 이력 맨 위: 제품 정보 (가장 최근 기록 기준) */
+function traceProductHTML(events) {
+  const d = events.find((e) => e.dev)?.dev || events.find((e) => e.field && e.rec)?.dev;
+  if (!d) return '';
+  const recs = new Set(events.filter((e) => e.rec?.id && e.rec.kind === 'repair').map((e) => e.rec.id));
+  return `<div class="tr-product">
+    <b>${escapeHTML(d.model || '제품')}${d.maker ? ` <small>${escapeHTML(d.maker)}</small>` : ''}</b>
+    <div class="mono">${d.camera ? `<span>📷 ${escapeHTML(d.camera)}</span>` : ''}${d.router ? `<span>📶 ${escapeHTML(d.router)}</span>` : ''}${d.usim ? `<span>💳 ${escapeHTML(d.usim)}</span>` : ''}</div>
+    <small>수리 ${recs.size}번${d.openDate ? ` · 개통 ${fmtYMD(d.openDate)}` : ''}</small>
+  </div>`;
+}
+/** 이력: 같은 수리·생산 기록은 카드 하나로 (입고~출고, 수리 내용, 교체 부품, 판정, 수리비) */
+function traceCardsHTML(events) {
+  const groups = [], byRec = new Map();
+  events.forEach((e) => {
+    if (e.field || !e.rec?.id) { groups.push({ single: e }); return; }
+    let g = byRec.get(e.rec.id);
+    if (!g) { g = { rec: e.rec, dev: e.dev, events: [] }; byRec.set(e.rec.id, g); groups.push(g); }
+    g.events.push(e);
+    if (e.dev) g.dev = e.dev;
+  });
+  const line = (icon, html, cls = '') => `<div class="tr-line ${cls}"><span>${icon}</span><div>${html}</div></div>`;
+  return groups.map((g) => {
+    if (g.single) {
+      const e = g.single;
+      return `<div class="tl-wrap">
+          <button type="button" class="tl-row ${e.warn ? 'warn' : ''} ${e.move ? 'move' : ''}" data-trace-site="${escapeHTML(e.site || e.move?.to || '')}">
             <span class="tl-date">${e.date ? fmtYMD(e.date) : '-'}</span>
             <span class="tl-icon">${e.icon}</span>
             <span class="tl-main"><b>${escapeHTML(e.title)}</b><small>${escapeHTML(e.sub)}</small></span>
-          </button>${e.evId ? `<button type="button" class="tl-del" data-trace-evdel="${e.evId}" aria-label="이 기록 지우기">🗑</button></div>` : ''}`).join('')}
-      </div>`}`;
+          </button>${e.evId ? `<button type="button" class="tl-del" data-trace-evdel="${e.evId}" aria-label="이 기록 지우기">🗑</button>` : ''}</div>`;
+    }
+    const r = g.rec, d = g.dev || {}, st = siteStatus(r);
+    const parts = g.events.filter((e) => e.icon === '🔁');
+    const moves = g.events.filter((e) => e.icon === '🚚');
+    if (r.kind === 'production') {
+      return `<div class="tr-card prod">
+        <div class="tr-head"><span class="tr-kind">🏭 생산</span><b>${escapeHTML(r.name)}</b></div>
+        ${line('📅', `${fmtYMD(r.startDate)}${r.endDate ? ` ~ ${fmtYMD(r.endDate)} 완료` : ' · 생산 중'}`)}
+        ${r.address ? line('📦', `납품처 <b>${escapeHTML(r.address)}</b>`) : ''}
+        ${parts.map((e) => line('🔁', `${escapeHTML(e.title)} <small>${escapeHTML(e.sub)}${e.date ? ` · ${fmtYMD(e.date)}` : ''}</small>`)).join('')}
+        ${moves.map((e) => line('🚚', `현장 이동 <small>${escapeHTML(e.sub)}</small>`)).join('')}
+        <button type="button" class="link-btn tr-open" data-trace-rec="${r.id}">기록 열기 ›</button>
+      </div>`;
+    }
+    const ship = d.shipTo && !sameSite(d.shipTo, r.name) ? d.shipTo : '';
+    const c = costOf(r), n = siteDeviceCount(r);
+    const items = (r.costItems || []).map((it) => it.spec || it.name).filter(Boolean);
+    return `<div class="tr-card ${d.failed ? 'fail' : ''}">
+      <div class="tr-head"><span class="tr-kind">🔧 수리</span><b>${escapeHTML(r.name)}</b><span class="days-badge ${st}">${{ planned: '예정', waiting: '대기', active: '수리 중', hold: '보류', done: '출고' }[st]}</span></div>
+      ${r.bizName ? `<div class="tr-biz">🏢 ${escapeHTML(r.bizName)}</div>` : ''}
+      ${line('📅', `${fmtYMD(r.startDate)} 입고 → ${r.endDate ? `${fmtYMD(r.endDate)} 출고${ship ? ` <b class="tr-ship">→ ${escapeHTML(ship)}</b>` : ''}` : `<b>${st === 'hold' ? '보류 중' : '아직 출고 전'}</b>`}${r.endDate ? ` <small>(${siteDays(r)}일)</small>` : ''}`)}
+      ${d.note ? line('🛠️', `<b>수리 내용</b><br>${escapeHTML(d.note).replace(/\n/g, '<br>')}`) : line('🛠️', '<span class="muted">수리 내용을 안 적었어요</span>')}
+      ${parts.map((e) => line('🔁', `${escapeHTML(e.title)} <small>${escapeHTML(e.sub)}${e.date ? ` · ${fmtYMD(e.date)}` : ''}</small>`)).join('')}
+      ${d.failed ? line('⛔', `<b>수리 불가</b> ${escapeHTML(d.failReason || '')}${d.failDisp ? ` <small>· ${escapeHTML(FAIL_DISP[d.failDisp] || '')}</small>` : ''}`, 'warn') : ''}
+      ${r.costFree ? line('💰', '무상 수리') : c ? line('💰', `수리비 <b>${won(c.total)}</b>${n > 1 ? ` <small>(이 기록 ${n}대 전체)</small>` : ''}${items.length ? `<br><small>${escapeHTML(items.join(', '))}</small>` : ''}`) : r.endDate ? line('💰', '<span class="muted">수리비 미입력</span>') : ''}
+      ${moves.map((e) => line('🚚', `현장 이동 <small>${escapeHTML(e.sub)}</small>`)).join('')}
+      <button type="button" class="link-btn tr-open" data-trace-rec="${r.id}">기록 열기 ›</button>
+    </div>`;
+  }).join('');
 }
 function openTrace(serial = '') {
   traceQuery = serial;
@@ -1511,8 +1590,8 @@ function renderRecords(kind) {
   const list = sitesOfKind(kind);
   const q = normSerial(state.recQuery[kind]);
   const filter = state.recFilter[kind];
-  const counts = { active: 0, planned: 0, done: 0 };
-  list.forEach((s) => { const st = siteStatus(s); counts[st === 'waiting' || st === 'hold' ? 'active' : st]++; });
+  const counts = { active: 0, planned: 0, done: 0, hold: 0 };
+  list.forEach((s) => { const st = siteStatus(s); counts[st === 'waiting' ? 'active' : st]++; });
   const active = list.filter((s) => siteStatus(s) === 'active');
   const waiting = list.filter((s) => siteStatus(s) === 'waiting');
   const activeDev = active.reduce((a, s) => a + siteDeviceCount(s), 0);
@@ -1524,7 +1603,7 @@ function renderRecords(kind) {
     .filter((s) => !bizF || (bizF === '-' ? !bizKey(s.bizName) : bizKey(s.bizName) === bizKey(bizF)))
     .map((s) => {
       if (!q) return { s, hits: [] };
-      const hay = normSerial([s.bizName, s.name, s.address, s.manager, s.phone, s.email, s.nvrFen, s.memo].join(' '));
+      const hay = normSerial([s.bizName, s.name, s.address, s.manager, s.phone, s.email, s.nvrFen, s.memo, ...(s.moreMgrs || []).flatMap((m) => [m.manager, m.phone, m.email])].join(' '));
       const hits = (s.devices || []).map((d, i) => ({ i, d })).filter(({ d }) =>
         ['model', 'maker', 'cameraIp', ...SERIAL_FIELDS, 'note', 'failReason'].some((f) => normSerial(d[f]).includes(q)) ||
         (d.history || []).some((h) => normSerial(h.from).includes(q)) ||
@@ -1554,7 +1633,7 @@ function renderRecords(kind) {
           ${s.bizName && !grouping ? `<div class="site-biz">🏢 ${escapeHTML(s.bizName)}</div>` : ''}
           <div class="entry-top">
             <span class="site-name">${escapeHTML(s.name)}</span>
-            <span class="days-badge ${siteStatus(s)}">${siteStatus(s) === 'planned' ? '예정' : siteStatus(s) === 'hold' ? '💤 보류' : siteStatus(s) === 'waiting' ? `대기 ${siteDays(s)}일` : siteDays(s) + '일'}</span>
+            <span class="days-badge ${siteStatus(s)}">${siteStatus(s) === 'planned' ? '예정' : siteStatus(s) === 'waiting' ? `대기 ${siteDays(s)}일` : siteDays(s) + '일'}</span>
           </div>
           <div class="site-meta">${escapeHTML(siteDurationText(s))} · ${sitePeriodText(s)}</div>
           ${['waiting', 'active', 'hold'].includes(siteStatus(s)) && s.kind === 'repair' ? `
@@ -1569,7 +1648,7 @@ function renderRecords(kind) {
             </span>
           </div>` : ''}
           ${s.address ? `<div class="site-line">${k.addrIcon} ${escapeHTML(s.address)}${kind === 'repair' ? ` <a class="mini-link" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(s.address)}">지도</a>` : ''}</div>` : ''}
-          ${s.manager || s.phone || s.email ? `<div class="site-line">👤 ${escapeHTML(s.manager || '')} ${s.phone ? `<a class="mini-link" href="tel:${escapeHTML(s.phone.replace(/[^0-9+]/g, ''))}">${escapeHTML(s.phone)}</a>` : ''} ${s.email ? `<a class="mini-link" href="mailto:${escapeHTML(s.email)}">✉️ ${escapeHTML(s.email)}</a>` : ''}</div>` : ''}
+          ${[s, ...(s.moreMgrs || [])].filter((m) => m.manager || m.phone || m.email).map((m) => `<div class="site-line">👤 ${escapeHTML(m.manager || '')} ${m.phone ? `<a class="mini-link" href="tel:${escapeHTML(m.phone.replace(/[^0-9+]/g, ''))}">${escapeHTML(m.phone)}</a>` : ''} ${m.email ? `<a class="mini-link" href="mailto:${escapeHTML(m.email)}">✉️ ${escapeHTML(m.email)}</a>` : ''}</div>`).join('')}
           <div class="site-line">📦 <b>총 ${siteDeviceCount(s)}대</b>${siteDeviceCount(s) ? ` <span class="muted">(${escapeHTML(breakdownText(siteDevices(s), 'model'))})</span>` : ''}</div>
           ${s.kind === 'repair' ? (() => { const o = siteDevices(s).filter((d) => d.shipTo && !sameSite(d.shipTo, s.name)); return o.length ? `<div class="site-line">📤 다른 현장으로 ${s.endDate ? '출고' : '출고 예정'} <b>${o.length}대</b> <span class="muted">(${escapeHTML([...new Set(o.map((d) => d.shipTo))].join(', '))})</span></div>` : ''; })() : ''}
           ${s.kind === 'repair' ? `<div class="site-line"><button type="button" class="link-btn" data-open-site="${escapeHTML(s.name)}">🏗️ 현장 현황 보기 ›</button></div>` : ''}
@@ -1598,7 +1677,7 @@ function renderRecords(kind) {
       <div><b>${totalDev}대</b><span>${kind === 'repair' ? '누적 입고' : '누적 생산'}</span></div>
     </div>
     <div class="seg">
-      ${seg('active', k.filter.active, counts.active)}${seg('planned', k.filter.planned, counts.planned)}${seg('done', k.filter.done, counts.done)}${seg('all', '전체', list.length)}
+      ${seg('active', k.filter.active, counts.active)}${counts.hold || filter === 'hold' ? seg('hold', '💤 보류', counts.hold) : ''}${seg('planned', k.filter.planned, counts.planned)}${seg('done', k.filter.done, counts.done)}${seg('all', '전체', list.length)}
     </div>
     <input class="search" type="search" placeholder="${kind === 'repair' ? '회사, 현장, 제품명, 시리얼 검색' : '이름, 제품명, 시리얼, 유심 검색'}" value="${escapeHTML(state.recQuery[kind])}" id="recSearch" data-kind="${kind}" autocapitalize="characters" />
     ${kind === 'repair' ? bizFilterHTML(list) : ''}
@@ -1780,7 +1859,7 @@ function renderStats() {
   for (let i = 5; i >= 0; i--) months.push(new Date(now.getFullYear(), now.getMonth() - i, 1));
   const monthData = months.map((md) => ({ md, ...summarize(monthEntries(md)) }));
   const maxM = Math.max(60, ...monthData.map((x) => x.total));
-  const ws = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay());
+  const ws = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7)); // 월요일부터
   const week = [];
   for (let i = 0; i < 7; i++) { const d = new Date(ws); d.setDate(ws.getDate() + i); week.push({ d, min: workedMinutes(state.entries[toKey(d)]) }); }
   const weekTotal = week.reduce((a, x) => a + x.min, 0);
@@ -1879,6 +1958,12 @@ function renderSettings() {
         ${canShareFiles() ? '<button class="btn btn-primary alt" data-action="share-json">📤 카톡·메일로 보내기</button>' : ''}
       </div>
       <p class="hint">마지막 백업: <b>${last ? fmtDateTime(new Date(last)) : '아직 없음'}</b></p>
+      ${(() => { const u = storageUsage(); return `<div class="storage-box ${u.pct >= 70 ? 'warn' : ''}">
+        <div class="storage-top"><span>📦 앱 저장 공간</span><b>${u.mb < 0.1 ? '0.1MB 미만' : u.mb.toFixed(1) + 'MB'} / 약 5MB (${u.pct}%)</b></div>
+        <div class="storage-bar"><i style="width:${Math.max(2, u.pct)}%"></i></div>
+        ${u.pct >= 70 ? '<small>⚠️ 거의 찼어요. 백업한 뒤 오래된 임시저장글을 정리해 주세요.</small>' : ''}
+        ${storagePersisted === true ? '<small>🔒 데이터 보호 켜짐 · 휴대폰 공간이 부족해도 브라우저가 이 앱 데이터를 지우지 않아요</small>' : storagePersisted === false ? '<small>🔓 데이터 보호 꺼짐 · 앱을 홈 화면에 설치해 두면 켜지는 경우가 많아요. 백업을 자주 해 주세요</small>' : ''}
+      </div>`; })()}
     </section>
     <section class="card">
       <h3>📂 백업 파일 불러오기</h3>
@@ -1968,7 +2053,7 @@ function saveEntryDraft() {
   if (!editor.open) return;
   const v = readEntryForm();
   if (JSON.stringify(v) === entryOriginal) { localStorage.removeItem(DRAFT_ENTRY_KEY); return; }
-  localStorage.setItem(DRAFT_ENTRY_KEY, JSON.stringify({ key: editingKey, values: v, savedAt: Date.now() }));
+  safeSet(DRAFT_ENTRY_KEY, JSON.stringify({ key: editingKey, values: v, savedAt: Date.now() }));
 }
 
 function renderSitePicks() {
@@ -2317,6 +2402,7 @@ function updateTodayBtns() {
 }
 function openRecordEditor(id, kind, startDate, did) {
   todayUndo = {};
+  if (typeof resetAutoNvr === 'function') resetAutoNvr();
   // did: 임시저장글 id (임시저장글에서 이어서 쓸 때)
   let dr = did ? recDraftById(did) : null;
   if (!dr && id) dr = loadRecDrafts().find((x) => x.draft.id === id) || null; // 기존 기록 수정 중이던 임시저장
@@ -2454,14 +2540,16 @@ function renderSiteForm(restored) {
     ${!restored && isNew ? otherDraftsBanner(d.kind) : ''}
 
     <div class="setting-row">
-      <label class="field"><span>${k.mgrLabel}</span><input name="manager" value="${escapeHTML(d.manager)}" placeholder="이름 입력 → 자동 입력" autocomplete="off" /></label>
+      <div class="field"><span class="field-head"><i>${k.mgrLabel}</i><button type="button" class="mini-btn" data-mgr-all>▾ 목록</button></span><input name="manager" value="${escapeHTML(d.manager)}" placeholder="이름 입력 → 자동 입력" autocomplete="off" /></div>
       <label class="field"><span>연락처</span><input name="phone" type="tel" inputmode="tel" value="${escapeHTML(d.phone)}" placeholder="010-0000-0000" autocomplete="off" /></label>
     </div>
     <label class="field"><span>이메일</span><input name="email" type="email" inputmode="email" value="${escapeHTML(d.email || '')}" placeholder="name@company.com" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
     <div class="suggest" data-suggest="manager"></div>
+    <div class="more-mgrs">${moreMgrsHTML(d.moreMgrs)}</div>
+    <button type="button" class="link-btn mgr-add" data-mgr-add>＋ 담당자 추가 <small class="muted">(한 현장에 여러 명일 때)</small></button>
     ${d.kind === 'repair' ? `<label class="field"><span>🏢 회사명</span><input name="bizName" list="dl-biz" value="${escapeHTML(d.bizName || '')}" placeholder="예) OO건설, OO통신" autocomplete="off" /></label>
     <datalist id="dl-biz">${bizNameList().map((v) => `<option value="${escapeHTML(v)}">`).join('')}</datalist>` : ''}
-    <label class="field"><span>${k.nameLabel} *</span><input name="name" required value="${escapeHTML(d.name)}" placeholder="${k.namePh}" autocomplete="off" /></label>
+    <div class="field"><span class="field-head"><i>${k.nameLabel} *</i>${d.kind === 'repair' ? '<button type="button" class="mini-btn" data-site-pick>▾ 기존 현장</button>' : ''}</span><input name="name" required value="${escapeHTML(d.name)}" placeholder="${k.namePh}" autocomplete="off" /><div class="site-pick" hidden></div></div>
     ${d.kind === 'repair' ? '<div class="suggest" data-suggest="name"></div>' : ''}
     <label class="field"><span>${k.addrLabel}</span><input name="address" value="${escapeHTML(d.address)}" placeholder="${k.addrPh}" autocomplete="off" /></label>
     ${d.kind === 'production' ? '<div class="suggest" data-suggest="address"></div>' : ''}
@@ -2565,6 +2653,18 @@ function lastDoneText(rec) {
     : `🔧 마지막 수리 ${fmtYMD(rec.startDate)} 입고 · 수리 중`;
 }
 
+/** 추가 담당자 (한 현장에 여러 명) */
+function moreMgrsHTML(list) {
+  const names = [...new Set(state.contacts.filter((c) => c.kind === 'repair' && c.manager).map((c) => c.manager.trim()))];
+  return `${(list || []).map((m, i) => `<div class="mgr-row" data-mx-row="${i}">
+      <div class="mgr-row-top"><b>👤 담당자 ${i + 2}</b><button type="button" class="icon-btn sm" data-mgr-del="${i}" aria-label="이 담당자 빼기">✕</button></div>
+      <div class="setting-row"><input data-mx="manager" value="${escapeHTML(m.manager || '')}" placeholder="이름" list="dl-mgrs" autocomplete="off" /><input data-mx="phone" type="tel" inputmode="tel" value="${escapeHTML(m.phone || '')}" placeholder="연락처" autocomplete="off" /></div>
+      <input data-mx="email" type="email" inputmode="email" value="${escapeHTML(m.email || '')}" placeholder="이메일" autocomplete="off" autocapitalize="off" spellcheck="false" />
+    </div>`).join('')}<datalist id="dl-mgrs">${names.map((v) => `<option value="${escapeHTML(v)}">`).join('')}</datalist>`;
+}
+function readMoreMgrs() {
+  return [...siteForm.querySelectorAll('[data-mx-row]')].map((row) => Object.fromEntries(['manager', 'phone', 'email'].map((f) => [f, row.querySelector(`[data-mx=${f}]`).value.trim()])));
+}
 /** 거래처 목록 + 이전 기록에서 (담당자, 거래처, 주소, 연락처, 이메일) 묶음. 거래처 먼저, 그다음 최근 기록 */
 function contactBook(kind, excludeId) {
   const map = new Map();
@@ -2589,14 +2689,15 @@ function currentOf(c, kind) {
   const m = formMap(kind);
   return Object.keys(m).every((f) => !c[m[f]] || c[m[f]] === siteForm[f].value.trim());
 }
-function renderSuggest(field) {
+function renderSuggest(field, all = false) {
   const box = siteForm.querySelector(`[data-suggest=${field}]`);
   if (!box) return;
   const kind = siteDraft.kind;
   const key = formMap(kind)[field];
-  const q = siteForm[field].value.trim().toLowerCase();
-  const list = q ? contactBook(kind, siteDraft.id).filter((c) => c[key].toLowerCase().includes(q)) : [];
-  suggestions[field] = list.filter((c) => !currentOf(c, kind)).slice(0, 5);
+  const q = all ? '' : siteForm[field].value.trim().toLowerCase();
+  const list = all ? contactBook(kind, siteDraft.id).filter((c) => c.manager) : q ? contactBook(kind, siteDraft.id).filter((c) => c[key].toLowerCase().includes(q)) : [];
+  suggestions[field] = all ? list.slice(0, 40) : list.filter((c) => !currentOf(c, kind)).slice(0, 5);
+  if (all && !suggestions[field].length) { box.innerHTML = '<p class="hint" style="margin:4px 0">아직 저장된 담당자가 없어요. 한 번 적어 두면 다음부터 여기서 고를 수 있어요.</p>'; return; }
   box.innerHTML = suggestions[field].map((c, i) => `
     <button type="button" class="suggest-item" data-fill="${field}" data-idx="${i}">
       <b>${c.contactId ? '<span class="ct-badge">거래처</span>' : ''}👤 ${escapeHTML(c.manager || '(담당자 없음)')} · ${escapeHTML(c.company || '-')}</b>
@@ -2695,6 +2796,7 @@ function syncDraftFromForm() {
     ...(f.costFree ? { cost: f.costFree.checked ? '' : costItemsTotal(siteDraft.costItems) || '', costMode: 'excl', costFree: f.costFree.checked, costMemo: f.costMemo.value.trim() } : {}),
   });
   siteDraft.devices = readDevicesFromForm();
+  if (siteDraft.kind === 'repair') siteDraft.moreMgrs = readMoreMgrs();
 }
 function otherDraftsBanner(kind) {
   const n = loadRecDrafts().filter((x) => (x.draft.kind || 'repair') === kind).length;
@@ -2830,6 +2932,19 @@ function refreshPriors() {
   siteForm.querySelectorAll('.device').forEach((row, i) => setPrior(row, priorRecordsHTML(devs[i], siteDraft.id, i)));
 }
 siteForm.addEventListener('change', (ev) => {
+  if (ev.target.dataset?.mx === 'manager') {
+    const row = ev.target.closest('[data-mx-row]');
+    const nm = ev.target.value.trim().toLowerCase();
+    const comp = siteForm.name.value.trim().toLowerCase();
+    const book = contactBook('repair', siteDraft.id).filter((c) => c.manager.toLowerCase() === nm);
+    const c = book.find((x) => x.company.toLowerCase() === comp) || (book.length === 1 ? book[0] : null);
+    if (c) {
+      let n = 0;
+      ['phone', 'email'].forEach((f) => { const inp = row.querySelector(`[data-mx=${f}]`); if (c[f] && !inp.value.trim()) { inp.value = c[f]; n++; } });
+      if (n) toast(`'${c.manager}' 연락처를 채웠어요`);
+    }
+    saveRecDraft();
+  }
   if (ev.target.name === 'name' || ev.target.name === 'address') refreshPriors();
   if (ev.target.name === 'name' && siteForm.bizName && !siteForm.bizName.value.trim()) {
     const b = bizNameForSite(ev.target.value, siteDraft.id);
@@ -2971,11 +3086,34 @@ siteForm.addEventListener('click', (ev) => {
 siteForm.addEventListener('click', (ev) => {
   const t = ev.target;
   if (t.closest('[data-site-close]')) { closeRecordEditor(); return; }
+  if (t.closest('[data-mgr-all]')) {
+    const box = siteForm.querySelector('[data-suggest=manager]');
+    if (box.innerHTML.trim() && box.dataset.all) { clearSuggest(); box.dataset.all = ''; return; }
+    renderSuggest('manager', true); box.dataset.all = '1';
+    return;
+  }
+  if (t.closest('[data-mgr-add]')) {
+    syncDraftFromForm();
+    siteDraft.moreMgrs = [...(siteDraft.moreMgrs || []), { manager: '', phone: '', email: '' }];
+    siteForm.querySelector('.more-mgrs').innerHTML = moreMgrsHTML(siteDraft.moreMgrs);
+    siteForm.querySelector('.more-mgrs [data-mx-row]:last-of-type [data-mx=manager]')?.focus();
+    return;
+  }
+  const md = t.closest('[data-mgr-del]');
+  if (md) {
+    syncDraftFromForm();
+    siteDraft.moreMgrs.splice(Number(md.dataset.mgrDel), 1);
+    siteForm.querySelector('.more-mgrs').innerHTML = moreMgrsHTML(siteDraft.moreMgrs);
+    saveRecDraft();
+    return;
+  }
   const fill = t.closest('[data-fill]');
   if (fill) {
     const c = suggestions[fill.dataset.fill][Number(fill.dataset.idx)];
     const n = fillContact(c, false);
     clearSuggest();
+    // 현장명이 채워졌으면 회사명·NVR·출고 현장도 맞춤
+    if (siteForm.name.value.trim()) siteForm.name.dispatchEvent(new Event('change', { bubbles: true }));
     saveRecDraft();
     toast(n ? `'${c.label}' 정보를 채웠어요` : '이미 같은 내용이에요');
     if (!siteForm.name.value.trim()) siteForm.name.focus();
@@ -3326,6 +3464,10 @@ siteForm.addEventListener('submit', (ev) => {
   else state.sites = state.sites.map((s) => (s.id === rec.id ? rec : s));
   rec.updatedAt = Date.now();
   saveSites();
+  if (rec.kind === 'repair') {
+    rec.moreMgrs = (rec.moreMgrs || []).filter((m) => m.manager || m.phone || m.email);
+    rec.moreMgrs.forEach((m) => upsertContactFromRecord({ ...rec, manager: m.manager, phone: m.phone, email: m.email, address: '' }));
+  }
   const ct = upsertContactFromRecord(rec);
   removeRecDraft(curDraftId);
   siteEditor.close();
@@ -3369,7 +3511,7 @@ function backupPayload() {
   const data = { app: 'worklog', version: 4, exportedAt: new Date().toISOString(), settings: state.settings, entries: state.entries, sites: state.sites, contacts: state.contacts, field: state.field };
   return { name: `${FILE_PREFIX.backup}_${fileStamp()}.json`, text: JSON.stringify(data, null, 2) };
 }
-function markBackedUp() { localStorage.setItem(LAST_BACKUP_KEY, String(Date.now())); }
+function markBackedUp() { safeSet(LAST_BACKUP_KEY, String(Date.now())); }
 function exportJSON() {
   const { name, text } = backupPayload();
   download(name, text, 'application/json');

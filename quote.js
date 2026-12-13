@@ -113,7 +113,7 @@ async function registerQuoteTpl(file) {
   const buf = await file.arrayBuffer();
   const info = await parseQuoteTpl(buf);
   if (!info.ok && !confirm('견적서 양식과 칸 위치가 조금 달라 보여요.\n(18행에 No.~합계 제목, 19~35행 품목, 36행 Total)\n그래도 이 파일을 양식으로 쓸까요?')) return false;
-  localStorage.setItem(QUOTE_TPL_KEY, JSON.stringify({ name: file.name, savedAt: Date.now(), b64: b64FromBuf(buf) }));
+  safeSet(QUOTE_TPL_KEY, JSON.stringify({ name: file.name, savedAt: Date.now(), b64: b64FromBuf(buf) }));
   tplInfoCache = null;
   // 처음 등록할 때: 양식에 적힌 견적번호·수리비 단가를 기본값으로
   const c = info.cells;
