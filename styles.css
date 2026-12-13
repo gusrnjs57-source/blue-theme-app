@@ -1347,3 +1347,11 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .gs-dev { font-size: 0.78rem; }
 .gs-dev .mono { font-size: 0.74rem; }
 .gs-snip { margin-top: 4px; font-size: 0.84rem; color: var(--text, #0f172a); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* 상단바: 좁은 화면에서도 한 줄 (제목은 줄임표) */
+.topbar .brand { min-width: 0; flex: 1 1 auto; }
+.topbar .top-right { flex: none; }
+@media (max-width: 360px) {
+  .top-right { gap: 2px; }
+  .top-btn { width: 36px; height: 38px; }
+  .topbar .brand { gap: 4px; }
+}
