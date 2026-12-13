@@ -932,7 +932,8 @@ function renderHome() {
   const outThisMonth = reps.filter((s) => siteStatus(s) === 'done' && s.endDate.startsWith(mPrefix));
   const inThisMonth = reps.filter((s) => s.startDate.startsWith(mPrefix) && s.startDate <= today);
   const weekMin = weekMinutes();
-  const weekPct = Math.min(100, Math.round((weekMin / (52 * 60)) * 100));
+  const WEEK_MIN = 40 * 60; // 주 40시간 기준
+  const weekPct = Math.min(100, Math.round((weekMin / WEEK_MIN) * 100));
   // 회사에 있는 수리: 수리 중(오래된 순) → 대기 → 보류
   const inHouse = [...repActive.sort((a, b) => siteDays(b) - siteDays(a)), ...repWaiting.sort((a, b) => siteDays(b) - siteDays(a)), ...repHold];
   const recentOut = reps.filter((s) => siteStatus(s) === 'done').sort((a, b) => b.endDate.localeCompare(a.endDate) || (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 4);
@@ -957,7 +958,7 @@ function renderHome() {
     <section class="quick-grid">
       <button class="quick q-repair" data-go="repair"><span><em>🔧</em>수리 중</span><b>${repActive.length}<small class="unit">곳</small></b><small>제품 ${devCount(repActive)}대${repWaiting.length ? `<br>입고 대기 ${repWaiting.length}곳 · ${devCount(repWaiting)}대` : ''}${repHold.length ? `<br>💤 보류 ${repHold.length}곳 · ${devCount(repHold)}대` : ''}</small></button>
       <button class="quick q-prod" data-go="production"><span><em>🏭</em>생산 중</span><b>${prodActive.length}<small class="unit">건</small></b><small>제품 ${devCount(prodActive)}대</small></button>
-      <button class="quick q-work" data-go="stats"><span><em>⏱️</em>이번 주 근무</span><b>${fmtShort(weekMin)}</b><div class="q-bar"><i style="width:${weekPct}%"></i></div><small>주 52시간의 ${weekPct}%</small></button>
+      <button class="quick q-work" data-go="stats"><span><em>⏱️</em>이번 주 근무</span><b>${fmtShort(weekMin)}</b><div class="q-bar"><i style="width:${weekPct}%"></i></div><small>${weekMin > WEEK_MIN ? `주 40시간 + ${fmtShort(weekMin - WEEK_MIN)} 초과` : `주 40시간의 ${weekPct}%`}</small></button>
       <button class="quick q-out" data-go="repair" data-filter-go="done"><span><em>📤</em>이번 달 출고</span><b>${outThisMonth.length}<small class="unit">곳</small></b><small>제품 ${devCount(outThisMonth)}대 · 입고 ${inThisMonth.length}곳</small></button>
     </section>
     <section class="quick-actions">
@@ -1848,7 +1849,7 @@ function renderStats() {
             <span>${DOW[x.d.getDay()]}</span>
           </div>`).join('')}
       </div>
-      <p class="hint">주 52시간 기준 남은 시간: ${fmtLong(Math.max(0, 52 * 60 - weekTotal))}</p>
+      <p class="hint">주 40시간 기준 남은 시간: ${fmtLong(Math.max(0, 40 * 60 - weekTotal))}</p>
     </section>
     <section class="card">
       <h3>최근 6개월 근무</h3>
