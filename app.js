@@ -552,8 +552,8 @@ function priorRecordsHTML(dev, excludeId, idx) {
  * 화면 (Views)
  * ========================================================= */
 const viewEl = document.getElementById('view');
-const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', attend: '', logs: '', stats: '', settings: '', contacts: '', drafts: '', calset: 'calendar', biz: 'repair', site: 'repair' };
-const TITLE_OF = { attend: '출퇴근', home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', logs: '일지 목록', stats: '통계', settings: '설정', contacts: '거래처', drafts: '임시저장', calset: '연차·달력', biz: '회사·현장', site: '현장' };
+const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', attend: '', logs: '', stats: '', settings: '', contacts: '', drafts: '', calset: 'calendar', biz: 'sites', site: 'sites', sites: 'sites' };
+const TITLE_OF = { attend: '출퇴근', home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', logs: '일지 목록', stats: '통계', settings: '설정', contacts: '거래처', drafts: '임시저장', calset: '연차·달력', biz: '회사 관리', site: '현장', sites: '현장' };
 let lastView = null;
 let enterTimer;
 
@@ -566,7 +566,7 @@ function render() {
   updateBell();
   ({
     home: renderHome, calendar: renderCalendar, repair: () => renderRecords('repair'), production: () => renderRecords('production'),
-    attend: renderAttend, logs: renderLogs, stats: renderStats, settings: renderSettings, contacts: renderContacts, drafts: renderDrafts, calset: renderCalSettings, biz: renderBiz, site: () => renderSite(),
+    attend: renderAttend, logs: renderLogs, stats: renderStats, settings: renderSettings, contacts: renderContacts, drafts: renderDrafts, calset: renderCalSettings, biz: renderBiz, site: () => renderSite(), sites: () => renderSites(),
   })[state.view]();
   if (animate) {
     viewEl.classList.remove('enter');
@@ -750,6 +750,7 @@ const DRAWER_GROUPS = () => {
     ['바로가기', [
       ['attend', '⏰', '출퇴근', attendDesc()],
       ['home', '🏠', '홈', '수리·생산 현황'],
+      ['sites', '🏗️', '현장', '생산 납품·수리를 현장별로 한곳에'],
       ['calendar', '📅', '캘린더', '입고·출고·연차·공휴일'],
       ['repair', '🔧', '수리', waiting || active || hold ? `대기 ${waiting} · 수리 중 ${active}${hold ? ` · 보류 ${hold}` : ''}` : '입고된 제품 수리 기록'],
       ['production', '🏭', '생산', prodActive ? `진행 중 ${prodActive}` : '생산 제품 · 유심 기록'],
@@ -1075,8 +1076,8 @@ function renderHome() {
       <div class="site-mini-list">${recentOut.map(outRow).join('')}</div>
     </section>` : ''}
     ${field && field.all ? `
-    <button type="button" class="card home-card home-field" data-go="biz">
-      <div class="home-head"><h3>🏗️ 현장 현황</h3><span class="link-btn">회사·현장 ›</span></div>
+    <button type="button" class="card home-card home-field" data-go="sites">
+      <div class="home-head"><h3>🏗️ 현장 현황</h3><span class="link-btn">현장 목록 ›</span></div>
       <div class="hf-stats">
         <div><b>${field.here}</b><span>현장에 있는 제품</span></div>
         <div><b>${field.sites}</b><span>제품 있는 현장</span></div>
@@ -2560,7 +2561,7 @@ function updateTodayBtns() {
     b.classList.toggle('undo', mode !== 'today');
   });
 }
-function openRecordEditor(id, kind, startDate, did) {
+function openRecordEditor(id, kind, startDate, did, pre) {
   todayUndo = {};
   if (typeof resetAutoNvr === 'function') resetAutoNvr();
   // did: 임시저장글 id (임시저장글에서 이어서 쓸 때)
@@ -2573,7 +2574,7 @@ function openRecordEditor(id, kind, startDate, did) {
 
   const base = existing
     ? normalizeRecord(JSON.parse(JSON.stringify(existing)))
-    : normalizeRecord({ id: dr ? id : null, kind, repairing: false, stageLog: [], name: '', address: '', manager: '', phone: '', startDate: startDate || todayKey(), endDate: '', memo: '', color: nextSiteColor(), devices: [] });
+    : normalizeRecord({ id: dr ? id : null, kind, repairing: false, stageLog: [], name: '', address: '', manager: '', phone: '', startDate: startDate || todayKey(), endDate: '', memo: '', color: nextSiteColor(), devices: [], ...(pre || {}) });
   siteDraft = base;
   renderSiteForm(false);
   syncDraftFromForm();

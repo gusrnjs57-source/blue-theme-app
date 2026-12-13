@@ -1387,3 +1387,14 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 
 .mgr-sec { font-size: 0.8rem; color: var(--muted); margin: 2px 2px 6px; }
 .mgr-sec b { color: var(--navy); }
+
+/* 현장 목록 */
+.sites-title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.sites-title h3 { margin: 0 0 4px; }
+.sites-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 8px; }
+.sites-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sites-bar .btn { padding: 8px 14px; }
+.site-row .ss-sub { margin-top: 3px; }
+.site-new-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 4px; }
+.site-new-btns .btn { padding: 10px 6px; font-size: 0.92rem; }
+.tab { padding: 6px 4px; min-width: 0; flex: 1 1 0; }
