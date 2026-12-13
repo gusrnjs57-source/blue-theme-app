@@ -1355,3 +1355,6 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
   .top-btn { width: 36px; height: 38px; }
   .topbar .brand { gap: 4px; }
 }
+
+.gs-sortbar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 8px 2px 2px; font-size: 0.82rem; color: var(--muted); font-weight: 700; }
+.gs-sortbar select { appearance: none; -webkit-appearance: none; border: 1px solid var(--line); background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2364748b' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 10px center; border-radius: 10px; padding: 7px 30px 7px 12px; font: inherit; font-size: 0.85rem; color: var(--navy); font-weight: 700; }

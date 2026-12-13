@@ -1370,7 +1370,7 @@ function sitePathOf(events) {
 }
 /** 통합 검색: 수리·생산 기록, 업무일지, 거래처 (띄어쓰기·하이픈 무시) */
 const gsNorm = (v) => String(v || '').toLowerCase().replace(/[\s\-_.:/()]/g, '');
-function globalSearch(q) {
+function globalSearch(q, sort = 'recent') {
   const qn = gsNorm(q);
   if (!qn) return { recs: [], entries: [], contacts: [] };
   const has = (...vals) => vals.some((v) => gsNorm(v).includes(qn));
@@ -1385,11 +1385,23 @@ function globalSearch(q) {
     const devs = (s.devices || []).filter((d) => has(d.model, d.maker, d.cameraIp, ...SERIAL_FIELDS.map((f) => d[f]), d.note, d.failReason, ...(d.history || []).flatMap((h) => [h.from, h.to])));
     if (devs.length) why.push('제품');
     return why.length ? { s, why, devs } : null;
-  }).filter(Boolean).sort((a, b) => (b.s.startDate || '').localeCompare(a.s.startDate || ''));
+  }).filter(Boolean).sort((a, b) => {
+    const byDate = (b.s.startDate || '').localeCompare(a.s.startDate || '');
+    const byName = (a.s.name || '').localeCompare(b.s.name || '', 'ko');
+    return sort === 'reg' ? (b.s.createdAt || 0) - (a.s.createdAt || 0) || byDate
+      : sort === 'old' ? -byDate || byName
+      : sort === 'name' ? byName || byDate
+      : sort === 'nameDesc' ? -byName || byDate
+      : byDate || (b.s.createdAt || 0) - (a.s.createdAt || 0);
+  });
   const entries = Object.values(state.entries).filter((e) => has(e.done, e.plan, e.note, ...(e.siteIds || []).map((id) => siteById(id)?.name)))
-    .sort((a, b) => b.date.localeCompare(a.date));
+    .sort((a, b) => sort === 'reg' ? (b.updatedAt || 0) - (a.updatedAt || 0) || b.date.localeCompare(a.date)
+      : sort === 'old' ? a.date.localeCompare(b.date) : b.date.localeCompare(a.date));
+  const cName = (a, b) => (a.company || '').localeCompare(b.company || '', 'ko') || (a.manager || '').localeCompare(b.manager || '', 'ko');
   const contacts = (state.contacts || []).filter((c) => has(c.company, c.manager, c.phone, c.email, c.address, c.memo))
-    .sort((a, b) => (a.company || '').localeCompare(b.company || '', 'ko'));
+    .sort((a, b) => sort === 'reg' ? (b.createdAt || 0) - (a.createdAt || 0) || cName(a, b)
+      : sort === 'old' ? (a.createdAt || 0) - (b.createdAt || 0) || cName(a, b)
+      : sort === 'nameDesc' ? cName(b, a) : cName(a, b));
   return { recs, entries, contacts };
 }
 /** 일지 본문에서 검색어 주변만 잘라 보여주기 */
@@ -1399,8 +1411,8 @@ function gsSnippet(e, q) {
   const cut = i < 0 ? text.slice(0, 60) : `${i > 20 ? '…' : ''}${text.slice(Math.max(0, i - 20), i + 40)}`;
   return cut + (text.length > (i < 0 ? 60 : i + 40) ? '…' : '');
 }
-function globalSearchHTML(q, limit = 15) {
-  const { recs, entries, contacts } = globalSearch(q);
+function globalSearchHTML(q, sort = 'recent', limit = 15) {
+  const { recs, entries, contacts } = globalSearch(q, sort);
   const head = (t, n) => `<div class="ss-head gs-head"><b>${t} ${n}건</b></div>`;
   const moreHint = (n) => (n > limit ? `<p class="hint">${limit}건까지만 보여드려요. 검색어를 더 적어 주세요.</p>` : '');
   let html = '';
@@ -1439,9 +1451,10 @@ function renderTrace() {
       <h2>🔎 통합 검색</h2>
       <button type="button" class="icon-btn" data-trace-close aria-label="닫기">✕</button>
     </div>
-    <input class="search" type="search" id="traceInput" placeholder="시리얼, 현장, 회사, 담당자, 연락처, 일지 내용" value="${escapeHTML(q)}" autocapitalize="characters" spellcheck="false" />
+    <input class="search" type="search" id="traceInput" placeholder="시리얼·현장·회사·담당자·일지" value="${escapeHTML(q)}" autocapitalize="characters" spellcheck="false" />
+    ${!events.length ? `<label class="gs-sortbar"><span>정렬</span><select id="traceSort">${SITE_SORTS.map(([k, l]) => `<option value="${k}" ${k === sort ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}
     ${!q ? `<p class="hint">한 번에 다 찾아요. 시리얼은 제품 이력, 현장·회사·담당자·연락처는 현장과 수리·생산 기록, 일지 내용은 업무일지, 거래처까지 같이 보여드려요.</p>${siteSearchHTML('', sort)}`
-      : !events.length ? (() => { const cand = typeof traceSerialCandidates === 'function' ? traceSerialCandidates(q) : []; const sites = siteSearchHTML(q, sort); const more = globalSearchHTML(q); return (sites || cand.length || more) ? `${sites}${more}${cand.length
+      : !events.length ? (() => { const cand = typeof traceSerialCandidates === 'function' ? traceSerialCandidates(q) : []; const sites = siteSearchHTML(q, sort); const more = globalSearchHTML(q, sort); return (sites || cand.length || more) ? `${sites}${more}${cand.length
         ? `<p class="hint">${sites ? '비슷한 시리얼도 있어요.' : '정확히 같은 시리얼은 없어요. 이 중에 찾는 게 있나요?'}</p><div class="trace-cands">${cand.map((c) => `<button type="button" class="trace-cand" data-trace-pick="${escapeHTML(c.serial)}"><span class="mono">${c.kind} ${escapeHTML(c.serial)}</span><small>${escapeHTML(c.where || '')}</small></button>`).join('')}</div>` : ''}`
         : `<p class="empty">찾는 기록이 없어요.<br><small>시리얼, 현장, 회사, 담당자, 연락처, 제품명, 일지 내용으로 찾을 수 있어요.</small></p>`; })() : `
       <div class="trace-path">
@@ -1520,6 +1533,10 @@ function openTrace(serial = '') {
   if (!traceSheet.open) traceSheet.showModal();
   if (!serial) document.getElementById('traceInput').focus();
 }
+traceSheet.addEventListener('change', (ev) => {
+  if (ev.target.id !== 'traceSort') return;
+  state.settings.traceSort = ev.target.value; saveSettings(); renderTrace();
+});
 traceSheet.addEventListener('input', (ev) => {
   if (ev.target.id !== 'traceInput') return;
   traceQuery = ev.target.value;
@@ -1530,8 +1547,6 @@ traceSheet.addEventListener('input', (ev) => {
 });
 traceSheet.addEventListener('click', (ev) => {
   if (ev.target === traceSheet || ev.target.closest('[data-trace-close]')) { traceSheet.close(); return; }
-  const so = ev.target.closest('[data-trace-sort]');
-  if (so) { state.settings.traceSort = so.dataset.traceSort; saveSettings(); renderTrace(); return; }
   const pk = ev.target.closest('[data-trace-pick]');
   if (pk) { traceQuery = pk.dataset.tracePick; renderTrace(); return; }
   const ed = ev.target.closest('[data-trace-evdel]');

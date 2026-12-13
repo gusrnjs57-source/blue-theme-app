@@ -663,7 +663,7 @@ function closedSitesWithStock() {
 }
 
 /* ---------- 이력 검색: 현장 · 회사 · 담당자 · 연락처로 현장 찾기 ---------- */
-const SITE_SORTS = [['recent', '최근 수리순'], ['old', '오래된 수리순'], ['name', '가나다순'], ['nameDesc', '가나다 역순'], ['count', '수리 많은순']];
+const SITE_SORTS = [['recent', '최근 수리순'], ['reg', '최근 등록순'], ['old', '오래된 수리순'], ['name', '가나다순'], ['nameDesc', '가나다 역순'], ['count', '수리 많은순']];
 /** 현장마다 담당자(이름·연락처·이메일) 모으기: 수리 기록 + 추가 담당자 + 거래처 */
 function sitePeople(s) {
   const list = [], seen = new Map();
@@ -703,11 +703,12 @@ function siteSearch(q, sort = 'recent') {
       if (!why.length) continue;
     }
     const dates = s.repairs.map((r) => r.startDate || '').filter(Boolean).sort();
-    out.push({ s, people, hitPeople, why, nvr, count: s.repairs.length, last: dates.at(-1) || '', first: dates[0] || '', here: siteHereCount(s.key, units) });
+    out.push({ s, people, hitPeople, why, nvr, count: s.repairs.length, last: dates.at(-1) || '', first: dates[0] || '', reg: Math.max(0, ...s.repairs.map((r) => r.createdAt || 0)), here: siteHereCount(s.key, units) });
   }
   const byName = (a, b) => a.s.name.localeCompare(b.s.name, 'ko');
   const cmp = {
     recent: (a, b) => (b.last || '').localeCompare(a.last || '') || byName(a, b),
+    reg: (a, b) => b.reg - a.reg || (b.last || '').localeCompare(a.last || '') || byName(a, b),
     old: (a, b) => (!a.last) - (!b.last) || (a.last || '').localeCompare(b.last || '') || byName(a, b),
     name: byName,
     nameDesc: (a, b) => byName(b, a),
@@ -717,7 +718,6 @@ function siteSearch(q, sort = 'recent') {
 }
 function siteSearchHTML(q, sort, limit = 60) {
   const list = siteSearch(q, sort);
-  const chips = `<div class="ss-sort">${SITE_SORTS.map(([k, l]) => `<button type="button" class="ss-chip ${k === sort ? 'on' : ''}" data-trace-sort="${k}">${l}</button>`).join('')}</div>`;
   if (!list.length) return '';
   const rows = list.slice(0, limit).map((x) => {
     const shown = (x.hitPeople.length ? x.hitPeople : x.people).slice(0, 3);
@@ -729,5 +729,5 @@ function siteSearchHTML(q, sort, limit = 60) {
       ${q && x.why.length ? `<div class="ss-why">${x.why.map((w) => `<i>${w}</i>`).join('')} 일치</div>` : ''}
     </button>`;
   }).join('');
-  return `<div class="ss-head"><b>${q ? `🏗️ 찾은 현장 ${list.length}곳` : `🏗️ 전체 현장 ${list.length}곳`}</b></div>${chips}<div class="ss-list">${rows}</div>${list.length > limit ? `<p class="hint">${limit}곳까지만 보여드려요. 검색어를 더 적어 주세요.</p>` : ''}`;
+  return `<div class="ss-head"><b>${q ? `🏗️ 찾은 현장 ${list.length}곳` : `🏗️ 전체 현장 ${list.length}곳`}</b></div><div class="ss-list">${rows}</div>${list.length > limit ? `<p class="hint">${limit}곳까지만 보여드려요. 검색어를 더 적어 주세요.</p>` : ''}`;
 }
