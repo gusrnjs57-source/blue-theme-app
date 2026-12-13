@@ -1341,3 +1341,9 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .ss-people.hit span small { font-weight: 600; color: var(--muted); }
 .ss-why { margin-top: 5px; font-size: 0.72rem; color: var(--muted); }
 .ss-why i { font-style: normal; font-weight: 800; color: #b45309; background: #fef3c7; border-radius: 6px; padding: 1px 6px; margin-right: 4px; }
+
+/* 통합 검색 */
+.gs-head { margin-top: 14px; }
+.gs-dev { font-size: 0.78rem; }
+.gs-dev .mono { font-size: 0.74rem; }
+.gs-snip { margin-top: 4px; font-size: 0.84rem; color: var(--text, #0f172a); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

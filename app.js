@@ -692,7 +692,7 @@ const DRAWER_GROUPS = () => {
       ['noti', '🔔', '알림', notiN ? `확인할 알림 ${notiN}건` : '새 알림 없음', notiN],
       ['drafts', '📝', '임시저장글', `수리 ${repD} · 생산 ${proD}${entryDraft() ? ' · 일지 1' : ''}`, draftCount()],
       ['logs', '📒', '업무일지 목록', '날짜별 일지 · 검색'],
-      ['trace', '🔎', '이력 검색', '시리얼·현장·회사·담당자·연락처'],
+      ['trace', '🔎', '통합 검색', '시리얼·현장·회사·담당자·연락처·일지'],
     ]],
     ['관리', [
       ['biz', '🏢', '회사 · 현장', `회사 ${bizSummary().length}곳 · 현장별 제품 현황`],
@@ -1302,7 +1302,7 @@ function removeHoliday(id) {
   saveSettings();
 }
 
-/* ---------- 이력 검색 (시리얼 → 제품 이력, 현장·회사·담당자·연락처 → 현장) ---------- */
+/* ---------- 통합 검색 (시리얼 → 제품 이력, 현장·회사·담당자·연락처 → 현장) ---------- */
 const traceSheet = document.createElement('dialog');
 traceSheet.className = 'sheet';
 traceSheet.innerHTML = '<div class="sheet-body" id="traceBody"></div>';
@@ -1368,6 +1368,66 @@ function sitePathOf(events) {
   });
   return path;
 }
+/** 통합 검색: 수리·생산 기록, 업무일지, 거래처 (띄어쓰기·하이픈 무시) */
+const gsNorm = (v) => String(v || '').toLowerCase().replace(/[\s\-_.:/()]/g, '');
+function globalSearch(q) {
+  const qn = gsNorm(q);
+  if (!qn) return { recs: [], entries: [], contacts: [] };
+  const has = (...vals) => vals.some((v) => gsNorm(v).includes(qn));
+  const recs = state.sites.map((s) => {
+    const why = [];
+    if (has(s.name)) why.push(s.kind === 'production' ? '이름' : '현장');
+    if (has(s.bizName)) why.push('회사');
+    if (has(s.manager, ...(s.moreMgrs || []).map((m) => m.manager))) why.push('담당자');
+    if (has(s.phone, s.email, ...(s.moreMgrs || []).flatMap((m) => [m.phone, m.email]))) why.push('연락처');
+    if (has(s.address)) why.push(s.kind === 'production' ? '납품처' : '주소');
+    if (has(s.memo, s.nvrFen)) why.push('메모');
+    const devs = (s.devices || []).filter((d) => has(d.model, d.maker, d.cameraIp, ...SERIAL_FIELDS.map((f) => d[f]), d.note, d.failReason, ...(d.history || []).flatMap((h) => [h.from, h.to])));
+    if (devs.length) why.push('제품');
+    return why.length ? { s, why, devs } : null;
+  }).filter(Boolean).sort((a, b) => (b.s.startDate || '').localeCompare(a.s.startDate || ''));
+  const entries = Object.values(state.entries).filter((e) => has(e.done, e.plan, e.note, ...(e.siteIds || []).map((id) => siteById(id)?.name)))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  const contacts = (state.contacts || []).filter((c) => has(c.company, c.manager, c.phone, c.email, c.address, c.memo))
+    .sort((a, b) => (a.company || '').localeCompare(b.company || '', 'ko'));
+  return { recs, entries, contacts };
+}
+/** 일지 본문에서 검색어 주변만 잘라 보여주기 */
+function gsSnippet(e, q) {
+  const text = [e.done, e.plan, e.note].filter(Boolean).join(' / ').replace(/\s+/g, ' ');
+  const i = text.toLowerCase().indexOf(q.trim().toLowerCase());
+  const cut = i < 0 ? text.slice(0, 60) : `${i > 20 ? '…' : ''}${text.slice(Math.max(0, i - 20), i + 40)}`;
+  return cut + (text.length > (i < 0 ? 60 : i + 40) ? '…' : '');
+}
+function globalSearchHTML(q, limit = 15) {
+  const { recs, entries, contacts } = globalSearch(q);
+  const head = (t, n) => `<div class="ss-head gs-head"><b>${t} ${n}건</b></div>`;
+  const moreHint = (n) => (n > limit ? `<p class="hint">${limit}건까지만 보여드려요. 검색어를 더 적어 주세요.</p>` : '');
+  let html = '';
+  if (recs.length) html += head('🔧 수리 · 생산 기록', recs.length) + `<div class="ss-list">${recs.slice(0, limit).map(({ s, why, devs }) => {
+    const k = K(s);
+    const d = devs[0];
+    return `<button type="button" class="ss-row" data-trace-rec="${s.id}">
+      <div class="ss-top"><b>${k.icon} ${escapeHTML(s.name || '(이름 없음)')}</b><span class="ss-cnt">${k.status[siteStatus(s)]}</span></div>
+      <div class="ss-sub">${s.bizName ? `<span>🏢 ${escapeHTML(s.bizName)}</span>` : ''}<span>📅 ${fmtYMD(s.startDate)}${s.endDate ? ` ~ ${fmtYMD(s.endDate)}` : ''}</span>${s.manager ? `<span>👤 ${escapeHTML(s.manager)}</span>` : ''}</div>
+      ${d ? `<div class="ss-sub gs-dev"><span>${escapeHTML(d.model || '제품')}</span>${d.camera ? `<span class="mono">📷 ${escapeHTML(d.camera)}</span>` : ''}${d.router ? `<span class="mono">📶 ${escapeHTML(d.router)}</span>` : ''}${devs.length > 1 ? `<span>외 ${devs.length - 1}대</span>` : ''}</div>` : ''}
+      <div class="ss-why">${why.map((w) => `<i>${w}</i>`).join('')} 일치</div>
+    </button>`;
+  }).join('')}</div>${moreHint(recs.length)}`;
+  if (entries.length) html += head('📒 업무일지', entries.length) + `<div class="ss-list">${entries.slice(0, limit).map((e) => {
+    const names = (e.siteIds || []).map(siteById).filter(Boolean).map((s) => s.name);
+    return `<button type="button" class="ss-row" data-trace-entry="${e.date}">
+      <div class="ss-top"><b>📒 ${fmtDateKo(e.date)} <small>${e.date.slice(0, 4)}</small></b></div>
+      ${names.length ? `<div class="ss-sub">${names.slice(0, 3).map((n) => `<span>🏗️ ${escapeHTML(n)}</span>`).join('')}</div>` : ''}
+      <div class="gs-snip">${escapeHTML(gsSnippet(e, q) || '(내용 없음)')}</div>
+    </button>`;
+  }).join('')}</div>${moreHint(entries.length)}`;
+  if (contacts.length) html += head('📇 거래처', contacts.length) + `<div class="ss-list">${contacts.slice(0, limit).map((c) => `<button type="button" class="ss-row" data-trace-contact="${c.id}">
+      <div class="ss-top"><b>${KIND[c.kind]?.icon || '📇'} ${escapeHTML(c.company || '(거래처명 없음)')}</b><span class="ss-cnt">${KIND[c.kind]?.label || ''} 거래처</span></div>
+      <div class="ss-sub">${c.manager ? `<span>👤 ${escapeHTML(c.manager)}</span>` : ''}${c.phone ? `<span>📞 ${escapeHTML(c.phone)}</span>` : ''}${c.email ? `<span>✉️ ${escapeHTML(c.email)}</span>` : ''}</div>
+    </button>`).join('')}</div>${moreHint(contacts.length)}`;
+  return html;
+}
 function renderTrace() {
   const q = traceQuery.trim();
   const events = traceEvents(q);
@@ -1376,14 +1436,14 @@ function renderTrace() {
   const body = document.getElementById('traceBody');
   body.innerHTML = `
     <div class="sheet-head">
-      <h2>🔎 이력 검색</h2>
+      <h2>🔎 통합 검색</h2>
       <button type="button" class="icon-btn" data-trace-close aria-label="닫기">✕</button>
     </div>
-    <input class="search" type="search" id="traceInput" placeholder="시리얼, 현장, 회사, 담당자, 연락처" value="${escapeHTML(q)}" autocapitalize="characters" spellcheck="false" />
-    ${!q ? `<p class="hint">시리얼을 적으면 그 제품의 이력을, 현장·회사·담당자 이름·연락처를 적으면 해당 현장을 찾아드려요.</p>${siteSearchHTML('', sort)}`
-      : !events.length ? (() => { const cand = typeof traceSerialCandidates === 'function' ? traceSerialCandidates(q) : []; const sites = siteSearchHTML(q, sort); return (sites || cand.length) ? `${sites}${cand.length
+    <input class="search" type="search" id="traceInput" placeholder="시리얼, 현장, 회사, 담당자, 연락처, 일지 내용" value="${escapeHTML(q)}" autocapitalize="characters" spellcheck="false" />
+    ${!q ? `<p class="hint">한 번에 다 찾아요. 시리얼은 제품 이력, 현장·회사·담당자·연락처는 현장과 수리·생산 기록, 일지 내용은 업무일지, 거래처까지 같이 보여드려요.</p>${siteSearchHTML('', sort)}`
+      : !events.length ? (() => { const cand = typeof traceSerialCandidates === 'function' ? traceSerialCandidates(q) : []; const sites = siteSearchHTML(q, sort); const more = globalSearchHTML(q); return (sites || cand.length || more) ? `${sites}${more}${cand.length
         ? `<p class="hint">${sites ? '비슷한 시리얼도 있어요.' : '정확히 같은 시리얼은 없어요. 이 중에 찾는 게 있나요?'}</p><div class="trace-cands">${cand.map((c) => `<button type="button" class="trace-cand" data-trace-pick="${escapeHTML(c.serial)}"><span class="mono">${c.kind} ${escapeHTML(c.serial)}</span><small>${escapeHTML(c.where || '')}</small></button>`).join('')}</div>` : ''}`
-        : `<p class="empty">찾는 기록이 없어요.<br><small>시리얼, 현장 이름, 회사 이름, 담당자 이름, 연락처로 찾을 수 있어요.</small></p>`; })() : `
+        : `<p class="empty">찾는 기록이 없어요.<br><small>시리얼, 현장, 회사, 담당자, 연락처, 제품명, 일지 내용으로 찾을 수 있어요.</small></p>`; })() : `
       <div class="trace-path">
         <b>📍 거쳐 간 현장 ${path.length}곳</b>
         <div>${path.map((n, i) => `<span class="${i === path.length - 1 ? 'now' : ''}">${escapeHTML(n)}</span>`).join('<i>→</i>')}</div>
@@ -1487,6 +1547,17 @@ traceSheet.addEventListener('click', (ev) => {
     if (siteEditor.open) { toast('지금 작성 중인 화면을 닫은 뒤 열 수 있어요'); return; }
     traceSheet.close(); daySheet.open && daySheet.close();
     openSite(ts.dataset.traceSite); return;
+  }
+  const te = ev.target.closest('[data-trace-entry]');
+  if (te) {
+    if (siteEditor.open) { toast('지금 작성 중인 화면을 닫은 뒤 열 수 있어요'); return; }
+    traceSheet.close(); daySheet.open && daySheet.close();
+    openEditor(te.dataset.traceEntry); return;
+  }
+  const tc = ev.target.closest('[data-trace-contact]');
+  if (tc) {
+    traceSheet.close(); daySheet.open && daySheet.close();
+    openContactEditor(tc.dataset.traceContact); return;
   }
   const r = ev.target.closest('[data-trace-rec]');
   if (r) {
@@ -2503,7 +2574,7 @@ function deviceHTML(d, i, kind, refKey) {
           <label class="field"><span>이동일</span><input type="date" data-mv="date" value="${todayKey()}" /></label>
           <label class="field"><span>사유 (선택)</span><input data-mv="reason" autocomplete="off" placeholder="예) 현장 증설로 이동" /></label>
         </div>
-        <p class="hint" style="margin:0 0 8px">제품 정보는 그대로 두고, 어느 현장에서 어느 현장으로 옮겼는지만 기록해요. <b>메뉴 › 이력 검색</b>에서 시리얼로 모아 볼 수 있어요.</p>
+        <p class="hint" style="margin:0 0 8px">제품 정보는 그대로 두고, 어느 현장에서 어느 현장으로 옮겼는지만 기록해요. <b>메뉴 › 통합 검색</b>에서 시리얼로 모아 볼 수 있어요.</p>
         <div class="setting-row">
           <button type="button" class="btn btn-ghost" data-mv-cancel>취소</button>
           <button type="button" class="btn btn-primary" data-mv-apply>이동 기록</button>
@@ -3933,6 +4004,7 @@ viewEl.addEventListener('change', (ev) => {
   toast(ev.target.checked ? '상단에 출퇴근 시간을 표시해요' : '상단 출퇴근 시간을 숨겼어요');
 }, true);
 document.getElementById('topbarDate').addEventListener('click', () => go('attend'));
+document.getElementById('searchBtn').addEventListener('click', () => openTrace(''));
 viewEl.addEventListener('change', (ev) => {
   if (!ev.target.matches('[data-hire]')) return;
   state.settings.hireDate = ev.target.value || '';
