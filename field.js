@@ -2,7 +2,7 @@
  * 현장 관리: 현장별로 지금 있는 제품 파악
  *  - 수리 입고/출고, 직접 등록, 현장 이동, 폐기를 시리얼 기준으로 모아
  *    제품마다 '지금 위치'를 계산
- *  - 현장 이름은 띄어쓰기·대소문자를 무시하고 같은 현장으로 봄
+ *  - 현장 이름은 띄어쓰기만 무시하고 같은 현장으로 봄 (대소문자가 다르면 다른 현장)
  * ========================================================= */
 const FIELD_KEY = 'worklog.field.v1';
 state.field = (() => { const f = loadJSON(FIELD_KEY, null) || {}; return { meta: f.meta || {}, events: Array.isArray(f.events) ? f.events : [] }; })();
@@ -10,7 +10,25 @@ function saveField() { safeSet(FIELD_KEY, JSON.stringify(state.field)); }
 
 /** 시리얼 비교용: 대소문자·공백·하이픈 무시 */
 const cmpSerial = (v) => normSerial(v).replace(/[\s\-_.:/]/g, '');
-const siteKey = (name) => String(name || '').replace(/\s+/g, '').toLowerCase();
+const siteKey = (name) => String(name || '').replace(/\s+/g, '');
+const looseKey = (name) => siteKey(name).toLowerCase();
+/** 예전(대소문자 무시) 현장 키로 저장된 현장 정보를 새 키로 옮김 */
+function migrateSiteKeys() {
+  const f = state.field;
+  if (f.keyVer === 2) return;
+  const names = new Map(); // 예전 키 → 실제 이름들
+  const addName = (n) => { if (!n || !String(n).trim()) return; const ok = looseKey(n); if (!names.has(ok)) names.set(ok, []); names.get(ok).push(String(n).trim()); };
+  state.sites.forEach((r) => { addName(r.kind === 'production' ? ((r.address || r.bizName) || '') : r.name); (r.devices || []).forEach((d) => { addName(d.shipTo); (d.moves || []).forEach((m) => { addName(m.from); addName(m.to); }); }); });
+  f.events.forEach((e) => [e.site, e.from, e.to].forEach(addName));
+  const meta = {};
+  Object.entries(f.meta || {}).forEach(([k, m]) => {
+    const nk = m?.name ? siteKey(m.name) : siteKey((names.get(k) || []).at(-1) || k);
+    meta[nk] = meta[nk] ? { ...m, ...meta[nk] } : m;
+  });
+  f.meta = meta; f.keyVer = 2;
+  saveField();
+}
+migrateSiteKeys();
 const LOC = { company: '@company', disposed: '@disposed', failed: '@failed' };
 const LOC_LABEL = { '@company': '우리 회사 (수리 중)', '@disposed': '폐기', '@failed': '수리 불가 · 회사 처리' };
 const pad15 = (n) => String(n || 0).padStart(15, '0');
@@ -662,6 +680,56 @@ function updateSiteMatch() {
   el.classList.toggle('new', el.textContent.startsWith('🆕'));
 }
 siteForm.addEventListener('input', (ev) => { if (ev.target.name === 'address' || ev.target.name === 'name') updateSiteMatch(); });
+/** 현장명 칸 드롭다운: 띄어쓰기·대소문자 무시로 비슷한 기존 현장 */
+function siteComboItems(q, excludeId) {
+  const lq = looseKey(q);
+  const biz = siteForm.bizName ? bizKey(siteForm.bizName.value) : '';
+  const out = [];
+  for (const s of allSites().values()) {
+    if (s.bizOnly) continue;
+    const reps = s.repairs.filter((r) => r.id !== excludeId).length, prods = s.prods.filter((r) => r.id !== excludeId).length;
+    if (!reps && !prods && !state.field.meta[s.key]) continue;
+    const lk = looseKey(s.name);
+    const score = !lq ? 1 : lk === lq ? 4 : lk.startsWith(lq) ? 3 : lk.includes(lq) ? 2 : 0;
+    if (!score) continue;
+    out.push({ s, reps, prods, score: score + (biz && bizKey(s.biz) === biz ? 0.5 : 0) });
+  }
+  return out.sort((a, b) => b.score - a.score || a.s.name.localeCompare(b.s.name, 'ko')).slice(0, 12);
+}
+function openSiteCombo(inp) {
+  const box = inp.closest('.field').querySelector('.site-combo');
+  if (!box || !siteDraft) return;
+  const v = inp.value.trim();
+  const items = siteComboItems(v, siteDraft.id);
+  // 이미 기존 현장 이름 그대로면 닫기
+  if (!items.length || (items.length === 1 && items[0].s.name === v)) { box.hidden = true; return; }
+  const caseOnly = v && items.some((x) => looseKey(x.s.name) === looseKey(v) && siteKey(x.s.name) !== siteKey(v));
+  box.innerHTML = `<div class="combo-title">${v ? '비슷한 기존 현장 · 같은 현장이면 골라 주세요' : '기존 현장'}</div>${caseOnly ? '<div class="combo-warn">⚠️ 대소문자만 다른 현장이 있어요. 같은 현장이면 골라 주세요</div>' : ''}` +
+    items.map((x) => `<button type="button" class="combo-item site-combo-item ${x.s.name === v ? 'on' : ''}" data-combo-site="${escapeHTML(x.s.name)}"><span>${x.s.meta.closed ? '🏁' : '🏗️'} ${escapeHTML(x.s.name)}${x.s.biz ? ` <small>${escapeHTML(x.s.biz)}</small>` : ''}</span><small>${[x.prods ? `납품 ${x.prods}` : '', x.reps ? `수리 ${x.reps}` : ''].filter(Boolean).join(' · ')}</small></button>`).join('');
+  box.style.top = `${inp.offsetTop + inp.offsetHeight + 4}px`;
+  box.hidden = false;
+}
+const SITE_COMBO_INPUT = (t) => siteDraft && ((t.name === 'name' && siteDraft.kind === 'repair') || (t.name === 'address' && siteDraft.kind === 'production'));
+siteForm.addEventListener('focusin', (ev) => { if (SITE_COMBO_INPUT(ev.target)) openSiteCombo(ev.target); });
+siteForm.addEventListener('input', (ev) => { if (SITE_COMBO_INPUT(ev.target)) openSiteCombo(ev.target); });
+siteForm.addEventListener('focusout', (ev) => {
+  if (!SITE_COMBO_INPUT(ev.target)) return;
+  const field = ev.target.closest('.field');
+  setTimeout(() => { if (!field.contains(document.activeElement)) { const b = field.querySelector('.site-combo'); if (b) b.hidden = true; } }, 150);
+});
+siteForm.addEventListener('pointerdown', (ev) => { if (ev.target.closest('[data-combo-site]')) ev.preventDefault(); }); // 고르기 전에 칸이 닫히지 않게
+siteForm.addEventListener('click', (ev) => {
+  const it = ev.target.closest('[data-combo-site]');
+  if (!it) return;
+  const field = it.closest('.field');
+  const inp = field.querySelector('input');
+  inp.value = it.dataset.comboSite;
+  field.querySelector('.site-combo').hidden = true;
+  const s = siteInfo(inp.value);
+  if (s?.biz && !s.bizOnly && siteForm.bizName && bizKey(siteForm.bizName.value) !== bizKey(s.biz)) siteForm.bizName.value = s.biz;
+  inp.dispatchEvent(new Event('change', { bubbles: true }));
+  updateSiteMatch();
+});
 /* ---------- 수리 기록 폼: ▾ 기존 현장 고르기 ---------- */
 siteForm.addEventListener('click', (ev) => {
   const btn = ev.target.closest('[data-site-pick]');

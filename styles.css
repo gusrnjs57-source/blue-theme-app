@@ -1403,3 +1403,9 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .site-match:empty { display: none; }
 .site-match.new { color: var(--muted); }
 .site-memo.muted { color: var(--muted); font-size: 0.82rem; }
+
+/* 현장명 드롭다운 */
+#siteForm .field { position: relative; }
+.site-combo { position: absolute; }
+.site-combo-item span small { font-weight: 600; color: var(--muted); margin-left: 4px; }
+.combo-warn { font-size: 0.76rem; color: #b45309; background: #fff7e6; border-radius: 8px; padding: 6px 8px; margin: 2px 4px 4px; }

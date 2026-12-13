@@ -477,7 +477,7 @@ function migrateProdBiz() {
   });
   if (n) saveSites();
 }
-function sameSite(a, b) { const k = (v) => String(v || '').replace(/\s+/g, '').toLowerCase(); return k(a) === k(b); }
+function sameSite(a, b) { const k = (v) => String(v || '').replace(/\s+/g, ''); return k(a) === k(b); }
 function devSerials(dev) { return SERIAL_FIELDS.map((f) => dev[f]).filter(Boolean); }
 /** 이 제품이 전에 있던 현장 (가장 최근 다른 기록 기준) */
 function previousSiteOf(dev, excludeId) {
@@ -2420,7 +2420,7 @@ function bizFilterHTML(list) {
 }
 /** 같은 현장명으로 전에 적은 회사명 */
 function bizNameForSite(name, excludeId) {
-  const nk = (v) => (v || '').replace(/\s+/g, '').toLowerCase();
+  const nk = (v) => (v || '').replace(/\s+/g, '');
   const key = nk(name);
   if (!key) return '';
   const hit = [...state.sites].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).find((s) => s.id !== excludeId && s.kind === 'repair' && nk(s.name) === key && (s.bizName || '').trim());
@@ -2711,15 +2711,14 @@ function renderSiteForm(restored) {
     <button type="button" class="link-btn mgr-add" data-mgr-add>＋ ${k.mgrLabel} 추가 <small class="muted">(${d.kind === 'production' ? '한 납품처에' : '한 현장에'} 여러 명일 때)</small></button>
     ${d.kind === 'repair' ? `<label class="field"><span>🏢 회사명</span><input name="bizName" list="dl-biz" value="${escapeHTML(d.bizName || '')}" placeholder="예) OO건설, OO통신" autocomplete="off" /></label>
     <datalist id="dl-biz">${bizNameList().map((v) => `<option value="${escapeHTML(v)}">`).join('')}</datalist>` : ''}
-    <div class="field"><span class="field-head"><i>${k.nameLabel} *</i>${d.kind === 'repair' ? '<button type="button" class="mini-btn" data-site-pick>▾ 기존 현장</button>' : ''}</span><input name="name" required value="${escapeHTML(d.name)}" placeholder="${k.namePh}" autocomplete="off" />${d.kind === 'repair' ? `<p class="site-match">${typeof siteMatchText === 'function' ? siteMatchText(d.name, d.id, 'repair') : ''}</p>` : ''}<div class="site-pick" hidden></div></div>
+    <div class="field"><span class="field-head"><i>${k.nameLabel} *</i>${d.kind === 'repair' ? '<button type="button" class="mini-btn" data-site-pick>▾ 기존 현장</button>' : ''}</span><input name="name" required value="${escapeHTML(d.name)}" placeholder="${k.namePh}" autocomplete="off" />${d.kind === 'repair' ? '<div class="combo-list site-combo" hidden></div>' : ''}${d.kind === 'repair' ? `<p class="site-match">${typeof siteMatchText === 'function' ? siteMatchText(d.name, d.id, 'repair') : ''}</p>` : ''}<div class="site-pick" hidden></div></div>
     ${d.kind === 'repair' ? '<div class="suggest" data-suggest="name"></div>' : ''}
     ${d.kind === 'production' ? `<fieldset class="card deliver-card">
       <legend>🏢 납품처</legend>
       <label class="field"><span>회사명</span><input name="bizName" list="dl-biz" value="${escapeHTML(d.bizName || '')}" placeholder="예) OO통신, OO건설" autocomplete="off" /></label>
       <datalist id="dl-biz">${bizNameList().map((v) => `<option value="${escapeHTML(v)}">`).join('')}</datalist>
       <div class="suggest" data-suggest="bizName"></div>
-      <div class="field"><span class="field-head"><i>${k.addrLabel}</i><button type="button" class="mini-btn" data-site-pick="address">▾ 기존 현장</button></span><input name="address" list="dl-prod-sites" value="${escapeHTML(d.address)}" placeholder="${k.addrPh}" autocomplete="off" /><p class="site-match">${typeof siteMatchText === 'function' ? siteMatchText(d.address, d.id, 'production') : ''}</p><div class="site-pick" hidden></div></div>
-      <datalist id="dl-prod-sites">${typeof allSites === 'function' ? [...allSites().values()].filter((s) => !s.bizOnly).map((s) => `<option value="${escapeHTML(s.name)}">`).join('') : ''}</datalist>
+      <div class="field"><span class="field-head"><i>${k.addrLabel}</i><button type="button" class="mini-btn" data-site-pick="address">▾ 기존 현장</button></span><input name="address" value="${escapeHTML(d.address)}" placeholder="${k.addrPh}" autocomplete="off" /><div class="combo-list site-combo" hidden></div><p class="site-match">${typeof siteMatchText === 'function' ? siteMatchText(d.address, d.id, 'production') : ''}</p><div class="site-pick" hidden></div></div>
     </fieldset>` : `<label class="field"><span>${k.addrLabel}</span><input name="address" value="${escapeHTML(d.address)}" placeholder="${k.addrPh}" autocomplete="off" /></label>`}
     ${d.kind === 'production' ? `<label class="field"><span>🖥️ NVR FEN <small class="muted">(설치 후 적어도 돼요)</small></span><input name="nvrFen" class="mono" value="${escapeHTML(d.nvrFen || '')}" placeholder="모르면 비워 두세요" autocapitalize="characters" spellcheck="false" autocomplete="off" /></label>` : ''}
     ${d.kind === 'repair' ? `<label class="field"><span>🖥️ NVR FEN <small class="muted">(현장당 1개)</small></span><input name="nvrFen" class="mono" value="${escapeHTML(d.nvrFen || '')}" placeholder="NVR FEN 번호" autocapitalize="characters" spellcheck="false" autocomplete="off" /></label>` : ''}
@@ -3264,7 +3263,7 @@ siteForm.addEventListener('click', (ev) => {
     return;
   }
   const item = ev.target.closest('.combo-item');
-  if (!item) return;
+  if (!item || item.hasAttribute('data-combo-site')) return;
   const field = item.closest('.field');
   const inp = field.querySelector('input[data-dev]');
   inp.value = item.dataset.v;
@@ -3869,7 +3868,7 @@ function applyBackup(mode) {
     state.sites = [...b.sites]; migrateProdBiz();
     state.contacts = [...b.contacts];
     if (b.settings) state.settings = { ...DEFAULT_SETTINGS, ...b.settings };
-    if (b.field) state.field = b.field;
+    if (b.field) { state.field = b.field; if (typeof migrateSiteKeys === 'function') { state.field.keyVer = 0; migrateSiteKeys(); } }
   } else {
     // 설정 중 회사 목록 · 회사 메모 · 견적 기본값은 합침 (지금 값이 우선)
     const bs = b.settings || {};
