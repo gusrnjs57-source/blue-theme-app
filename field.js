@@ -378,7 +378,7 @@ fieldSheet.addEventListener('change', (ev) => {
   if (ev.target.name === 'toSel') { const box = fieldForm.querySelector('[data-newsite]'); box.hidden = ev.target.value !== '__new'; if (!box.hidden) fieldForm.toNew.focus(); }
 });
 fieldSheet.addEventListener('click', (ev) => {
-  if (ev.target === fieldSheet || ev.target.closest('[data-field-close]')) { fieldSheet.close(); return; }
+  if (ev.target.closest('[data-field-close]')) { fieldSheet.close(); return; }
   const qr = ev.target.closest('[data-field-qr]');
   if (qr) openQR(fieldForm.querySelector(`[name=${qr.dataset.fieldQr}]`));
 });

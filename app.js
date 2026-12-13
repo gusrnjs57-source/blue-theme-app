@@ -34,7 +34,7 @@ const KIND = {
     label: '수리', icon: '🔧', newTitle: '새 입고 등록', addBtn: '입고 등록',
     nameLabel: '현장명', namePh: '예) 강남 OO빌딩',
     addrLabel: '현장 주소', addrPh: '도로명 주소', addrIcon: '📍',
-    mgrLabel: '현장 담당자',
+    mgrLabel: '현장 담당자', mgrShort: '현장 담당', mgrSec: '고객 쪽 <b>현장 담당자</b> · 연락받을 분',
     startLabel: '입고일', endLabel: '출고일', finish: '오늘 출고',
     status: { planned: '입고 예정', waiting: '입고됨 · 수리 대기', active: '수리 중', hold: '보류', done: '출고 완료' },
     filter: { active: '입고·수리 중', planned: '입고 예정', done: '출고' },
@@ -44,7 +44,7 @@ const KIND = {
     label: '생산', icon: '🏭', newTitle: '새 생산 등록', addBtn: '생산 등록',
     nameLabel: '생산명 (주문/프로젝트)', namePh: '예) 12월 A사 납품분',
     addrLabel: '납품처', addrPh: '납품처 / 설치 예정 현장', addrIcon: '🏢',
-    mgrLabel: '담당자',
+    mgrLabel: '납품처 담당자', mgrShort: '납품처 담당', mgrSec: '고객 쪽 <b>납품처 담당자</b> · 연락받을 분',
     startLabel: '생산 시작일', endLabel: '생산 완료일', finish: '오늘 완료',
     status: { planned: '생산 예정', active: '생산 중', done: '생산 완료' },
     filter: { active: '생산 중', planned: '예정', done: '완료' },
@@ -1475,7 +1475,7 @@ function globalSearchHTML(q, sort = 'recent', limit = 15) {
     const d = devs[0];
     return `<button type="button" class="ss-row" data-trace-rec="${s.id}">
       <div class="ss-top"><b>${k.icon} ${escapeHTML(s.name || '(이름 없음)')}</b><span class="ss-cnt">${k.status[siteStatus(s)]}</span></div>
-      <div class="ss-sub">${s.bizName ? `<span>🏢 ${escapeHTML(s.bizName)}</span>` : ''}<span>📅 ${fmtYMD(s.startDate)}${s.endDate ? ` ~ ${fmtYMD(s.endDate)}` : ''}</span>${s.manager ? `<span>👤 ${escapeHTML(s.manager)}</span>` : ''}</div>
+      <div class="ss-sub">${s.bizName ? `<span>🏢 ${escapeHTML(s.bizName)}</span>` : ''}<span>📅 ${fmtYMD(s.startDate)}${s.endDate ? ` ~ ${fmtYMD(s.endDate)}` : ''}</span>${s.manager ? `<span>👤 <small>${k.mgrShort}</small> ${escapeHTML(s.manager)}</span>` : ''}</div>
       ${d ? `<div class="ss-sub gs-dev"><span>${escapeHTML(d.model || '제품')}</span>${d.camera ? `<span class="mono">📷 ${escapeHTML(d.camera)}</span>` : ''}${d.router ? `<span class="mono">📶 ${escapeHTML(d.router)}</span>` : ''}${devs.length > 1 ? `<span>외 ${devs.length - 1}대</span>` : ''}</div>` : ''}
       <div class="ss-why">${why.map((w) => `<i>${w}</i>`).join('')} 일치</div>
     </button>`;
@@ -1794,7 +1794,7 @@ function renderRecords(kind) {
             </span>
           </div>` : ''}
           ${s.address ? `<div class="site-line">${k.addrIcon} ${escapeHTML(s.address)}${kind === 'repair' ? ` <a class="mini-link" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(s.address)}">지도</a>` : ''}</div>` : ''}
-          ${[s, ...(s.moreMgrs || [])].filter((m) => m.manager || m.phone || m.email).map((m) => `<div class="site-line">👤 ${escapeHTML(m.manager || '')} ${m.phone ? `<a class="mini-link" href="tel:${escapeHTML(m.phone.replace(/[^0-9+]/g, ''))}">${escapeHTML(m.phone)}</a>` : ''} ${m.email ? `<a class="mini-link" href="mailto:${escapeHTML(m.email)}">✉️ ${escapeHTML(m.email)}</a>` : ''}</div>`).join('')}
+          ${[s, ...(s.moreMgrs || [])].filter((m) => m.manager || m.phone || m.email).map((m) => `<div class="site-line">👤 <small class="muted">${k.mgrShort}</small> ${escapeHTML(m.manager || '')} ${m.phone ? `<a class="mini-link" href="tel:${escapeHTML(m.phone.replace(/[^0-9+]/g, ''))}">${escapeHTML(m.phone)}</a>` : ''} ${m.email ? `<a class="mini-link" href="mailto:${escapeHTML(m.email)}">✉️ ${escapeHTML(m.email)}</a>` : ''}</div>`).join('')}
           <div class="site-line">📦 <b>총 ${siteDeviceCount(s)}대</b>${siteDeviceCount(s) ? ` <span class="muted">(${escapeHTML(breakdownText(siteDevices(s), 'model'))})</span>` : ''}</div>
           ${s.kind === 'repair' ? (() => { const o = siteDevices(s).filter((d) => d.shipTo && !sameSite(d.shipTo, s.name)); return o.length ? `<div class="site-line">📤 다른 현장으로 ${s.endDate ? '출고' : '출고 예정'} <b>${o.length}대</b> <span class="muted">(${escapeHTML([...new Set(o.map((d) => d.shipTo))].join(', '))})</span></div>` : ''; })() : ''}
           ${s.kind === 'repair' ? `<div class="site-line"><button type="button" class="link-btn" data-open-site="${escapeHTML(s.name)}">🏗️ 현장 현황 보기 ›</button></div>` : ''}
@@ -1896,7 +1896,7 @@ function openContactEditor(id) {
     <p class="ct-kind ${d.kind}">${k.icon} ${k.label} 거래처</p>
     <label class="field"><span>${d.kind === 'production' ? '납품처 *' : '거래처 / 현장명 *'}</span><input name="company" required value="${escapeHTML(d.company)}" placeholder="예) 강남 OO빌딩, OO건설" /></label>
     <div class="setting-row">
-      <label class="field"><span>담당자</span><input name="manager" value="${escapeHTML(d.manager)}" placeholder="이름" /></label>
+      <label class="field"><span>${d.kind === 'production' ? '납품처 담당자' : '현장 담당자'}</span><input name="manager" value="${escapeHTML(d.manager)}" placeholder="이름" /></label>
       <label class="field"><span>연락처</span><input name="phone" type="tel" inputmode="tel" value="${escapeHTML(d.phone)}" placeholder="010-0000-0000" /></label>
     </div>
     <label class="field"><span>이메일</span><input name="email" type="email" inputmode="email" autocapitalize="off" spellcheck="false" value="${escapeHTML(d.email)}" placeholder="name@company.com" /></label>
@@ -1962,7 +1962,7 @@ contactForm.addEventListener('click', (ev) => {
     toast('거래처를 삭제했어요');
   }
 });
-contactSheet.addEventListener('click', (ev) => { if (ev.target === contactSheet) contactSheet.close(); });
+// 작성 화면은 바깥(어두운 부분)을 눌러도 닫히지 않음 → ✕ 또는 뒤로가기로 닫기
 
 /* ---------- 업무일지 목록 ---------- */
 function renderLogs() {
@@ -2300,7 +2300,7 @@ document.getElementById('editorDelete').addEventListener('click', () => {
   toast('삭제했어요');
 });
 document.getElementById('editorClose').addEventListener('click', closeEditor);
-editor.addEventListener('click', (ev) => { if (ev.target === editor) closeEditor(); });
+
 editor.addEventListener('cancel', (ev) => { ev.preventDefault(); closeEditor(); }); // Esc / 뒤로가기
 
 /* =========================================================
@@ -2686,14 +2686,15 @@ function renderSiteForm(restored) {
     ${restored ? `<div class="restore-banner">📝 임시 저장된 내용을 불러왔어요 <button type="button" class="link-btn" data-rec-discard>원래대로</button></div>` : ''}
     ${!restored && isNew ? otherDraftsBanner(d.kind) : ''}
 
+    <div class="mgr-sec">👤 ${k.mgrSec}</div>
     <div class="setting-row">
-      <div class="field"><span class="field-head"><i>${k.mgrLabel}</i><button type="button" class="mini-btn" data-mgr-all>▾ 목록</button></span><input name="manager" value="${escapeHTML(d.manager)}" placeholder="이름 입력 → 자동 입력" autocomplete="off" /></div>
+      <div class="field"><span class="field-head"><i>${k.mgrLabel}</i><button type="button" class="mini-btn" data-mgr-all>▾ 목록</button></span><input name="manager" value="${escapeHTML(d.manager)}" placeholder="이름 → 자동 입력" autocomplete="off" /></div>
       <label class="field"><span>연락처</span><input name="phone" type="tel" inputmode="tel" value="${escapeHTML(d.phone)}" placeholder="010-0000-0000" autocomplete="off" /></label>
     </div>
     <label class="field"><span>이메일</span><input name="email" type="email" inputmode="email" value="${escapeHTML(d.email || '')}" placeholder="name@company.com" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
     <div class="suggest" data-suggest="manager"></div>
     <div class="more-mgrs">${moreMgrsHTML(d.moreMgrs)}</div>
-    <button type="button" class="link-btn mgr-add" data-mgr-add>＋ 담당자 추가 <small class="muted">(한 현장에 여러 명일 때)</small></button>
+    <button type="button" class="link-btn mgr-add" data-mgr-add>＋ ${k.mgrLabel} 추가 <small class="muted">(${d.kind === 'production' ? '한 납품처에' : '한 현장에'} 여러 명일 때)</small></button>
     ${d.kind === 'repair' ? `<label class="field"><span>🏢 회사명</span><input name="bizName" list="dl-biz" value="${escapeHTML(d.bizName || '')}" placeholder="예) OO건설, OO통신" autocomplete="off" /></label>
     <datalist id="dl-biz">${bizNameList().map((v) => `<option value="${escapeHTML(v)}">`).join('')}</datalist>` : ''}
     <div class="field"><span class="field-head"><i>${k.nameLabel} *</i>${d.kind === 'repair' ? '<button type="button" class="mini-btn" data-site-pick>▾ 기존 현장</button>' : ''}</span><input name="name" required value="${escapeHTML(d.name)}" placeholder="${k.namePh}" autocomplete="off" /><div class="site-pick" hidden></div></div>
@@ -2805,7 +2806,7 @@ function lastDoneText(rec) {
 function moreMgrsHTML(list) {
   const names = [...new Set(state.contacts.filter((c) => c.kind === 'repair' && c.manager).map((c) => c.manager.trim()))];
   return `${(list || []).map((m, i) => `<div class="mgr-row" data-mx-row="${i}">
-      <div class="mgr-row-top"><b>👤 담당자 ${i + 2}</b><button type="button" class="icon-btn sm" data-mgr-del="${i}" aria-label="이 담당자 빼기">✕</button></div>
+      <div class="mgr-row-top"><b>👤 ${KIND[siteDraft?.kind || 'repair'].mgrLabel} ${i + 2}</b><button type="button" class="icon-btn sm" data-mgr-del="${i}" aria-label="이 담당자 빼기">✕</button></div>
       <div class="setting-row"><input data-mx="manager" value="${escapeHTML(m.manager || '')}" placeholder="이름" list="dl-mgrs" autocomplete="off" /><input data-mx="phone" type="tel" inputmode="tel" value="${escapeHTML(m.phone || '')}" placeholder="연락처" autocomplete="off" /></div>
       <input data-mx="email" type="email" inputmode="email" value="${escapeHTML(m.email || '')}" placeholder="이메일" autocomplete="off" autocapitalize="off" spellcheck="false" />
     </div>`).join('')}<datalist id="dl-mgrs">${names.map((v) => `<option value="${escapeHTML(v)}">`).join('')}</datalist>`;
@@ -3596,7 +3597,7 @@ function openEndAsk(wantQuote) {
     resubmit();
   };
   endAsk.onclick = (ev) => {
-    if (ev.target === endAsk || ev.target.closest('[data-end-close]')) { endAsk.close(); return; }
+    if (ev.target.closest('[data-end-close]')) { endAsk.close(); return; }
     if (ev.target.closest('[data-end-skip]')) resubmit();
     if (ev.target.closest('[data-end-today]')) endAsk.querySelector('[name=endAskDate]').value = todayKey() < d.startDate ? d.startDate : todayKey();
   };
@@ -3650,7 +3651,7 @@ siteForm.addEventListener('submit', (ev) => {
   if (wantQuote && typeof openQuote === 'function') openQuote(rec.id);
   else if (justDone && typeof openQuote === 'function') { openQuote(rec.id); toast('🧾 수리 완료 · 견적서를 자동으로 채웠어요', 3000); }
 });
-siteEditor.addEventListener('click', (ev) => { if (ev.target === siteEditor) closeRecordEditor(); });
+
 siteEditor.addEventListener('cancel', (ev) => { ev.preventDefault(); closeRecordEditor(); });
 
 /* =========================================================
@@ -4574,24 +4575,44 @@ function handleBack() {
   if (state.view !== 'home') { go('home'); return true; }
   return false;
 }
-let backGuardByGesture = false, exitArmedUntil = 0, exitTimer = null;
+let backGuardByGesture = false;
+/* 종료 확인: <dialog>가 아닌 일반 창 (뒤로가기를 한 번 더 누르면 그대로 종료되게) */
+const exitAsk = document.createElement('div');
+exitAsk.className = 'exit-ask'; exitAsk.hidden = true;
+exitAsk.innerHTML = `<div class="exit-box" role="alertdialog" aria-labelledby="exitTitle">
+  <b id="exitTitle">앱을 종료할까요?</b>
+  <p>뒤로 버튼을 한 번 더 눌러도 종료돼요.</p>
+  <div class="exit-btns"><button type="button" class="btn btn-ghost" data-exit-no>취소</button><button type="button" class="btn btn-primary" data-exit-yes>종료</button></div>
+</div>`;
+document.body.appendChild(exitAsk);
+function hideExitAsk() { exitAsk.hidden = true; }
+exitAsk.addEventListener('click', (ev) => {
+  if (ev.target.closest('[data-exit-yes]')) {
+    window.close(); // 설치된 앱이면 대부분 여기서 닫힘
+    setTimeout(() => { hideExitAsk(); toast('뒤로 버튼을 한 번 더 누르면 종료돼요', 2500); }, 300);
+    return;
+  }
+  if (ev.target.closest('[data-exit-no]') || ev.target === exitAsk) { hideExitAsk(); pushBackGuard(true); }
+});
+let exitJumping = false;
 function pushBackGuard(byGesture) {
-  history.pushState({ backGuard: Date.now() }, '');
+  history.pushState({ backGuard: Date.now(), depth: (history.state?.depth || 0) + 1 }, '');
   backGuardByGesture = byGesture;
 }
 window.addEventListener('popstate', () => {
+  if (exitJumping) { if (!(history.state?.depth > 0)) exitJumping = false; return; } // 맨 처음 기록으로 이동 중
+  if (!exitAsk.hidden) return;
   if (handleBack()) { pushBackGuard(false); return; }
-  // 홈: 한 번 더 누르면 종료 (2초 안에)
-  if (Date.now() < exitArmedUntil) return; // 막지 않음 → 다음 뒤로가기에 앱이 닫힘
-  exitArmedUntil = Date.now() + 2000;
-  toast('뒤로 버튼을 한 번 더 누르면 종료돼요', 2000);
-  clearTimeout(exitTimer);
-  exitTimer = setTimeout(() => { if (!history.state?.backGuard) pushBackGuard(false); }, 2000);
+  // 홈: 종료할지 물어봄. 기록을 다시 걸지 않으므로 뒤로가기를 한 번 더 누르면 종료
+  exitAsk.hidden = false;
+  // 쌓여 있는 기록을 건너뛰어 맨 처음으로 → 뒤로가기를 한 번 더 누르면 바로 종료
+  const d = history.state?.depth || 0;
+  if (d > 0) { exitJumping = true; history.go(-d); }
 });
 // 크롬은 사용자가 화면을 누르기 전에 만든 기록은 뒤로가기에서 건너뜀 → 누를 때 다시 걸어 둠
-document.addEventListener('pointerdown', () => {
+document.addEventListener('pointerdown', (ev) => {
+  if (!exitAsk.hidden) return; // 종료 확인 창에서는 버튼이 직접 처리
   if (backGuardByGesture && history.state?.backGuard) return;
-  if (Date.now() < exitArmedUntil) { exitArmedUntil = 0; clearTimeout(exitTimer); }
   pushBackGuard(true);
 }, true);
 if (!history.state?.backGuard) pushBackGuard(false);

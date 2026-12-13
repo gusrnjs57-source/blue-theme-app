@@ -1376,3 +1376,14 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .site-line.re-in.w b { color: #047857; }
 .free-hint { font-size: 0.82rem; line-height: 1.5; color: #065f46; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
 .free-hint .btn.mini { margin-top: 6px; display: inline-block; }
+
+/* 앱 종료 확인 */
+.exit-ask { position: fixed; inset: 0; z-index: 100; background: rgba(15, 23, 42, 0.45); display: grid; place-items: center; padding: 24px; animation: fadeIn 0.15s ease; }
+.exit-ask[hidden] { display: none; }
+.exit-box { width: min(320px, 100%); background: #fff; border-radius: 20px; padding: 20px 18px 16px; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25); text-align: center; }
+.exit-box b { font-size: 1.05rem; color: var(--navy); }
+.exit-box p { margin: 6px 0 16px; font-size: 0.84rem; color: var(--muted); }
+.exit-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+.mgr-sec { font-size: 0.8rem; color: var(--muted); margin: 2px 2px 6px; }
+.mgr-sec b { color: var(--navy); }
