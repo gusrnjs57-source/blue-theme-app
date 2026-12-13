@@ -101,7 +101,8 @@ function storageUsage() {
 let storagePersisted = null;
 if (navigator.storage?.persisted) navigator.storage.persisted().then((p) => p || navigator.storage.persist()).then((p) => { storagePersisted = !!p; }).catch(() => {});
 function saveEntries() { safeSet(ENTRIES_KEY, JSON.stringify(state.entries)); }
-function saveSites() { safeSet(SITES_KEY, JSON.stringify(state.sites)); }
+let sitesVer = 0;
+function saveSites() { sitesVer++; safeSet(SITES_KEY, JSON.stringify(state.sites)); }
 function saveContacts() { safeSet(CONTACTS_KEY, JSON.stringify(state.contacts)); }
 if (state.settings.hireDate === undefined) {
   state.settings.hireDate = '2026-10-12'; // 입사일 (확인됨)
@@ -442,19 +443,25 @@ function warrantyCountsHTML(c) {
 }
 
 /* ---------- 시리얼 조회 (생산 기록 / 수리 이력) ---------- */
+/* 시리얼 색인: 기록이 많아도 빠르게 (기록이 바뀌면 다시 만듦) */
+let serialIdx = null, serialIdxKey = '';
+function serialIndex() {
+  const key = `${sitesVer}|${state.sites.length}`;
+  if (serialIdx && serialIdxKey === key) return serialIdx;
+  serialIdx = new Map(); serialIdxKey = key;
+  state.sites.forEach((rec) => (rec.devices || []).forEach((d, idx) => {
+    const cur = new Set(SERIAL_FIELDS.map((f) => normSerial(d[f])).filter(Boolean));
+    const old = new Set((d.history || []).map((h) => normSerial(h.from)).filter((v) => v && !cur.has(v)));
+    const add = (k, isOld) => { let l = serialIdx.get(k); if (!l) serialIdx.set(k, l = []); l.push({ rec, dev: d, idx, old: isOld }); };
+    cur.forEach((k) => add(k, false)); old.forEach((k) => add(k, true));
+  }));
+  return serialIdx;
+}
 function findSerial(serial, excludeId) {
   const k = normSerial(serial);
   if (!k) return [];
-  const out = [];
-  state.sites.forEach((rec) => {
-    if (rec.id === excludeId) return;
-    (rec.devices || []).forEach((d, idx) => {
-      const cur = SERIAL_FIELDS.some((f) => normSerial(d[f]) === k);
-      const old = (d.history || []).some((h) => normSerial(h.from) === k);
-      if (cur || old) out.push({ rec, dev: d, idx, old: !cur });
-    });
-  });
-  return out.sort((a, b) => b.rec.startDate.localeCompare(a.rec.startDate));
+  return (serialIndex().get(k) || []).filter((h) => h.rec.id !== excludeId && state.sites.includes(h.rec))
+    .sort((a, b) => b.rec.startDate.localeCompare(a.rec.startDate));
 }
 /** 기록이 가리키는 현장: 수리는 현장명, 생산은 납품처(없으면 이름) */
 function siteNameOf(rec) { return ((rec.kind === 'production' ? rec.address || rec.name : rec.name) || '').trim(); }
@@ -1721,7 +1728,10 @@ daySheet.addEventListener('click', (ev) => {
 });
 
 /* ---------- 수리 / 생산 목록 ---------- */
+let recLimit = 60, recLimitKey = '';
 function renderRecords(kind) {
+  const limKey = `${kind}|${state.recFilter[kind]}|${state.recQuery[kind]}|${state.recBiz}`;
+  if (limKey !== recLimitKey) { recLimitKey = limKey; recLimit = 60; }
   const k = KIND[kind];
   const list = sitesOfKind(kind);
   const q = normSerial(state.recQuery[kind]);
@@ -1762,7 +1772,7 @@ function renderRecords(kind) {
     return `<h4 class="biz-group-head">🏢 ${k ? escapeHTML(s.bizName.trim()) : '회사명 미입력'} <small>현장 ${sites.size}곳 · ${grp.length}건 · 제품 ${grp.reduce((a, x) => a + siteDeviceCount(x.s), 0)}대</small></h4>`;
   };
   const cards = items.length
-    ? items.map(({ s, hits }) => {
+    ? items.slice(0, recLimit).map(({ s, hits }) => {
         const wc = warrantyCounts(s);
         return `${bizHead(s)}
         <article class="card site-card" data-site="${s.id}" tabindex="0" style="--c:${siteColor(s)}">
@@ -1818,7 +1828,7 @@ function renderRecords(kind) {
     </div>
     <input class="search" type="search" placeholder="${kind === 'repair' ? '회사, 현장, 제품명, 시리얼 검색' : '이름, 제품명, 시리얼, 유심 검색'}" value="${escapeHTML(state.recQuery[kind])}" id="recSearch" data-kind="${kind}" autocapitalize="characters" />
     ${kind === 'repair' ? bizFilterHTML(list) : ''}
-    <div>${cards}</div>`;
+    <div>${cards}</div>${items.length > recLimit ? `<button type="button" class="btn btn-ghost btn-block" data-rec-more>${Math.min(100, items.length - recLimit)}건 더 보기 <small class="muted">(${recLimit}/${items.length})</small></button>` : ''}`;
 }
 
 /* ---------- 거래처 · 담당자 ---------- */
@@ -3956,6 +3966,7 @@ viewEl.addEventListener('click', (ev) => {
   if (day) { openDaySheet(day.dataset.date); return; }
   const ctk = ev.target.closest('[data-ctkind]');
   if (ctk) { state.contactKind = ctk.dataset.ctkind; render(); return; }
+  if (ev.target.closest('[data-rec-more]')) { recLimit += 100; const y = window.scrollY; render(); window.scrollTo({ top: y }); return; }
   const filter = ev.target.closest('[data-filter]');
   if (filter) { state.recFilter[state.view] = filter.dataset.filter; render(); return; }
   const rb = ev.target.closest('[data-recbiz]');
