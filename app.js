@@ -480,12 +480,13 @@ function otherRepairsOf(dev, excludeId) {
 }
 const isBefore = (r, refKey, refCreated) => r.startDate < refKey || (r.startDate === refKey && (r.createdAt || 0) < (refCreated || Infinity));
 /** 이전 수리 한 건: 입고~출고, 수리 내용, 교체 부품, 판정, 수리비 */
-function priorRepairRowHTML(h, serial) {
+function priorRepairRowHTML(h, serial, refKey) {
   const r = h.rec, d = h.dev;
+  const inW = refKey && r.endDate && r.endDate <= refKey && refKey <= repairWarrantyEnd(r.endDate);
   const parts = (d.history || []).filter((x) => x.date >= r.startDate && (!r.endDate || x.date <= r.endDate)).map((x) => PART_LABEL[x.part]);
   const cost = r.costFree ? '무상' : costOf(r) ? `수리비 ${won(costOf(r).total)}${siteDeviceCount(r) > 1 ? ` (${siteDeviceCount(r)}대 합계)` : ''}` : '';
   return `<button type="button" class="pr-row" ${serial ? `data-trace="${escapeHTML(serial)}"` : 'disabled'}>
-    <span class="pr-date">${fmtYMD(r.startDate)}${r.endDate ? ` ~ ${fmtYMD(r.endDate)}` : ` · ${K(r).status[siteStatus(r)]}`}</span>
+    <span class="pr-date">${fmtYMD(r.startDate)}${r.endDate ? ` ~ ${fmtYMD(r.endDate)}` : ` · ${K(r).status[siteStatus(r)]}`}${inW ? ' <i class="pr-w">🛡️ 보증 기간 중</i>' : ''}</span>
     <span class="pr-site">🏗️ ${escapeHTML(r.name || '(현장 없음)')}</span>
     ${d.note ? `<span class="pr-note">🛠️ ${escapeHTML(d.note)}</span>` : ''}
     ${parts.length || d.failed || cost ? `<span class="pr-sub">${parts.length ? `🔁 ${[...new Set(parts)].join('·')} 교체 ` : ''}${d.failed ? '⛔ 수리 불가 ' : ''}${cost ? `💰 ${cost}` : ''}</span>` : ''}
@@ -507,7 +508,8 @@ function priorRecordsHTML(dev, excludeId, idx) {
   let html = '';
   if (before.length) {
     html += `<div class="prior-box"><div class="prior-head"><b>🔁 전에 수리한 제품 · ${before.length}번</b>${allBtn}</div>
-      ${before.slice(0, 3).map((h) => priorRepairRowHTML(h, serial)).join('')}
+      ${(() => { const w = before.find((h) => h.rec.endDate && h.rec.endDate <= refKey && refKey <= repairWarrantyEnd(h.rec.endDate)); return w ? `<div class="pr-warn">🛡️ <b>수리 보증 기간 안에 다시 들어왔어요.</b><br>${fmtYMD(w.rec.endDate)} 출고 → ${fmtYMD(repairWarrantyEnd(w.rec.endDate))}까지 무상 (출고 후 ${daysBetween(w.rec.endDate, refKey)}일 만에 재입고)</div>` : ''; })()}
+      ${before.slice(0, 3).map((h) => priorRepairRowHTML(h, serial, refKey)).join('')}
       ${before.length > 3 ? `<small class="muted">그 전에도 ${before.length - 3}번 더 있어요 (전체 이력에서 볼 수 있어요)</small>` : ''}
       ${after ? `<small class="muted">이 기록 뒤에도 ${after}번 더 수리됐어요</small>` : ''}</div>`;
   } else if (after) {
@@ -1780,7 +1782,7 @@ function renderRecords(kind) {
           ${s.nvrFen ? `<div class="site-line">🖥️ NVR FEN <span class="mono">${escapeHTML(s.nvrFen)}</span></div>` : ''}
           ${siteDeviceCount(s) ? `<div class="site-line">🛡️ 입고 시 ${warrantyCountsHTML(wc)}</div>` : ''}
           ${siteDevices(s).some((d) => (d.moves || []).length) ? `<div class="site-line">🚚 현장 이동 기록 <b>${siteDevices(s).filter((d) => (d.moves || []).length).length}대</b> <span class="muted">(${escapeHTML([...new Set(siteDevices(s).flatMap((d) => (d.moves || []).map((m) => m.from)).filter(Boolean))].slice(0, 2).join(', '))}에서)</span></div>` : ''}
-          ${s.kind === 'repair' ? (() => { const re = siteDevices(s).map((d) => otherRepairsOf(d, s.id).filter((h) => isBefore(h.rec, s.startDate, s.createdAt))).filter((x) => x.length); if (!re.length) return ''; const last = re.flat().sort((a, b) => b.rec.startDate.localeCompare(a.rec.startDate))[0]; return `<div class="site-line re-in">🔁 <b>다시 들어온 제품 ${re.length}대</b> <span class="muted">(전에 수리 ${re.reduce((a, x) => a + x.length, 0)}번 · 최근 ${fmtYMD(last.rec.startDate)}${!sameSite(last.rec.name, s.name) ? ` ${escapeHTML(last.rec.name)}` : ''})</span></div>`; })() : ''}
+          ${s.kind === 'repair' ? (() => { const re = siteDevices(s).map((d) => otherRepairsOf(d, s.id).filter((h) => isBefore(h.rec, s.startDate, s.createdAt))).filter((x) => x.length); if (!re.length) return ''; const last = re.flat().sort((a, b) => b.rec.startDate.localeCompare(a.rec.startDate))[0]; const inW = siteDevices(s).filter((d) => repairCoverage(d, s.startDate, s.id)).length; return `${inW ? `<div class="site-line re-in w">🛡️ <b>수리 보증 중 재입고 ${inW}대</b> <span class="muted">(무상 대상)</span></div>` : ''}<div class="site-line re-in">🔁 <b>다시 들어온 제품 ${re.length}대</b> <span class="muted">(전에 수리 ${re.reduce((a, x) => a + x.length, 0)}번 · 최근 ${fmtYMD(last.rec.startDate)}${!sameSite(last.rec.name, s.name) ? ` ${escapeHTML(last.rec.name)}` : ''})</span></div>`; })() : ''}
           ${s.kind === 'repair' && failSummary(siteDevices(s)) ? `<div class="site-line">${failSummary(siteDevices(s))}</div>` : ''}
           ${s.kind === 'repair' && s.endDate ? `<div class="site-line">${repairWarrantyHTML(s)}</div>` : ''}
           ${hits.map(({ i, d }) => `<div class="serial-hit">제품 ${i + 1} · ${escapeHTML(d.model || '-')} · 카메라 ${escapeHTML(d.camera || '-')} / 라우터 ${escapeHTML(d.router || '-')}${d.usim ? ` / 유심 ${escapeHTML(d.usim)}` : ''}${(d.history || []).length ? ` · 교체 ${(d.history || []).length}회` : ''}</div>`).join('')}
@@ -2712,6 +2714,7 @@ function renderSiteForm(restored) {
     ${d.kind === 'repair' ? `
     <fieldset class="card cost-card">
       <legend>💰 수리비용</legend>
+      <div id="freeHint"></div>
       <label class="check-row free-row"><input type="checkbox" name="costFree" ${d.costFree ? 'checked' : ''} /> <span>무상 수리 (비용 없음)</span></label>
       <div class="cost-inputs" ${d.costFree ? 'hidden' : ''}>
         <p class="hint" style="margin:0 0 8px">품목을 적으면 수리비가 계산되고, <b>견적서에도 똑같이</b> 들어가요. (금액은 부가세 별도)</p>
@@ -2953,6 +2956,27 @@ function updateCostSum() {
     <div><span>부가세 (10%)</span><b>${won(c.vat)}</b></div>
     <div class="total"><span>합계 (부가세 포함)</span><b>${won(c.total)}</b></div>` : '<p class="hint" style="margin:0">품목 단가를 넣으면 공급가액·부가세·합계가 계산돼요.</p>';
 }
+/** 수리비: 무상 대상(수리 보증·제품 보증) 제품이 있으면 알려 주기 */
+function updateFreeHint(filled, ref) {
+  const el = document.getElementById('freeHint');
+  if (!el) return;
+  const live = filled.filter((d) => !d.failed);
+  const ws = live.map((d) => warrantyInfo(d, ref, siteDraft.id));
+  const free = ws.filter((w) => w.state === 'free').length;
+  const byRepair = ws.filter((w) => w.state === 'free' && w.why === 'repair').length;
+  const checked = siteForm.costFree?.checked;
+  if (!free || checked) { el.innerHTML = ''; return; }
+  const all = free === live.length;
+  el.innerHTML = `<div class="free-hint">🛡️ ${all ? (free === 1 ? '이 제품은' : `제품 ${free}대 모두`) : `${live.length}대 중 <b>${free}대</b>가`} 무상 대상이에요${byRepair ? ` <small>(수리 보증 ${byRepair}대${free - byRepair ? ` · 제품 보증 ${free - byRepair}대` : ''})</small>` : ' <small>(제품 보증)</small>'}.
+    ${all ? '<button type="button" class="btn btn-primary mini" data-free-apply>무상 수리로 체크</button>' : '<br><small>유상인 제품 비용만 적어 주세요.</small>'}</div>`;
+}
+siteForm.addEventListener('click', (ev) => {
+  if (!ev.target.closest('[data-free-apply]')) return;
+  siteForm.costFree.checked = true;
+  siteForm.costFree.dispatchEvent(new Event('change', { bubbles: true }));
+  siteForm.costFree.dispatchEvent(new Event('input', { bubbles: true }));
+  toast('무상 수리로 체크했어요');
+});
 function updateSiteDuration() {
   const f = siteForm;
   updateTodayBtns();
@@ -2984,6 +3008,7 @@ function updateSiteDuration() {
   filled.forEach((d) => wc[warrantyInfo(d, ref, siteDraft.id).state]++);
   document.getElementById('devBreakdown').innerHTML = filled.length
     ? `${escapeHTML(breakdownText(filled, 'model', 5))} &nbsp; ${warrantyCountsHTML(wc)}${failSummary(filled) ? `<br>${failSummary(filled)}` : ''}` : '';
+  updateFreeHint(filled, ref);
   // 제품별 무상/유상 표시 갱신
   siteForm.querySelectorAll('.device').forEach((row, i) => { row.querySelector('.w-slot').innerHTML = warrantyChip(devs[i], ref, siteDraft.id); });
   // 수리 보증 (출고일 기준)
@@ -3073,7 +3098,7 @@ siteForm.addEventListener('change', (ev) => {
     const b = bizNameForSite(ev.target.value, siteDraft.id);
     if (b) { siteForm.bizName.value = b; toast(`회사명 '${b}'도 채웠어요`); }
   }
-  if (ev.target.name === 'costFree') { updateCostSum(); saveRecDraft(); }
+  if (ev.target.name === 'costFree') { updateCostSum(); updateSiteDuration(); saveRecDraft(); }
 });
 siteForm.addEventListener('input', (ev) => {
   const t = ev.target;

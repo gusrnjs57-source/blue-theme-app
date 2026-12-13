@@ -1370,3 +1370,9 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .pr-note { font-size: 0.84rem; color: var(--ink); overflow-wrap: anywhere; }
 .site-line.re-in b { color: #5b3fc4; }
 .prior-head .link-btn { flex: none; white-space: nowrap; }
+
+.pr-w { font-style: normal; font-size: 0.72rem; font-weight: 800; color: #047857; background: #d1fae5; border-radius: 6px; padding: 1px 6px; margin-left: 4px; }
+.pr-warn { font-size: 0.8rem; line-height: 1.45; color: #065f46; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; padding: 7px 9px; }
+.site-line.re-in.w b { color: #047857; }
+.free-hint { font-size: 0.82rem; line-height: 1.5; color: #065f46; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; }
+.free-hint .btn.mini { margin-top: 6px; display: inline-block; }
