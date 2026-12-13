@@ -557,9 +557,21 @@ function render() {
     enterTimer = setTimeout(() => viewEl.classList.remove('enter'), 700);
   }
 }
+/* 뒤로가기용 화면 기록: 홈이 맨 아래, 화면을 옮길 때마다 쌓임 */
+let navStack = [], navCur = null, navPopping = false;
 function go(view) {
   if (view === 'menu') { openDrawer(); return; } // 예전 메뉴 화면 → 왼쪽 위 메뉴
+  const prev = navCur || { view: state.view || 'home', siteKey: state.siteKey };
   state.view = view; render(); window.scrollTo({ top: 0 });
+  const cur = { view, siteKey: state.siteKey };
+  if (!navPopping) {
+    if (view === 'home') navStack = [];
+    else if (prev.view !== cur.view || (view === 'site' && prev.siteKey !== cur.siteKey)) {
+      navStack.push(prev);
+      if (navStack.length > 30) navStack.shift();
+    }
+  }
+  navCur = cur;
 }
 
 /* =========================================================
@@ -4518,11 +4530,66 @@ enhanceDates();
 
 render();
 
+/* ---------- 안드로이드 뒤로가기: 창 닫기 → 이전 화면 → 홈 → (두 번 누르면) 종료 ---------- */
+const dialogOrder = [];
+const origShowModal = HTMLDialogElement.prototype.showModal;
+HTMLDialogElement.prototype.showModal = function (...a) {
+  const i = dialogOrder.indexOf(this); if (i >= 0) dialogOrder.splice(i, 1);
+  dialogOrder.push(this);
+  return origShowModal.apply(this, a);
+};
+function topDialog() {
+  for (let i = dialogOrder.length - 1; i >= 0; i--) if (dialogOrder[i].open) return dialogOrder[i];
+  return [...document.querySelectorAll('dialog[open]')].at(-1) || null;
+}
+/** 뒤로가기 한 번 처리. 처리했으면 true (false면 홈에서 더 갈 곳 없음) */
+function handleBack() {
+  const d = topDialog();
+  if (d) {
+    // 열린 목록(자동완성 등)이 있으면 그것부터
+    const combo = d.querySelector('.combo-list:not([hidden])');
+    if (combo && typeof closeCombos === 'function') { closeCombos(); return true; }
+    const ev = new Event('cancel', { cancelable: true });
+    d.dispatchEvent(ev);
+    if (!ev.defaultPrevented && d.open) d.close();
+    return true;
+  }
+  if (navStack.length) {
+    const p = navStack.pop();
+    navPopping = true;
+    try { if (p.siteKey !== undefined) state.siteKey = p.siteKey; go(p.view); } finally { navPopping = false; }
+    return true;
+  }
+  if (state.view !== 'home') { go('home'); return true; }
+  return false;
+}
+let backGuardByGesture = false, exitArmedUntil = 0, exitTimer = null;
+function pushBackGuard(byGesture) {
+  history.pushState({ backGuard: Date.now() }, '');
+  backGuardByGesture = byGesture;
+}
+window.addEventListener('popstate', () => {
+  if (handleBack()) { pushBackGuard(false); return; }
+  // 홈: 한 번 더 누르면 종료 (2초 안에)
+  if (Date.now() < exitArmedUntil) return; // 막지 않음 → 다음 뒤로가기에 앱이 닫힘
+  exitArmedUntil = Date.now() + 2000;
+  toast('뒤로 버튼을 한 번 더 누르면 종료돼요', 2000);
+  clearTimeout(exitTimer);
+  exitTimer = setTimeout(() => { if (!history.state?.backGuard) pushBackGuard(false); }, 2000);
+});
+// 크롬은 사용자가 화면을 누르기 전에 만든 기록은 뒤로가기에서 건너뜀 → 누를 때 다시 걸어 둠
+document.addEventListener('pointerdown', () => {
+  if (backGuardByGesture && history.state?.backGuard) return;
+  if (Date.now() < exitArmedUntil) { exitArmedUntil = 0; clearTimeout(exitTimer); }
+  pushBackGuard(true);
+}, true);
+if (!history.state?.backGuard) pushBackGuard(false);
+
 /* ---------- 앱 아이콘 꾹 누르기 메뉴 (안드로이드 바로가기: manifest shortcuts) ---------- */
 function runLaunchAction() {
   const act = new URLSearchParams(location.search).get('action');
   if (!act) return;
-  history.replaceState(null, '', location.pathname); // 새로고침해도 다시 기록되지 않게
+  history.replaceState(history.state, '', location.pathname); // 새로고침해도 다시 기록되지 않게
   const k = todayKey();
   const e = state.entries[k];
   if (act === 'clock-in') {
