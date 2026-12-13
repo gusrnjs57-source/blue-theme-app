@@ -1319,3 +1319,25 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .mgr-row input { border: 1px solid var(--line); background: #fff; border-radius: 12px; padding: 10px 12px; outline: none; font: inherit; color: inherit; }
 .mgr-row input:focus { border-color: var(--blue-400); box-shadow: 0 0 0 3px var(--blue-100); }
 .mgr-row .setting-row { gap: 8px; }
+
+/* ---------- 이력 검색: 현장 결과 ---------- */
+.ss-head { margin: 4px 2px 8px; font-size: 0.92rem; }
+.ss-sort { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.ss-sort::-webkit-scrollbar { display: none; }
+.ss-chip { flex: none; border: 1px solid var(--line); background: #fff; color: var(--muted); border-radius: 999px; padding: 6px 11px; font-size: 0.8rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.ss-chip.on { background: var(--blue-500); border-color: var(--blue-500); color: #fff; }
+.ss-list { display: grid; gap: 8px; margin-bottom: 12px; }
+.ss-row { display: block; width: 100%; text-align: left; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; cursor: pointer; font: inherit; color: inherit; box-shadow: var(--shadow); min-width: 0; }
+.ss-row:active { background: var(--blue-50); }
+.ss-row.closed { opacity: 0.75; }
+.ss-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
+.ss-top b { font-size: 0.98rem; overflow-wrap: anywhere; min-width: 0; }
+.ss-top b small { color: var(--muted); font-weight: 600; }
+.ss-cnt { flex: none; font-size: 0.75rem; font-weight: 800; color: var(--blue-600, #1d4ed8); background: var(--blue-50); border-radius: 999px; padding: 2px 8px; }
+.ss-sub, .ss-people { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; font-size: 0.8rem; color: var(--muted); }
+.ss-sub .mono { font-size: 0.75rem; }
+.ss-people span { overflow-wrap: anywhere; }
+.ss-people.hit span { color: var(--text, #0f172a); font-weight: 700; }
+.ss-people.hit span small { font-weight: 600; color: var(--muted); }
+.ss-why { margin-top: 5px; font-size: 0.72rem; color: var(--muted); }
+.ss-why i { font-style: normal; font-weight: 800; color: #b45309; background: #fef3c7; border-radius: 6px; padding: 1px 6px; margin-right: 4px; }

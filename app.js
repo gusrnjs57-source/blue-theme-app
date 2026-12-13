@@ -692,7 +692,7 @@ const DRAWER_GROUPS = () => {
       ['noti', '🔔', '알림', notiN ? `확인할 알림 ${notiN}건` : '새 알림 없음', notiN],
       ['drafts', '📝', '임시저장글', `수리 ${repD} · 생산 ${proD}${entryDraft() ? ' · 일지 1' : ''}`, draftCount()],
       ['logs', '📒', '업무일지 목록', '날짜별 일지 · 검색'],
-      ['trace', '🔎', '제품 이력', '시리얼로 이동·수리·교체 기록'],
+      ['trace', '🔎', '이력 검색', '시리얼·현장·회사·담당자·연락처'],
     ]],
     ['관리', [
       ['biz', '🏢', '회사 · 현장', `회사 ${bizSummary().length}곳 · 현장별 제품 현황`],
@@ -1302,7 +1302,7 @@ function removeHoliday(id) {
   saveSettings();
 }
 
-/* ---------- 제품 이력 (시리얼로 거쳐 간 현장 모아 보기) ---------- */
+/* ---------- 이력 검색 (시리얼 → 제품 이력, 현장·회사·담당자·연락처 → 현장) ---------- */
 const traceSheet = document.createElement('dialog');
 traceSheet.className = 'sheet';
 traceSheet.innerHTML = '<div class="sheet-body" id="traceBody"></div>';
@@ -1371,18 +1371,19 @@ function sitePathOf(events) {
 function renderTrace() {
   const q = traceQuery.trim();
   const events = traceEvents(q);
+  const sort = state.settings.traceSort || 'recent';
   const path = sitePathOf(events);
   const body = document.getElementById('traceBody');
   body.innerHTML = `
     <div class="sheet-head">
-      <h2>🔎 제품 이력</h2>
+      <h2>🔎 이력 검색</h2>
       <button type="button" class="icon-btn" data-trace-close aria-label="닫기">✕</button>
     </div>
-    <input class="search" type="search" id="traceInput" placeholder="카메라·라우터·유심 시리얼" value="${escapeHTML(q)}" autocapitalize="characters" spellcheck="false" />
-    ${!q ? '<p class="hint">시리얼을 입력하면 그 제품이 생산·입고·출고·현장 이동·부품 교체된 기록을 날짜순으로 모아 보여드려요.</p>'
-      : !events.length ? (() => { const cand = typeof traceSerialCandidates === 'function' ? traceSerialCandidates(q) : []; return cand.length
-        ? `<p class="hint">정확히 같은 시리얼은 없어요. 이 중에 찾는 게 있나요?</p><div class="trace-cands">${cand.map((c) => `<button type="button" class="trace-cand" data-trace-pick="${escapeHTML(c.serial)}"><span class="mono">${c.kind} ${escapeHTML(c.serial)}</span><small>${escapeHTML(c.where || '')}</small></button>`).join('')}</div>`
-        : `<p class="empty">이 시리얼로 된 기록이 없어요.${cmpSer(q).length < 3 ? '<br><small>3글자 이상 적으면 비슷한 시리얼도 찾아드려요.</small>' : ''}</p>`; })() : `
+    <input class="search" type="search" id="traceInput" placeholder="시리얼, 현장, 회사, 담당자, 연락처" value="${escapeHTML(q)}" autocapitalize="characters" spellcheck="false" />
+    ${!q ? `<p class="hint">시리얼을 적으면 그 제품의 이력을, 현장·회사·담당자 이름·연락처를 적으면 해당 현장을 찾아드려요.</p>${siteSearchHTML('', sort)}`
+      : !events.length ? (() => { const cand = typeof traceSerialCandidates === 'function' ? traceSerialCandidates(q) : []; const sites = siteSearchHTML(q, sort); return (sites || cand.length) ? `${sites}${cand.length
+        ? `<p class="hint">${sites ? '비슷한 시리얼도 있어요.' : '정확히 같은 시리얼은 없어요. 이 중에 찾는 게 있나요?'}</p><div class="trace-cands">${cand.map((c) => `<button type="button" class="trace-cand" data-trace-pick="${escapeHTML(c.serial)}"><span class="mono">${c.kind} ${escapeHTML(c.serial)}</span><small>${escapeHTML(c.where || '')}</small></button>`).join('')}</div>` : ''}`
+        : `<p class="empty">찾는 기록이 없어요.<br><small>시리얼, 현장 이름, 회사 이름, 담당자 이름, 연락처로 찾을 수 있어요.</small></p>`; })() : `
       <div class="trace-path">
         <b>📍 거쳐 간 현장 ${path.length}곳</b>
         <div>${path.map((n, i) => `<span class="${i === path.length - 1 ? 'now' : ''}">${escapeHTML(n)}</span>`).join('<i>→</i>')}</div>
@@ -1469,6 +1470,8 @@ traceSheet.addEventListener('input', (ev) => {
 });
 traceSheet.addEventListener('click', (ev) => {
   if (ev.target === traceSheet || ev.target.closest('[data-trace-close]')) { traceSheet.close(); return; }
+  const so = ev.target.closest('[data-trace-sort]');
+  if (so) { state.settings.traceSort = so.dataset.traceSort; saveSettings(); renderTrace(); return; }
   const pk = ev.target.closest('[data-trace-pick]');
   if (pk) { traceQuery = pk.dataset.tracePick; renderTrace(); return; }
   const ed = ev.target.closest('[data-trace-evdel]');
@@ -2500,7 +2503,7 @@ function deviceHTML(d, i, kind, refKey) {
           <label class="field"><span>이동일</span><input type="date" data-mv="date" value="${todayKey()}" /></label>
           <label class="field"><span>사유 (선택)</span><input data-mv="reason" autocomplete="off" placeholder="예) 현장 증설로 이동" /></label>
         </div>
-        <p class="hint" style="margin:0 0 8px">제품 정보는 그대로 두고, 어느 현장에서 어느 현장으로 옮겼는지만 기록해요. <b>메뉴 › 제품 이력</b>에서 시리얼로 모아 볼 수 있어요.</p>
+        <p class="hint" style="margin:0 0 8px">제품 정보는 그대로 두고, 어느 현장에서 어느 현장으로 옮겼는지만 기록해요. <b>메뉴 › 이력 검색</b>에서 시리얼로 모아 볼 수 있어요.</p>
         <div class="setting-row">
           <button type="button" class="btn btn-ghost" data-mv-cancel>취소</button>
           <button type="button" class="btn btn-primary" data-mv-apply>이동 기록</button>

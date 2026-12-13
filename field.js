@@ -661,3 +661,73 @@ function closedSitesWithStock() {
   const units = fieldUnits();
   return [...allSites().values()].filter((s) => s.meta.closed).map((s) => ({ s, n: siteHereCount(s.key, units) })).filter((x) => x.n);
 }
+
+/* ---------- 이력 검색: 현장 · 회사 · 담당자 · 연락처로 현장 찾기 ---------- */
+const SITE_SORTS = [['recent', '최근 수리순'], ['old', '오래된 수리순'], ['name', '가나다순'], ['nameDesc', '가나다 역순'], ['count', '수리 많은순']];
+/** 현장마다 담당자(이름·연락처·이메일) 모으기: 수리 기록 + 추가 담당자 + 거래처 */
+function sitePeople(s) {
+  const list = [], seen = new Map();
+  const add = (m) => {
+    const p = { manager: (m.manager || '').trim(), phone: (m.phone || '').trim(), email: (m.email || '').trim() };
+    if (!p.manager && !p.phone && !p.email) return;
+    const key = `${p.manager.replace(/\s+/g, '')}|${p.phone.replace(/\D/g, '')}`;
+    const old = seen.get(key);
+    if (old) { if (!old.email) old.email = p.email; return; }
+    seen.set(key, p); list.push(p);
+  };
+  [...s.repairs].sort((a, b) => (b.startDate || '').localeCompare(a.startDate || '')).forEach((r) => { add(r); (r.moreMgrs || []).forEach(add); });
+  (state.contacts || []).forEach((c) => { if (c.kind === 'repair' && siteKey(c.company) === s.key) add(c); });
+  return list;
+}
+/** 검색어로 현장 찾기 + 정렬. 검색어가 없으면 전체 */
+function siteSearch(q, sort = 'recent') {
+  const raw = String(q || '').trim();
+  const ql = raw.toLowerCase(), qk = siteKey(raw), qd = raw.replace(/\D/g, '');
+  const phoneQ = qd.length >= 3 && /^[\d\s\-+().]+$/.test(raw);
+  const units = fieldUnits();
+  const out = [];
+  for (const s of allSites().values()) {
+    const people = sitePeople(s);
+    const nvr = siteNvr(s.name);
+    const why = [];
+    let hitPeople = [];
+    if (raw) {
+      if (phoneQ) hitPeople = people.filter((p) => p.phone.replace(/\D/g, '').includes(qd));
+      else {
+        if (siteKey(s.name).includes(qk)) why.push('현장');
+        if (s.biz && siteKey(s.biz).includes(qk)) why.push('회사');
+        hitPeople = people.filter((p) => siteKey(p.manager).includes(qk) || p.email.toLowerCase().includes(ql));
+        if (nvr && cmpSerial(nvr).includes(cmpSerial(raw)) && cmpSerial(raw).length >= 3) why.push('NVR');
+      }
+      if (hitPeople.length) why.push(phoneQ ? '연락처' : '담당자');
+      if (!why.length) continue;
+    }
+    const dates = s.repairs.map((r) => r.startDate || '').filter(Boolean).sort();
+    out.push({ s, people, hitPeople, why, nvr, count: s.repairs.length, last: dates.at(-1) || '', first: dates[0] || '', here: siteHereCount(s.key, units) });
+  }
+  const byName = (a, b) => a.s.name.localeCompare(b.s.name, 'ko');
+  const cmp = {
+    recent: (a, b) => (b.last || '').localeCompare(a.last || '') || byName(a, b),
+    old: (a, b) => (!a.last) - (!b.last) || (a.last || '').localeCompare(b.last || '') || byName(a, b),
+    name: byName,
+    nameDesc: (a, b) => byName(b, a),
+    count: (a, b) => b.count - a.count || (b.last || '').localeCompare(a.last || '') || byName(a, b),
+  }[sort] || ((a, b) => 0);
+  return out.sort(cmp);
+}
+function siteSearchHTML(q, sort, limit = 60) {
+  const list = siteSearch(q, sort);
+  const chips = `<div class="ss-sort">${SITE_SORTS.map(([k, l]) => `<button type="button" class="ss-chip ${k === sort ? 'on' : ''}" data-trace-sort="${k}">${l}</button>`).join('')}</div>`;
+  if (!list.length) return '';
+  const rows = list.slice(0, limit).map((x) => {
+    const shown = (x.hitPeople.length ? x.hitPeople : x.people).slice(0, 3);
+    const more = (x.hitPeople.length ? x.hitPeople : x.people).length - shown.length;
+    return `<button type="button" class="ss-row ${x.s.meta.closed ? 'closed' : ''}" data-trace-site="${escapeHTML(x.s.name)}">
+      <div class="ss-top"><b>${x.s.meta.closed ? '🏁' : x.s.bizOnly ? '🏢' : '🏗️'} ${escapeHTML(x.s.name)}${x.s.bizOnly ? ' <small>(현장 미정)</small>' : ''}</b><span class="ss-cnt">수리 ${x.count}건</span></div>
+      <div class="ss-sub">${x.s.biz && !x.s.bizOnly ? `<span>🏢 ${escapeHTML(x.s.biz)}</span>` : ''}${x.last ? `<span>🔧 최근 입고 ${fmtYMD(x.last)}</span>` : '<span>수리 기록 없음</span>'}${x.here ? `<span>📍 현장에 ${x.here}대</span>` : ''}${x.nvr ? `<span class="mono">NVR ${escapeHTML(x.nvr)}</span>` : ''}</div>
+      ${shown.length ? `<div class="ss-people ${x.hitPeople.length ? 'hit' : ''}">${shown.map((p) => `<span>👤 ${escapeHTML(p.manager || '(이름 없음)')}${p.phone ? ` <small>${escapeHTML(p.phone)}</small>` : ''}</span>`).join('')}${more > 0 ? `<span><small>외 ${more}명</small></span>` : ''}</div>` : ''}
+      ${q && x.why.length ? `<div class="ss-why">${x.why.map((w) => `<i>${w}</i>`).join('')} 일치</div>` : ''}
+    </button>`;
+  }).join('');
+  return `<div class="ss-head"><b>${q ? `🏗️ 찾은 현장 ${list.length}곳` : `🏗️ 전체 현장 ${list.length}곳`}</b></div>${chips}<div class="ss-list">${rows}</div>${list.length > limit ? `<p class="hint">${limit}곳까지만 보여드려요. 검색어를 더 적어 주세요.</p>` : ''}`;
+}
