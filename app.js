@@ -2711,16 +2711,17 @@ function renderSiteForm(restored) {
     <button type="button" class="link-btn mgr-add" data-mgr-add>＋ ${k.mgrLabel} 추가 <small class="muted">(${d.kind === 'production' ? '한 납품처에' : '한 현장에'} 여러 명일 때)</small></button>
     ${d.kind === 'repair' ? `<label class="field"><span>🏢 회사명</span><input name="bizName" list="dl-biz" value="${escapeHTML(d.bizName || '')}" placeholder="예) OO건설, OO통신" autocomplete="off" /></label>
     <datalist id="dl-biz">${bizNameList().map((v) => `<option value="${escapeHTML(v)}">`).join('')}</datalist>` : ''}
-    <div class="field"><span class="field-head"><i>${k.nameLabel} *</i>${d.kind === 'repair' ? '<button type="button" class="mini-btn" data-site-pick>▾ 기존 현장</button>' : ''}</span><input name="name" required value="${escapeHTML(d.name)}" placeholder="${k.namePh}" autocomplete="off" /><div class="site-pick" hidden></div></div>
+    <div class="field"><span class="field-head"><i>${k.nameLabel} *</i>${d.kind === 'repair' ? '<button type="button" class="mini-btn" data-site-pick>▾ 기존 현장</button>' : ''}</span><input name="name" required value="${escapeHTML(d.name)}" placeholder="${k.namePh}" autocomplete="off" />${d.kind === 'repair' ? `<p class="site-match">${typeof siteMatchText === 'function' ? siteMatchText(d.name, d.id, 'repair') : ''}</p>` : ''}<div class="site-pick" hidden></div></div>
     ${d.kind === 'repair' ? '<div class="suggest" data-suggest="name"></div>' : ''}
     ${d.kind === 'production' ? `<fieldset class="card deliver-card">
       <legend>🏢 납품처</legend>
       <label class="field"><span>회사명</span><input name="bizName" list="dl-biz" value="${escapeHTML(d.bizName || '')}" placeholder="예) OO통신, OO건설" autocomplete="off" /></label>
       <datalist id="dl-biz">${bizNameList().map((v) => `<option value="${escapeHTML(v)}">`).join('')}</datalist>
       <div class="suggest" data-suggest="bizName"></div>
-      <label class="field"><span>${k.addrLabel}</span><input name="address" list="dl-prod-sites" value="${escapeHTML(d.address)}" placeholder="${k.addrPh}" autocomplete="off" /></label>
+      <div class="field"><span class="field-head"><i>${k.addrLabel}</i><button type="button" class="mini-btn" data-site-pick="address">▾ 기존 현장</button></span><input name="address" list="dl-prod-sites" value="${escapeHTML(d.address)}" placeholder="${k.addrPh}" autocomplete="off" /><p class="site-match">${typeof siteMatchText === 'function' ? siteMatchText(d.address, d.id, 'production') : ''}</p><div class="site-pick" hidden></div></div>
       <datalist id="dl-prod-sites">${typeof allSites === 'function' ? [...allSites().values()].filter((s) => !s.bizOnly).map((s) => `<option value="${escapeHTML(s.name)}">`).join('') : ''}</datalist>
     </fieldset>` : `<label class="field"><span>${k.addrLabel}</span><input name="address" value="${escapeHTML(d.address)}" placeholder="${k.addrPh}" autocomplete="off" /></label>`}
+    ${d.kind === 'production' ? `<label class="field"><span>🖥️ NVR FEN <small class="muted">(설치 후 적어도 돼요)</small></span><input name="nvrFen" class="mono" value="${escapeHTML(d.nvrFen || '')}" placeholder="모르면 비워 두세요" autocapitalize="characters" spellcheck="false" autocomplete="off" /></label>` : ''}
     ${d.kind === 'repair' ? `<label class="field"><span>🖥️ NVR FEN <small class="muted">(현장당 1개)</small></span><input name="nvrFen" class="mono" value="${escapeHTML(d.nvrFen || '')}" placeholder="NVR FEN 번호" autocapitalize="characters" spellcheck="false" autocomplete="off" /></label>` : ''}
 
     <fieldset class="card">
@@ -3659,6 +3660,7 @@ siteForm.addEventListener('submit', (ev) => {
   }
   const isNew = !rec.id;
   const justDone = rec.kind === 'repair' && rec.endDate && !siteById(rec.id)?.endDate && !rec.quote;
+  const prodDone = rec.kind === 'production' && rec.endDate && rec.endDate <= todayKey() && !(siteById(rec.id)?.endDate && siteById(rec.id).endDate <= todayKey()) && prodSite(rec);
   if (isNew || !siteById(rec.id)) { rec.id = rec.id || uid(); rec.createdAt = Date.now(); state.sites.push(rec); }
   else state.sites = state.sites.map((s) => (s.id === rec.id ? rec : s));
   rec.updatedAt = Date.now();
@@ -3677,6 +3679,7 @@ siteForm.addEventListener('submit', (ev) => {
   // 수리 완료(출고일 입력) → 견적서 자동 작성
   if (wantQuote && typeof openQuote === 'function') openQuote(rec.id);
   else if (justDone && typeof openQuote === 'function') { openQuote(rec.id); toast('🧾 수리 완료 · 견적서를 자동으로 채웠어요', 3000); }
+  else if (prodDone) toast(`🏭 생산 완료 · 제품 ${devices.filter(deviceFilled).length}대가 '${prodSite(rec)}' 현장으로 들어갔어요`, 3200);
 });
 
 siteEditor.addEventListener('cancel', (ev) => { ev.preventDefault(); closeRecordEditor(); });

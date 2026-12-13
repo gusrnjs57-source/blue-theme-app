@@ -185,7 +185,7 @@ function fieldUnits() {
       const k = unitKeyOf(d);
       if (!k) return;
       if (r.kind === 'production') {
-        if (prodSite(r)) push(k, { t: `${r.endDate || r.startDate}|${c}|5`, date: r.endDate || r.startDate, loc: siteKey(prodSite(r)), kind: 'prod', label: `생산 납품 · ${r.name}`, rec: r, dev: d });
+        if (prodSite(r) && r.endDate && r.endDate <= today) push(k, { t: `${r.endDate}|${c}|5`, date: r.endDate, loc: siteKey(prodSite(r)), kind: 'prod', label: `생산 납품 · ${r.name}`, rec: r, dev: d });
         return;
       }
       const from = siteKey(r.name);
@@ -329,13 +329,14 @@ function renderSite() {
         <div><b>${st.gone.length}</b><span>나간 제품</span></div>
       </div>
       ${total ? `<div class="stock-bar"><i style="width:${Math.min(100, Math.round((st.here.length / total) * 100))}%"></i></div><p class="hint" style="margin:4px 0 0">전체 ${total}대 중 ${st.here.length}대 확인 · 아직 모르는 제품 ${Math.max(0, total - st.here.length)}대</p>` : ''}
-      ${(() => { const nvr = siteNvr(s.name); return nvr ? `<p class="site-memo">🖥️ NVR FEN <span class="mono">${escapeHTML(nvr)}</span></p>` : ''; })()}
+      ${(() => { const nvr = siteNvr(s.name); return nvr ? `<p class="site-memo">🖥️ NVR FEN <span class="mono">${escapeHTML(nvr)}</span></p>` : '<p class="site-memo muted">🖥️ NVR FEN 아직 없음 · 설치 후 <b>🖥️ NVR</b> 버튼으로 적어 주세요</p>'; })()}
       ${meta.memo ? `<p class="site-memo">📝 ${escapeHTML(meta.memo)}</p>` : ''}
       <div class="site-new-btns">
         <button type="button" class="btn btn-primary" data-site-new="repair">🔧 수리 입고</button>
         <button type="button" class="btn btn-primary alt" data-site-new="production">🏭 생산 납품</button>
       </div>
       <div class="device-actions site-acts">
+        <button type="button" class="act-btn" data-site-nvr>🖥️ NVR</button>
         <button type="button" class="act-btn" data-site-total>🔢 전체 대수</button>
         <button type="button" class="act-btn" data-site-biz>🏢 회사</button>
         <button type="button" class="act-btn" data-site-memo>📝 메모</button>
@@ -459,6 +460,15 @@ viewEl.addEventListener('click', (ev) => {
   const meta = () => siteMeta(s.key);
   const done = () => { saveField(); render(); };
   if (t.closest('[data-site-add]')) { openAddUnit(s); return; }
+  if (t.closest('[data-site-nvr]')) {
+    const cur = siteNvr(s.name);
+    const v = prompt(`'${s.name}' NVR FEN 번호\n(설치 후 알게 되면 적어 주세요. 비우면 지워요)`, cur);
+    if (v === null) return;
+    const m = meta(); const nv = normSerial(v);
+    if (nv) { m.nvr = nv; m.nvrDate = todayKey(); m.nvrT = Date.now(); toast(`🖥️ NVR FEN '${nv}' 저장`); }
+    else { delete m.nvr; delete m.nvrDate; delete m.nvrT; toast(siteNvr(s.name) ? '현장에 적은 NVR을 지웠어요 (수리·생산 기록에 적힌 번호는 남아 있어요)' : 'NVR FEN을 지웠어요'); }
+    done(); return;
+  }
   const sn = t.closest('[data-site-new]');
   if (sn) { openRecordForSite(s, sn.dataset.siteNew); return; }
   const mv = t.closest('[data-unit-move]');
@@ -591,6 +601,16 @@ siteForm.addEventListener('change', (ev) => {
       lastAutoNvr = nvr; siteForm.nvrFen.value = nvr; siteForm.nvrFen.classList.remove('filled'); void siteForm.nvrFen.offsetWidth; siteForm.nvrFen.classList.add('filled'); toast(`🖥️ 이 현장 NVR FEN '${nvr}'을(를) 넣었어요`, 2400); }
     refreshShipTo();
   }
+  if (ev.target.name === 'address' && siteDraft.kind === 'production') {
+    const v = ev.target.value.trim();
+    const c = canonicalSiteName(v, siteDraft.id);
+    if (c && c !== v) { ev.target.value = c; toast(`기존 현장 '${c}'(으)로 맞췄어요`, 2400); }
+    const s = siteInfo(c);
+    if (s?.biz && !s.bizOnly && siteForm.bizName && !siteForm.bizName.value.trim()) siteForm.bizName.value = s.biz;
+    if (s && isSiteClosed(s.key)) toast('🏁 종료로 표시된 현장이에요', 2400);
+    updateSiteMatch();
+  }
+  if (ev.target.name === 'name' && siteDraft.kind === 'repair') updateSiteMatch();
   if (ev.target.name === 'bizName') {
     const v = ev.target.value.trim();
     const c = canonicalBizName(v);
@@ -613,15 +633,40 @@ function resetAutoNvr() { lastAutoNvr = ''; }
 function siteNvr(name, excludeId) {
   const k = siteKey(name);
   if (!k) return '';
-  const hit = state.sites.filter((r) => r.kind === 'repair' && r.id !== excludeId && siteKey(r.name) === k && (r.nvrFen || '').trim())
-    .sort((a, b) => (b.startDate || '').localeCompare(a.startDate || '') || (b.updatedAt || 0) - (a.updatedAt || 0))[0];
-  return hit ? hit.nvrFen.trim() : '';
+  const list = state.sites.filter((r) => r.id !== excludeId && (r.nvrFen || '').trim() && siteKey(r.kind === 'production' ? prodSite(r) : r.name) === k)
+    .map((r) => ({ v: r.nvrFen.trim(), d: r.kind === 'production' ? (r.endDate || r.startDate || '') : (r.startDate || ''), t: r.updatedAt || r.createdAt || 0 }));
+  const m = state.field.meta[k];
+  if (m?.nvr) list.push({ v: m.nvr, d: m.nvrDate || '', t: m.nvrT || 0 });
+  list.sort((a, b) => b.d.localeCompare(a.d) || b.t - a.t);
+  return list[0]?.v || '';
 }
+/** 적은 현장명이 기존 현장인지 알려 주는 한 줄 */
+function siteMatchText(name, excludeId, kind) {
+  const v = (name || '').trim();
+  if (!v) return kind === 'production' ? '현장명을 비우면 회사명 아래 <b>현장 미정</b>으로 들어가요.' : '';
+  const s = allSites().get(siteKey(v));
+  const reps = s ? s.repairs.filter((r) => r.id !== excludeId).length : 0;
+  const prods = s ? s.prods.filter((r) => r.id !== excludeId).length : 0;
+  const tail = kind === 'production' ? ' · <b>생산 완료일</b>을 적으면 제품이 이 현장으로 들어가요' : '';
+  if (s && (reps || prods || state.field.meta[s.key] || siteHereCount(s.key, fieldUnits())))
+    return `✓ 기존 현장 <b>${escapeHTML(s.name)}</b>${s.biz && !s.bizOnly ? ` (${escapeHTML(s.biz)})` : ''}에 들어가요${reps || prods ? ` · ${[prods ? `납품 ${prods}건` : '', reps ? `수리 ${reps}건` : ''].filter(Boolean).join(' · ')}` : ''}${tail}`;
+  return `🆕 새 현장으로 만들어져요. 이미 있는 현장이면 <b>▾ 기존 현장</b>에서 골라 주세요.`;
+}
+function updateSiteMatch() {
+  if (!siteDraft) return;
+  const el = siteForm.querySelector('.site-match');
+  if (!el) return;
+  const prod = siteDraft.kind === 'production';
+  const v = prod ? siteForm.address.value : siteForm.name.value;
+  el.innerHTML = siteMatchText(v, siteDraft.id, siteDraft.kind);
+  el.classList.toggle('new', el.textContent.startsWith('🆕'));
+}
+siteForm.addEventListener('input', (ev) => { if (ev.target.name === 'address' || ev.target.name === 'name') updateSiteMatch(); });
 /* ---------- 수리 기록 폼: ▾ 기존 현장 고르기 ---------- */
 siteForm.addEventListener('click', (ev) => {
   const btn = ev.target.closest('[data-site-pick]');
   if (btn) {
-    const box = siteForm.querySelector('.site-pick');
+    const box = btn.closest('.field').querySelector('.site-pick');
     if (!box.hidden) { box.hidden = true; return; }
     const biz = canonicalBizName(siteForm.bizName?.value || '');
     const list = [...allSites().values()].filter((x) => !x.bizOnly);
@@ -629,12 +674,20 @@ siteForm.addEventListener('click', (ev) => {
     const other = list.filter((x) => !same.includes(x)).sort((a, b) => (a.biz || '\uffff').localeCompare(b.biz || '\uffff') || a.name.localeCompare(b.name));
     const item = (x) => `<button type="button" class="site-pick-item ${x.meta.closed ? 'closed' : ''}" data-pick-site="${escapeHTML(x.name)}"><span>${x.meta.closed ? '🏁' : '🏗️'} ${escapeHTML(x.name)}</span><small>${escapeHTML(x.biz || '회사 미입력')}</small></button>`;
     box.innerHTML = list.length
-      ? `<p class="hint" style="margin:0 0 6px">고르면 이 수리 기록(제품 포함)이 그 현장 기록이 돼요. 회사명·NVR도 같이 맞춰요.</p>${same.length ? `<div class="pick-group">같은 회사 · ${escapeHTML(biz)}</div>${same.map(item).join('')}` : ''}${other.length ? `<div class="pick-group">${same.length ? '다른 현장' : '현장 목록'}</div>${other.map(item).join('')}` : ''}`
+      ? `<p class="hint" style="margin:0 0 6px">${siteDraft.kind === 'production' ? '고르면 생산 완료 때 제품이 그 현장으로 들어가요. 회사명도 같이 맞춰요.' : '고르면 이 수리 기록(제품 포함)이 그 현장 기록이 돼요. 회사명·NVR도 같이 맞춰요.'}</p>${same.length ? `<div class="pick-group">같은 회사 · ${escapeHTML(biz)}</div>${same.map(item).join('')}` : ''}${other.length ? `<div class="pick-group">${same.length ? '다른 현장' : '현장 목록'}</div>${other.map(item).join('')}` : ''}`
       : '<p class="hint" style="margin:0">아직 등록된 현장이 없어요.</p>';
     box.hidden = false;
     return;
   }
   const pk = ev.target.closest('[data-pick-site]');
+  if (pk && siteDraft.kind === 'production') {
+    siteForm.address.value = pk.dataset.pickSite;
+    pk.closest('.site-pick').hidden = true;
+    const s = siteInfo(pk.dataset.pickSite);
+    if (s?.biz && siteForm.bizName && bizKey(siteForm.bizName.value) !== bizKey(s.biz)) siteForm.bizName.value = s.biz;
+    siteForm.address.dispatchEvent(new Event('change', { bubbles: true }));
+    return;
+  }
   if (pk) {
     const inp = siteForm.name;
     const before = inp.value.trim();
@@ -699,9 +752,11 @@ function sitesListData(q, filter, sort) {
     const s = x.s;
     const open = s.repairs.filter((r) => siteStatus(r) !== 'done').length;
     const dates = [...s.repairs.flatMap((r) => [r.startDate, r.endDate]), ...s.prods.flatMap((r) => [r.startDate, r.endDate])].filter((d) => d && d <= todayKey()).sort();
-    const prodUnits = s.prods.reduce((a, r) => a + (r.devices || []).filter(deviceFilled).length, 0);
-    const lastProd = s.prods.map((r) => r.endDate || r.startDate).filter(Boolean).sort().at(-1) || '';
-    return { ...x, open, last: dates.at(-1) || '', here: siteHereCount(s.key, units), prodUnits, lastProd, nRep: s.repairs.length, nProd: s.prods.length };
+    const doneP = s.prods.filter((r) => siteStatus(r) === 'done'), pendP = s.prods.filter((r) => siteStatus(r) !== 'done');
+    const cntU = (rs) => rs.reduce((a, r) => a + (r.devices || []).filter(deviceFilled).length, 0);
+    const prodUnits = cntU(doneP), pendUnits = cntU(pendP);
+    const lastProd = doneP.map((r) => r.endDate).filter(Boolean).sort().at(-1) || '';
+    return { ...x, open, pendUnits, nPend: pendP.length, last: dates.at(-1) || '', here: siteHereCount(s.key, units), prodUnits, lastProd, nRep: s.repairs.length, nProd: s.prods.length };
   }).filter((x) => filter === 'repair' ? x.open : filter === 'open' ? !x.s.meta.closed : filter === 'closed' ? !!x.s.meta.closed : true);
   const byName = (a, b) => a.s.name.localeCompare(b.s.name, 'ko');
   const cmp = {
@@ -725,7 +780,7 @@ function sitesListHTML() {
     return `<button type="button" class="ss-row site-row ${s.meta.closed ? 'closed' : ''}" data-open-site="${escapeHTML(s.name)}">
       <div class="ss-top"><b>${s.meta.closed ? '🏁' : s.bizOnly ? '📦' : '🏗️'} ${s.bizOnly ? `${escapeHTML(s.name)} <small>(현장 미정)</small>` : escapeHTML(s.name)}</b>${x.open ? `<span class="days-badge active">수리 중 ${x.open}</span>` : ''}</div>
       <div class="ss-sub">${s.biz && !s.bizOnly ? `<span>🏢 ${escapeHTML(s.biz)}</span>` : ''}<span>📍 현장에 <b>${x.here}${s.meta.total ? `/${s.meta.total}` : ''}대</b></span></div>
-      <div class="ss-sub">${x.nProd ? `<span>🏭 납품 ${x.prodUnits}대${x.lastProd ? ` · ${fmtYMD(x.lastProd)}` : ''}</span>` : ''}${x.nRep ? `<span>🔧 수리 ${x.nRep}건</span>` : ''}${!x.nProd && !x.nRep ? '<span>기록 없음</span>' : ''}${x.last ? `<span>최근 ${fmtYMD(x.last)}</span>` : ''}</div>
+      <div class="ss-sub">${x.prodUnits ? `<span>🏭 납품 ${x.prodUnits}대${x.lastProd ? ` · ${fmtYMD(x.lastProd)}` : ''}</span>` : ''}${x.nPend ? `<span>🏭 생산 중 ${x.pendUnits}대</span>` : ''}${x.nRep ? `<span>🔧 수리 ${x.nRep}건</span>` : ''}${!x.nProd && !x.nRep ? '<span>기록 없음</span>' : ''}${x.last ? `<span>최근 ${fmtYMD(x.last)}</span>` : ''}</div>
       ${shown.length ? `<div class="ss-people hit">${shown.map((p) => `<span>👤 ${escapeHTML(p.manager || '(이름 없음)')}${p.phone ? ` <small>${escapeHTML(p.phone)}</small>` : ''}</span>`).join('')}</div>` : ''}
     </button>`;
   }).join('');

@@ -1398,3 +1398,8 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .site-new-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 4px; }
 .site-new-btns .btn { padding: 10px 6px; font-size: 0.92rem; }
 .tab { padding: 6px 4px; min-width: 0; flex: 1 1 0; }
+
+.site-match { margin: 5px 2px 0; font-size: 0.8rem; color: #15803d; line-height: 1.4; }
+.site-match:empty { display: none; }
+.site-match.new { color: var(--muted); }
+.site-memo.muted { color: var(--muted); font-size: 0.82rem; }
