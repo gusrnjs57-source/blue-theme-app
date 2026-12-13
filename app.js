@@ -43,7 +43,7 @@ const KIND = {
   production: {
     label: '생산', icon: '🏭', newTitle: '새 생산 등록', addBtn: '생산 등록',
     nameLabel: '생산명 (주문/프로젝트)', namePh: '예) 12월 A사 납품분',
-    addrLabel: '납품처', addrPh: '납품처 / 설치 예정 현장', addrIcon: '🏢',
+    addrLabel: '납품 현장명', addrPh: '모르면 비워 두세요', addrIcon: '🏢',
     mgrLabel: '납품처 담당자', mgrShort: '납품처 담당', mgrSec: '고객 쪽 <b>납품처 담당자</b> · 연락받을 분',
     startLabel: '생산 시작일', endLabel: '생산 완료일', finish: '오늘 완료',
     status: { planned: '생산 예정', active: '생산 중', done: '생산 완료' },
@@ -263,7 +263,7 @@ applyCalColors();
 
 const DEVICE_FIELDS = ['model', 'maker', 'camera', 'router', 'usim', 'openDate', 'note'];
 const SERIAL_FIELDS = ['camera', 'router', 'usim'];
-const INFO_FIELDS = ['model', 'maker', 'camera', 'router', 'usim', 'openDate', 'usimExp'];
+const INFO_FIELDS = ['model', 'maker', 'cameraIp', 'camera', 'router', 'usim', 'openDate', 'usimExp'];
 function partsOf(kind) { return kind === 'production' ? ['camera', 'router', 'usim'] : ['camera', 'router']; }
 
 function K(s) { return KIND[s.kind || 'repair']; }
@@ -464,7 +464,19 @@ function findSerial(serial, excludeId) {
     .sort((a, b) => b.rec.startDate.localeCompare(a.rec.startDate));
 }
 /** 기록이 가리키는 현장: 수리는 현장명, 생산은 납품처(없으면 이름) */
-function siteNameOf(rec) { return ((rec.kind === 'production' ? rec.address || rec.name : rec.name) || '').trim(); }
+function siteNameOf(rec) { return ((rec.kind === 'production' ? prodSite(rec) || rec.name : rec.name) || '').trim(); }
+/** 생산 납품처: 현장명이 있으면 현장, 없으면 회사명 (현장 미정) */
+function prodSite(r) { return ((r.address || r.bizName) || '').trim(); }
+/** 예전 생산 기록: '납품처' 한 칸 → 회사명으로 옮김 (현장명은 비움) */
+function migrateProdBiz() {
+  let n = 0;
+  state.sites.forEach((r) => {
+    if (r.kind !== 'production' || r.prodSplit) return;
+    if (r.address && !r.bizName) { r.bizName = r.address; r.address = ''; }
+    r.prodSplit = 1; n++;
+  });
+  if (n) saveSites();
+}
 function sameSite(a, b) { const k = (v) => String(v || '').replace(/\s+/g, '').toLowerCase(); return k(a) === k(b); }
 function devSerials(dev) { return SERIAL_FIELDS.map((f) => dev[f]).filter(Boolean); }
 /** 이 제품이 전에 있던 현장 (가장 최근 다른 기록 기준) */
@@ -524,7 +536,7 @@ function priorRecordsHTML(dev, excludeId, idx) {
   }
   if (others.length) html += `📜 ${reps.length ? '생산 기록' : '이전 기록'}: ${others.slice(0, 4).join(' · ')}${others.length > 4 ? ` 외 ${others.length - 4}건` : ''}${before.length || after ? '' : allBtn}`;
   // 다른 현장에서 쓰던 제품인지
-  const cur = siteEditor.open && siteDraft ? (siteDraft.kind === 'production' ? siteForm.address?.value || siteForm.name?.value : siteForm.name?.value) || '' : '';
+  const cur = siteEditor.open && siteDraft ? (siteDraft.kind === 'production' ? siteForm.address?.value || siteForm.bizName?.value || siteForm.name?.value : siteForm.name?.value) || '' : '';
   const prev = previousSiteOf(dev, excludeId);
   const moved = (dev.moves || []).some((m) => sameSite(m.from, prev?.name) && sameSite(m.to, cur));
   if (prev && cur.trim() && !sameSite(prev.name, cur) && idx != null) {
@@ -1434,7 +1446,7 @@ function globalSearch(q, sort = 'recent') {
     if (has(s.bizName)) why.push('회사');
     if (has(s.manager, ...(s.moreMgrs || []).map((m) => m.manager))) why.push('담당자');
     if (has(s.phone, s.email, ...(s.moreMgrs || []).flatMap((m) => [m.phone, m.email]))) why.push('연락처');
-    if (has(s.address)) why.push(s.kind === 'production' ? '납품처' : '주소');
+    if (has(s.address)) why.push(s.kind === 'production' ? '납품 현장' : '주소');
     if (has(s.memo, s.nvrFen)) why.push('메모');
     const devs = (s.devices || []).filter((d) => has(d.model, d.maker, d.cameraIp, ...SERIAL_FIELDS.map((f) => d[f]), d.note, d.failReason, ...(d.history || []).flatMap((h) => [h.from, h.to])));
     if (devs.length) why.push('제품');
@@ -1559,7 +1571,7 @@ function traceCardsHTML(events) {
       return `<div class="tr-card prod">
         <div class="tr-head"><span class="tr-kind">🏭 생산</span><b>${escapeHTML(r.name)}</b></div>
         ${line('📅', `${fmtYMD(r.startDate)}${r.endDate ? ` ~ ${fmtYMD(r.endDate)} 완료` : ' · 생산 중'}`)}
-        ${r.address ? line('📦', `납품처 <b>${escapeHTML(r.address)}</b>`) : ''}
+        ${prodSite(r) ? line('📦', `납품처 <b>${escapeHTML([r.bizName, r.address].filter(Boolean).join(' · '))}</b>`) : ''}
         ${parts.map((e) => line('🔁', `${escapeHTML(e.title)} <small>${escapeHTML(e.sub)}${e.date ? ` · ${fmtYMD(e.date)}` : ''}</small>`)).join('')}
         ${moves.map((e) => line('🚚', `현장 이동 <small>${escapeHTML(e.sub)}</small>`)).join('')}
         <button type="button" class="link-btn tr-open" data-trace-rec="${r.id}">기록 열기 ›</button>
@@ -1776,7 +1788,7 @@ function renderRecords(kind) {
         const wc = warrantyCounts(s);
         return `${bizHead(s)}
         <article class="card site-card" data-site="${s.id}" tabindex="0" style="--c:${siteColor(s)}">
-          ${s.bizName && !grouping ? `<div class="site-biz">🏢 ${escapeHTML(s.bizName)}</div>` : ''}
+          ${s.bizName && !grouping && s.kind === 'repair' ? `<div class="site-biz">🏢 ${escapeHTML(s.bizName)}</div>` : ''}
           <div class="entry-top">
             <span class="site-name">${escapeHTML(s.name)}</span>
             <span class="days-badge ${siteStatus(s)}">${siteStatus(s) === 'planned' ? '예정' : siteStatus(s) === 'waiting' ? `대기 ${siteDays(s)}일` : siteDays(s) + '일'}</span>
@@ -1793,7 +1805,8 @@ function renderRecords(kind) {
               : `<button type="button" class="btn btn-ghost stage-btn" data-stage="${s.id}" data-on="0">⏸ 수리 취소</button>`}`}
             </span>
           </div>` : ''}
-          ${s.address ? `<div class="site-line">${k.addrIcon} ${escapeHTML(s.address)}${kind === 'repair' ? ` <a class="mini-link" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(s.address)}">지도</a>` : ''}</div>` : ''}
+          ${s.kind === 'production' && prodSite(s) ? `<div class="site-line">🏢 납품 <b>${escapeHTML(s.bizName || '')}</b>${s.address ? `${s.bizName ? ' · ' : ''}${escapeHTML(s.address)}` : s.bizName ? ' <span class="muted">(현장 미정)</span>' : ''}</div>` : ''}
+          ${s.address && s.kind === 'repair' ? `<div class="site-line">${k.addrIcon} ${escapeHTML(s.address)}${kind === 'repair' ? ` <a class="mini-link" target="_blank" rel="noopener" href="https://map.naver.com/p/search/${encodeURIComponent(s.address)}">지도</a>` : ''}</div>` : ''}
           ${[s, ...(s.moreMgrs || [])].filter((m) => m.manager || m.phone || m.email).map((m) => `<div class="site-line">👤 <small class="muted">${k.mgrShort}</small> ${escapeHTML(m.manager || '')} ${m.phone ? `<a class="mini-link" href="tel:${escapeHTML(m.phone.replace(/[^0-9+]/g, ''))}">${escapeHTML(m.phone)}</a>` : ''} ${m.email ? `<a class="mini-link" href="mailto:${escapeHTML(m.email)}">✉️ ${escapeHTML(m.email)}</a>` : ''}</div>`).join('')}
           <div class="site-line">📦 <b>총 ${siteDeviceCount(s)}대</b>${siteDeviceCount(s) ? ` <span class="muted">(${escapeHTML(breakdownText(siteDevices(s), 'model'))})</span>` : ''}</div>
           ${s.kind === 'repair' ? (() => { const o = siteDevices(s).filter((d) => d.shipTo && !sameSite(d.shipTo, s.name)); return o.length ? `<div class="site-line">📤 다른 현장으로 ${s.endDate ? '출고' : '출고 예정'} <b>${o.length}대</b> <span class="muted">(${escapeHTML([...new Set(o.map((d) => d.shipTo))].join(', '))})</span></div>` : ''; })() : ''}
@@ -1894,10 +1907,10 @@ function openContactEditor(id) {
       <button type="button" class="icon-btn" data-ct-close aria-label="닫기">✕</button>
     </div>
     <p class="ct-kind ${d.kind}">${k.icon} ${k.label} 거래처</p>
-    <label class="field"><span>${d.kind === 'production' ? '납품처 *' : '거래처 / 현장명 *'}</span><input name="company" required value="${escapeHTML(d.company)}" placeholder="예) 강남 OO빌딩, OO건설" /></label>
+    <label class="field"><span>${d.kind === 'production' ? '납품 회사명 *' : '거래처 / 현장명 *'}</span><input name="company" required value="${escapeHTML(d.company)}" placeholder="예) 강남 OO빌딩, OO건설" /></label>
     <div class="setting-row">
       <label class="field"><span>${d.kind === 'production' ? '납품처 담당자' : '현장 담당자'}</span><input name="manager" value="${escapeHTML(d.manager)}" placeholder="이름" /></label>
-      <label class="field"><span>연락처</span><input name="phone" type="tel" inputmode="tel" value="${escapeHTML(d.phone)}" placeholder="010-0000-0000" /></label>
+      <label class="field"><span>연락처</span><input name="phone" type="tel" inputmode="tel" value="${escapeHTML(d.phone)}" placeholder="전화번호" /></label>
     </div>
     <label class="field"><span>이메일</span><input name="email" type="email" inputmode="email" autocapitalize="off" spellcheck="false" value="${escapeHTML(d.email)}" placeholder="name@company.com" /></label>
     <label class="field"><span>주소</span><input name="address" value="${escapeHTML(d.address)}" placeholder="현장 / 회사 주소" /></label>
@@ -1932,7 +1945,7 @@ contactForm.addEventListener('submit', (ev) => {
     if (f.applyRelated?.checked && rel.length) {
       rel.forEach((s) => {
         s.manager = v.manager; s.phone = v.phone; s.email = v.email;
-        if (s.kind === 'production') s.address = v.company;
+        if (s.kind === 'production') s.bizName = v.company;
         else { s.name = v.company; if (v.address) s.address = v.address; }
         s.updatedAt = Date.now();
       });
@@ -2688,8 +2701,8 @@ function renderSiteForm(restored) {
 
     <div class="mgr-sec">👤 ${k.mgrSec}</div>
     <div class="setting-row">
-      <div class="field"><span class="field-head"><i>${k.mgrLabel}</i><button type="button" class="mini-btn" data-mgr-all>▾ 목록</button></span><input name="manager" value="${escapeHTML(d.manager)}" placeholder="이름 → 자동 입력" autocomplete="off" /></div>
-      <label class="field"><span>연락처</span><input name="phone" type="tel" inputmode="tel" value="${escapeHTML(d.phone)}" placeholder="010-0000-0000" autocomplete="off" /></label>
+      <div class="field"><span class="field-head"><i>${k.mgrLabel}</i><button type="button" class="mini-btn" data-mgr-all>▾ 목록</button></span><input name="manager" value="${escapeHTML(d.manager)}" placeholder="이름" autocomplete="off" /></div>
+      <label class="field"><span>연락처</span><input name="phone" type="tel" inputmode="tel" value="${escapeHTML(d.phone)}" placeholder="전화번호" autocomplete="off" /></label>
     </div>
     <label class="field"><span>이메일</span><input name="email" type="email" inputmode="email" value="${escapeHTML(d.email || '')}" placeholder="name@company.com" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
     <div class="suggest" data-suggest="manager"></div>
@@ -2699,8 +2712,14 @@ function renderSiteForm(restored) {
     <datalist id="dl-biz">${bizNameList().map((v) => `<option value="${escapeHTML(v)}">`).join('')}</datalist>` : ''}
     <div class="field"><span class="field-head"><i>${k.nameLabel} *</i>${d.kind === 'repair' ? '<button type="button" class="mini-btn" data-site-pick>▾ 기존 현장</button>' : ''}</span><input name="name" required value="${escapeHTML(d.name)}" placeholder="${k.namePh}" autocomplete="off" /><div class="site-pick" hidden></div></div>
     ${d.kind === 'repair' ? '<div class="suggest" data-suggest="name"></div>' : ''}
-    <label class="field"><span>${k.addrLabel}</span><input name="address" value="${escapeHTML(d.address)}" placeholder="${k.addrPh}" autocomplete="off" /></label>
-    ${d.kind === 'production' ? '<div class="suggest" data-suggest="address"></div>' : ''}
+    ${d.kind === 'production' ? `<fieldset class="card deliver-card">
+      <legend>🏢 납품처</legend>
+      <label class="field"><span>회사명</span><input name="bizName" list="dl-biz" value="${escapeHTML(d.bizName || '')}" placeholder="예) OO통신, OO건설" autocomplete="off" /></label>
+      <datalist id="dl-biz">${bizNameList().map((v) => `<option value="${escapeHTML(v)}">`).join('')}</datalist>
+      <div class="suggest" data-suggest="bizName"></div>
+      <label class="field"><span>${k.addrLabel}</span><input name="address" list="dl-prod-sites" value="${escapeHTML(d.address)}" placeholder="${k.addrPh}" autocomplete="off" /></label>
+      <datalist id="dl-prod-sites">${typeof allSites === 'function' ? [...allSites().values()].filter((s) => !s.bizOnly).map((s) => `<option value="${escapeHTML(s.name)}">`).join('') : ''}</datalist>
+    </fieldset>` : `<label class="field"><span>${k.addrLabel}</span><input name="address" value="${escapeHTML(d.address)}" placeholder="${k.addrPh}" autocomplete="off" /></label>`}
     ${d.kind === 'repair' ? `<label class="field"><span>🖥️ NVR FEN <small class="muted">(현장당 1개)</small></span><input name="nvrFen" class="mono" value="${escapeHTML(d.nvrFen || '')}" placeholder="NVR FEN 번호" autocapitalize="characters" spellcheck="false" autocomplete="off" /></label>` : ''}
 
     <fieldset class="card">
@@ -2766,15 +2785,15 @@ const CONTACT_FIELDS = ['manager', 'company', 'address', 'phone', 'email'];
 let suggestions = {};
 
 function isEmail(v) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v); }
-function contactCompanyOf(rec) { return ((rec.kind === 'production' ? rec.address : rec.name) || '').trim(); }
+function contactCompanyOf(rec) { return ((rec.kind === 'production' ? rec.bizName || rec.address : rec.name) || '').trim(); }
 function contactKey(company, manager) { return `${(company || '').trim().toLowerCase()}|${(manager || '').trim().toLowerCase()}`; }
 /** 폼 칸 → 거래처 항목 */
 function formMap(kind) {
   return kind === 'production'
-    ? { manager: 'manager', address: 'company', phone: 'phone', email: 'email' }
+    ? { manager: 'manager', bizName: 'company', phone: 'phone', email: 'email' }
     : { manager: 'manager', name: 'company', address: 'address', phone: 'phone', email: 'email' };
 }
-function suggestFields(kind) { return kind === 'production' ? ['manager', 'address'] : ['manager', 'name']; }
+function suggestFields(kind) { return kind === 'production' ? ['manager', 'bizName'] : ['manager', 'name']; }
 
 /** 이 거래처와 연결된 수리·생산 기록 */
 function relatedRecords(c, exceptId) {
@@ -2942,6 +2961,7 @@ function syncDraftFromForm() {
   Object.assign(siteDraft, {
     name: f.name.value.trim(), bizName: f.bizName ? f.bizName.value.trim() : (siteDraft.bizName || ''), address: f.address.value.trim(), nvrFen: f.nvrFen ? f.nvrFen.value.trim() : (siteDraft.nvrFen || ''), manager: f.manager.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(),
     startDate: f.startDate.value, endDate: f.endDate.value, memo: f.memo.value.trim(),
+    ...(siteDraft.kind === 'production' ? { prodSplit: 1 } : {}),
     ...(f.costFree ? { cost: f.costFree.checked ? '' : costItemsTotal(siteDraft.costItems) || '', costMode: 'excl', costFree: f.costFree.checked, costMemo: f.costMemo.value.trim() } : {}),
   });
   siteDraft.devices = readDevicesFromForm();
@@ -3456,7 +3476,7 @@ siteForm.addEventListener('click', (ev) => {
     if (!panel.hidden) {
       const dev = readDevicesFromForm()[Number(row.dataset.idx)];
       const prev = previousSiteOf(dev, siteDraft.id);
-      const cur = (siteDraft.kind === 'production' ? siteForm.address.value || siteForm.name.value : siteForm.name.value).trim();
+      const cur = (siteDraft.kind === 'production' ? siteForm.address.value || siteForm.bizName?.value || siteForm.name.value : siteForm.name.value).trim();
       const last = (dev.moves || []).at(-1);
       // 이 제품은 지금 이 현장(또는 마지막 이동지)에 있고, 다른 현장으로 옮기는 기록
       panel.querySelector('[data-mv=from]').value = last?.to || cur || prev?.name || '';
@@ -3470,7 +3490,7 @@ siteForm.addEventListener('click', (ev) => {
   if (mq) {
     syncDraftFromForm();
     const d = siteDraft.devices[Number(mq.dataset.moveQuick)];
-    const cur = (siteDraft.kind === 'production' ? siteDraft.address || siteDraft.name : siteDraft.name).trim();
+    const cur = (siteDraft.kind === 'production' ? prodSite(siteDraft) || siteDraft.name : siteDraft.name).trim();
     d.moves = [...(d.moves || []), { date: siteDraft.startDate || todayKey(), from: mq.dataset.from, to: cur, reason: '' }];
     rerenderDevices(false);
     toast(`🚚 ${mq.dataset.from} → ${cur} 이동 기록`, 2400);
@@ -3725,7 +3745,7 @@ function exportCSV() {
 function exportRecordsCSV(kind) {
   const k = KIND[kind];
   const isRep = kind === 'repair';
-  const head = [...(isRep ? ['회사명'] : []), k.nameLabel, k.addrLabel, k.mgrLabel, '연락처', '이메일', ...(isRep ? ['NVR FEN'] : []), k.startLabel, k.endLabel, '상태', '기간(일)', '총 대수', '제품번호', '제품명', '카메라 제조사', '카메라 IP', '카메라 S/N', '라우터 S/N'];
+  const head = [isRep ? '회사명' : '납품 회사명', k.nameLabel, k.addrLabel, k.mgrLabel, '연락처', '이메일', ...(isRep ? ['NVR FEN'] : []), k.startLabel, k.endLabel, '상태', '기간(일)', '총 대수', '제품번호', '제품명', '카메라 제조사', '카메라 IP', '카메라 S/N', '라우터 S/N'];
   if (!isRep) head.push('유심 번호');
   head.push('라우터 개통일', '무상 종료일', '무상/유상');
   if (isRep) head.push('수리 보증 종료일', '증상/수리 내용', '수리 불가', '불가 판정일', '불가 사유', '불가 제품 처리', '수리비 공급가액', '부가세', '수리비 합계', '비용 메모');
@@ -3734,7 +3754,7 @@ function exportRecordsCSV(kind) {
   const wLabel = { free: '무상', paid: '유상', none: '개통일 미입력' };
   sitesOfKind(kind).sort((a, b) => a.startDate.localeCompare(b.startDate)).forEach((s) => {
     const devs = siteDevices(s);
-    const base = [...(isRep ? [s.bizName || ''] : []), s.name, s.address, s.manager, s.phone, s.email || '', ...(isRep ? [s.nvrFen || ''] : []), s.startDate, s.endDate, k.status[siteStatus(s)], siteDays(s), devs.length];
+    const base = [s.bizName || '', s.name, s.address, s.manager, s.phone, s.email || '', ...(isRep ? [s.nvrFen || ''] : []), s.startDate, s.endDate, k.status[siteStatus(s)], siteDays(s), devs.length];
     if (!devs.length) rows.push([...base, ...Array(head.length - base.length - 1).fill(''), s.memo]);
     devs.forEach((d, i) => {
       const w = warrantyInfo(d, warrantyRef(s), s.id);
@@ -3842,7 +3862,7 @@ function applyBackup(mode) {
   if (mode === 'replace') {
     if (!confirm('지금 이 기기에 있는 기록을 모두 지우고 백업 내용으로 바꿀까요?\n되돌릴 수 없으니, 필요하면 먼저 지금 기록을 백업하세요.')) return;
     state.entries = { ...b.entries };
-    state.sites = [...b.sites];
+    state.sites = [...b.sites]; migrateProdBiz();
     state.contacts = [...b.contacts];
     if (b.settings) state.settings = { ...DEFAULT_SETTINGS, ...b.settings };
     if (b.field) state.field = b.field;
@@ -3870,7 +3890,7 @@ function applyBackup(mode) {
       const cur = byId.get(s.id);
       if (!cur || (s.updatedAt || 0) >= (cur.updatedAt || 0)) byId.set(s.id, s);
     });
-    state.sites = [...byId.values()];
+    state.sites = [...byId.values()]; migrateProdBiz();
     const cById = new Map(state.contacts.map((c) => [c.id, c]));
     b.contacts.forEach((c) => {
       const cur = cById.get(c.id);
@@ -4418,7 +4438,7 @@ function enhanceDate(inp) {
   const wrap = document.createElement('span');
   wrap.className = 'date-wrap';
   const txt = document.createElement('input');
-  Object.assign(txt, { type: 'text', inputMode: 'numeric', className: 'date-text', placeholder: '예) 260101', autocomplete: 'off', enterKeyHint: 'next' });
+  Object.assign(txt, { type: 'text', inputMode: 'numeric', className: 'date-text', placeholder: '260101', autocomplete: 'off', enterKeyHint: 'next' });
   txt.required = inp.required;
   inp.required = false;
   const btn = document.createElement('button');
@@ -4446,7 +4466,7 @@ function enhanceDate(inp) {
   let before = '';
   txt.addEventListener('focus', () => {
     before = inp.value;
-    txt.placeholder = before ? `${dotDate(before)} → 예) 260101` : '예) 260101';
+    txt.placeholder = before ? dotDate(before) : '260101';
     txt.value = '';
   });
   txt.addEventListener('input', () => {
@@ -4458,7 +4478,7 @@ function enhanceDate(inp) {
   });
   txt.addEventListener('blur', () => {
     const v = txt.value.trim();
-    txt.placeholder = '예) 260101';
+    txt.placeholder = '260101';
     if (!v) { txt.value = dotDate(inp.value); return; }
     const k = parseDateText(v);
     if (k) commit(k);
@@ -4546,6 +4566,7 @@ function enhanceDates(root = document) { root.querySelectorAll('input[type=date]
 new MutationObserver(() => enhanceDates()).observe(document.body, { childList: true, subtree: true });
 enhanceDates();
 
+migrateProdBiz();
 render();
 
 /* ---------- 안드로이드 뒤로가기: 창 닫기 → 이전 화면 → 홈 → (두 번 누르면) 종료 ---------- */

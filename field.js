@@ -38,7 +38,10 @@ function allSites() {
         if (d.shipTo) touch(d.shipTo, -2);
         (d.moves || []).forEach((mv) => { touch(mv.from, -2); touch(mv.to, -2); });
       });
-    } else if (r.address) touch(r.address, -2);
+    } else if (prodSite(r)) {
+      const s = touch(prodSite(r), -2);
+      if (s && r.bizName && !s.biz) s.biz = r.bizName.trim();
+    }
   });
   state.field.events.forEach((e) => { [e.site, e.from, e.to].forEach((n) => n && touch(n, -2)); });
   Object.entries(state.field.meta).forEach(([k, meta]) => {
@@ -181,7 +184,7 @@ function fieldUnits() {
       const k = unitKeyOf(d);
       if (!k) return;
       if (r.kind === 'production') {
-        if (r.address) push(k, { t: `${r.endDate || r.startDate}|${c}|5`, date: r.endDate || r.startDate, loc: siteKey(r.address), kind: 'prod', label: `생산 납품 · ${r.name}`, rec: r, dev: d });
+        if (prodSite(r)) push(k, { t: `${r.endDate || r.startDate}|${c}|5`, date: r.endDate || r.startDate, loc: siteKey(prodSite(r)), kind: 'prod', label: `생산 납품 · ${r.name}`, rec: r, dev: d });
         return;
       }
       const from = siteKey(r.name);
@@ -242,7 +245,7 @@ function renameSite(oldKey, newName) {
   state.sites.forEach((r) => {
     let changed = false;
     if (r.kind === 'repair' && siteKey(r.name) === oldKey) { r.name = newName; changed = true; }
-    if (r.kind === 'production' && siteKey(r.address) === oldKey) { r.address = newName; changed = true; }
+    if (r.kind === 'production' && siteKey(prodSite(r)) === oldKey) { if (r.address) r.address = newName; else r.bizName = newName; changed = true; }
     (r.devices || []).forEach((d) => {
       if (d.shipTo && siteKey(d.shipTo) === oldKey) { d.shipTo = newName; changed = true; }
       (d.moves || []).forEach((m) => { if (siteKey(m.from) === oldKey || siteKey(m.to) === oldKey) { m.from = fix(m.from); m.to = fix(m.to); changed = true; } });
@@ -390,16 +393,22 @@ fieldForm.addEventListener('submit', (ev) => {
 
 function openAddUnit(site) {
   const models = [...new Set(state.sites.flatMap((r) => (r.devices || []).map((d) => (d.model || '').trim())).filter(Boolean))];
+  const makers = [...new Set(state.sites.flatMap((r) => (r.devices || []).map((d) => (d.maker || '').trim())).filter(Boolean))];
   openFieldSheet(`＋ 현장 제품 추가`, `
     <p class="hint" style="margin:-6px 0 10px"><b>${escapeHTML(site.name)}</b>에서 확인한 제품을 적어요. 수리하지 않은 제품도 적어 두면 현장 대수에 들어가요.</p>
     <label class="field"><span>제품명(모델)</span><input name="model" list="dl-field-models" placeholder="예) C72" /></label>
     <datalist id="dl-field-models">${models.map((m) => `<option value="${escapeHTML(m)}">`).join('')}</datalist>
+    <div class="setting-row">
+      <label class="field"><span>🏭 카메라 제조사</span><input name="maker" list="dl-field-makers" placeholder="제조사" autocomplete="off" /></label>
+      <label class="field"><span>🌐 카메라 IP</span><input name="cameraIp" class="mono" inputmode="decimal" spellcheck="false" autocomplete="off" placeholder="192.168.0.10" /></label>
+    </div>
+    <datalist id="dl-field-makers">${makers.map((m) => `<option value="${escapeHTML(m)}">`).join('')}</datalist>
     <label class="field"><span class="field-head"><i>📷 카메라 S/N</i><button type="button" class="mini-btn qr-btn" data-field-qr="camera">▦ QR</button></span><input name="camera" class="mono" autocapitalize="characters" spellcheck="false" /></label>
     <label class="field"><span>📶 라우터 S/N</span><input name="router" class="mono" autocapitalize="characters" spellcheck="false" /></label>
     <label class="field"><span>📅 라우터 개통일 (모르면 비워 두세요)</span><input type="date" name="openDate" /></label>
     ${dateFieldHTML('확인한 날짜')}
     <label class="field"><span>메모 (선택)</span><input name="note" placeholder="예) 3층 복도, 점검 때 확인" /></label>`, (f) => {
-    const dev = { model: f.model.value.trim(), camera: normSerial(f.camera.value), router: normSerial(f.router.value), ...(f.openDate.value ? { openDate: f.openDate.value } : {}) };
+    const dev = { model: f.model.value.trim(), camera: normSerial(f.camera.value), router: normSerial(f.router.value), ...(f.maker.value.trim() ? { maker: f.maker.value.trim() } : {}), ...(f.cameraIp.value.trim() ? { cameraIp: f.cameraIp.value.trim() } : {}), ...(f.openDate.value ? { openDate: f.openDate.value } : {}) };
     if (!dev.camera && !dev.router) { alert('카메라나 라우터 시리얼 중 하나는 적어 주세요.'); f.camera.focus(); return false; }
     const rc = routerConflicts([dev], null);
     if (rc.length && !confirm(routerConflictText(rc, false))) return false;
@@ -522,7 +531,7 @@ function siteRefs(k) {
   const r = { recs: 0, prods: 0, ship: 0, moves: 0, events: [] };
   state.sites.forEach((x) => {
     if (x.kind === 'repair' && siteKey(x.name) === k) r.recs++;
-    if (x.kind === 'production' && siteKey(x.address) === k) r.prods++;
+    if (x.kind === 'production' && siteKey(prodSite(x)) === k) r.prods++;
     (x.devices || []).forEach((d) => {
       if (d.shipTo && siteKey(d.shipTo) === k) r.ship++;
       (d.moves || []).forEach((m) => { if (siteKey(m.from) === k || siteKey(m.to) === k) r.moves++; });
