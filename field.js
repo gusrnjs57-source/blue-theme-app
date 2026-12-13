@@ -283,13 +283,14 @@ function siteOptionsHTML(curKey, bizHint, selected = '') {
 function unitRowHTML(u, k, mode) {
   const l = unitLabel(u);
   const e = u.last;
+  const openDate = u.events.map((x) => x.dev?.openDate).filter(Boolean).at(-1);
   const where = mode === 'gone' ? (u.loc.startsWith('@') ? LOC_LABEL[u.loc] : (allSites().get(u.loc)?.name || u.loc)) : '';
   const how = mode === 'here' ? ({ out: '수리 후 출고', add: '현장에서 확인 (직접 등록)', move: '다른 현장에서 이동해 옴', prod: '생산 납품', seen: '입고 예정' }[e.kind] || '') : mode === 'company' ? (e.rec && siteStatus(e.rec) === 'hold' ? '💤 보류 (회사에 있음)' : '수리 중 (아직 출고 전)') : `→ ${where}`;
   return `<div class="unit-row ${mode}">
     <button type="button" class="unit-main" data-unit-trace="${escapeHTML(l.camera || l.router)}">
       <b>${escapeHTML(l.model)}</b>
       <span class="mono">${l.camera ? `📷 ${escapeHTML(l.camera)}` : ''}${l.router ? ` 📶 ${escapeHTML(l.router)}` : ''}</span>
-      <small>${escapeHTML(how)}${e.date ? ` · ${fmtYMD(e.date)}` : ' · 날짜 모름'}${e.ev?.note ? ` · ${escapeHTML(e.ev.note)}` : ''}</small>
+      <small>${escapeHTML(how)}${e.date ? ` · ${fmtYMD(e.date)}` : ' · 날짜 모름'}${e.ev?.note ? ` · ${escapeHTML(e.ev.note)}` : ''}${openDate ? ` · 개통 ${fmtYMD(openDate)}` : ''}</small>
     </button>
     ${mode === 'here' ? `<div class="unit-acts">
       <button type="button" class="act-btn" data-unit-move="${escapeHTML(u.key)}">🚚 이동</button>
@@ -395,9 +396,10 @@ function openAddUnit(site) {
     <datalist id="dl-field-models">${models.map((m) => `<option value="${escapeHTML(m)}">`).join('')}</datalist>
     <label class="field"><span class="field-head"><i>📷 카메라 S/N</i><button type="button" class="mini-btn qr-btn" data-field-qr="camera">▦ QR</button></span><input name="camera" class="mono" autocapitalize="characters" spellcheck="false" /></label>
     <label class="field"><span>📶 라우터 S/N</span><input name="router" class="mono" autocapitalize="characters" spellcheck="false" /></label>
+    <label class="field"><span>📅 라우터 개통일 (모르면 비워 두세요)</span><input type="date" name="openDate" /></label>
     ${dateFieldHTML('확인한 날짜')}
     <label class="field"><span>메모 (선택)</span><input name="note" placeholder="예) 3층 복도, 점검 때 확인" /></label>`, (f) => {
-    const dev = { model: f.model.value.trim(), camera: normSerial(f.camera.value), router: normSerial(f.router.value) };
+    const dev = { model: f.model.value.trim(), camera: normSerial(f.camera.value), router: normSerial(f.router.value), ...(f.openDate.value ? { openDate: f.openDate.value } : {}) };
     if (!dev.camera && !dev.router) { alert('카메라나 라우터 시리얼 중 하나는 적어 주세요.'); f.camera.focus(); return false; }
     const rc = routerConflicts([dev], null);
     if (rc.length && !confirm(routerConflictText(rc, false))) return false;

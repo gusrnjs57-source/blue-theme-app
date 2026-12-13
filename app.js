@@ -3053,16 +3053,22 @@ function rerenderDevices(focusLast) {
 function autofillFromSerial(row, value) {
   const hits = findSerial(value, siteDraft.id);
   setPrior(row, priorRecordsHTML(readDevicesFromForm()[Number(row.dataset.idx)], siteDraft.id, Number(row.dataset.idx)));
-  if (!hits.length || siteDraft.kind !== 'repair') return;
+  if (siteDraft.kind !== 'repair') return;
+  // 현장에서 직접 등록한 제품 (가장 최근)
+  const k = normSerial(value);
+  const fe = typeof state.field !== 'undefined' ? state.field.events.filter((e) => e.type === 'add' && e.dev && (normSerial(e.dev.camera) === k || normSerial(e.dev.router) === k)).sort((a, b) => (b.date || '').localeCompare(a.date || '') || b.createdAt - a.createdAt)[0] : null;
+  if (!hits.length && !fe) return;
   const best = hits.find((h) => !h.old) || hits[0];
-  let filled = 0;
+  let filled = 0, fromField = 0;
   INFO_FIELDS.forEach((f) => {
     const inp = row.querySelector(`[data-dev=${f}]`); // 수리에는 유심 칸이 없어서 건너뜀
-    if (inp && !inp.value && best.dev[f]) { inp.value = best.dev[f]; filled++; }
+    if (!inp || inp.value) return;
+    if (best?.dev[f]) { inp.value = best.dev[f]; filled++; }
+    else if (fe?.dev[f]) { inp.value = fe.dev[f]; filled++; fromField++; }
   });
   if (filled) {
     row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash');
-    toast(`${K(best.rec).label} 기록 '${best.rec.name}'에서 ${filled}개 항목을 불러왔어요`, 2600);
+    toast(best && filled > fromField ? `${K(best.rec).label} 기록 '${best.rec.name}'에서 ${filled}개 항목을 불러왔어요` : `현장 '${fe.site}'에서 적은 정보 ${filled}개를 불러왔어요`, 2600);
   }
   updateSiteDuration();
 }
