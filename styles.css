@@ -1358,3 +1358,15 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 
 .gs-sortbar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 8px 2px 2px; font-size: 0.82rem; color: var(--muted); font-weight: 700; }
 .gs-sortbar select { appearance: none; -webkit-appearance: none; border: 1px solid var(--line); background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%2364748b' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 10px center; border-radius: 10px; padding: 7px 30px 7px 12px; font: inherit; font-size: 0.85rem; color: var(--navy); font-weight: 700; }
+
+/* 이전 수리 이력 (같은 제품 재입고) */
+.prior-box { margin: 2px 0 6px; padding: 9px 10px; border-radius: 12px; background: #f3efff; border: 1px solid #ddd3ff; color: var(--ink); font-weight: 400; display: grid; gap: 6px; }
+.prior-box.later { background: #f6f7fb; border-color: var(--line); }
+.prior-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: #5b3fc4; font-size: 0.84rem; }
+.pr-row { display: grid; gap: 2px; text-align: left; width: 100%; background: #fff; border: 1px solid #e6defd; border-radius: 10px; padding: 7px 9px; font: inherit; color: inherit; cursor: pointer; min-width: 0; }
+.pr-row:active { background: #ece6ff; }
+.pr-date { font-weight: 800; font-size: 0.82rem; color: #5b3fc4; }
+.pr-site, .pr-sub { font-size: 0.78rem; color: var(--muted); overflow-wrap: anywhere; }
+.pr-note { font-size: 0.84rem; color: var(--ink); overflow-wrap: anywhere; }
+.site-line.re-in b { color: #5b3fc4; }
+.prior-head .link-btn { flex: none; white-space: nowrap; }

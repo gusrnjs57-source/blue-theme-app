@@ -472,15 +472,48 @@ function previousSiteOf(dev, excludeId) {
   }
   return null;
 }
+/** 같은 제품(시리얼)이 들어 있던 다른 수리 기록. before=true면 기준일 이전 것만 */
+function otherRepairsOf(dev, excludeId) {
+  const seen = new Map();
+  SERIAL_FIELDS.forEach((f) => findSerial(dev[f], excludeId).forEach((h) => { if (h.rec.kind === 'repair' && !seen.has(h.rec.id)) seen.set(h.rec.id, h); }));
+  return [...seen.values()].sort((a, b) => b.rec.startDate.localeCompare(a.rec.startDate) || (b.rec.createdAt || 0) - (a.rec.createdAt || 0));
+}
+const isBefore = (r, refKey, refCreated) => r.startDate < refKey || (r.startDate === refKey && (r.createdAt || 0) < (refCreated || Infinity));
+/** 이전 수리 한 건: 입고~출고, 수리 내용, 교체 부품, 판정, 수리비 */
+function priorRepairRowHTML(h, serial) {
+  const r = h.rec, d = h.dev;
+  const parts = (d.history || []).filter((x) => x.date >= r.startDate && (!r.endDate || x.date <= r.endDate)).map((x) => PART_LABEL[x.part]);
+  const cost = r.costFree ? '무상' : costOf(r) ? `수리비 ${won(costOf(r).total)}${siteDeviceCount(r) > 1 ? ` (${siteDeviceCount(r)}대 합계)` : ''}` : '';
+  return `<button type="button" class="pr-row" ${serial ? `data-trace="${escapeHTML(serial)}"` : 'disabled'}>
+    <span class="pr-date">${fmtYMD(r.startDate)}${r.endDate ? ` ~ ${fmtYMD(r.endDate)}` : ` · ${K(r).status[siteStatus(r)]}`}</span>
+    <span class="pr-site">🏗️ ${escapeHTML(r.name || '(현장 없음)')}</span>
+    ${d.note ? `<span class="pr-note">🛠️ ${escapeHTML(d.note)}</span>` : ''}
+    ${parts.length || d.failed || cost ? `<span class="pr-sub">${parts.length ? `🔁 ${[...new Set(parts)].join('·')} 교체 ` : ''}${d.failed ? '⛔ 수리 불가 ' : ''}${cost ? `💰 ${cost}` : ''}</span>` : ''}
+  </button>`;
+}
 function priorRecordsHTML(dev, excludeId, idx) {
   const seen = new Map();
   SERIAL_FIELDS.forEach((f) => findSerial(dev[f], excludeId).forEach((h) => seen.set(h.rec.id, h.rec)));
   if (!seen.size) return '';
-  const items = [...seen.values()].sort((a, b) => b.startDate.localeCompare(a.startDate))
+  const refKey = (siteEditor.open && siteForm.startDate?.value) || siteDraft?.startDate || todayKey();
+  const refCreated = siteDraft?.createdAt;
+  const reps = siteDraft?.kind === 'repair' ? otherRepairsOf(dev, excludeId) : [];
+  const before = reps.filter((h) => isBefore(h.rec, refKey, refCreated));
+  const after = reps.length - before.length;
+  const others = [...seen.values()].filter((r) => r.kind !== 'repair' || !reps.length).sort((a, b) => b.startDate.localeCompare(a.startDate))
     .map((r) => `${K(r).icon} ${escapeHTML(r.name)} (${fmtYMD(r.startDate)})`);
-  let html = `📜 이전 기록: ${items.slice(0, 4).join(' · ')}${items.length > 4 ? ` 외 ${items.length - 4}건` : ''}`;
   const serial = devSerials(dev)[0];
-  if (serial) html += ` <button type="button" class="link-btn" data-trace="${escapeHTML(serial)}">전체 이력</button>`;
+  const allBtn = serial ? ` <button type="button" class="link-btn" data-trace="${escapeHTML(serial)}">전체 이력</button>` : '';
+  let html = '';
+  if (before.length) {
+    html += `<div class="prior-box"><div class="prior-head"><b>🔁 전에 수리한 제품 · ${before.length}번</b>${allBtn}</div>
+      ${before.slice(0, 3).map((h) => priorRepairRowHTML(h, serial)).join('')}
+      ${before.length > 3 ? `<small class="muted">그 전에도 ${before.length - 3}번 더 있어요 (전체 이력에서 볼 수 있어요)</small>` : ''}
+      ${after ? `<small class="muted">이 기록 뒤에도 ${after}번 더 수리됐어요</small>` : ''}</div>`;
+  } else if (after) {
+    html += `<div class="prior-box later"><div class="prior-head"><b>📜 이 기록 뒤에 ${after}번 더 수리됐어요</b>${allBtn}</div></div>`;
+  }
+  if (others.length) html += `📜 ${reps.length ? '생산 기록' : '이전 기록'}: ${others.slice(0, 4).join(' · ')}${others.length > 4 ? ` 외 ${others.length - 4}건` : ''}${before.length || after ? '' : allBtn}`;
   // 다른 현장에서 쓰던 제품인지
   const cur = siteEditor.open && siteDraft ? (siteDraft.kind === 'production' ? siteForm.address?.value || siteForm.name?.value : siteForm.name?.value) || '' : '';
   const prev = previousSiteOf(dev, excludeId);
@@ -1747,6 +1780,7 @@ function renderRecords(kind) {
           ${s.nvrFen ? `<div class="site-line">🖥️ NVR FEN <span class="mono">${escapeHTML(s.nvrFen)}</span></div>` : ''}
           ${siteDeviceCount(s) ? `<div class="site-line">🛡️ 입고 시 ${warrantyCountsHTML(wc)}</div>` : ''}
           ${siteDevices(s).some((d) => (d.moves || []).length) ? `<div class="site-line">🚚 현장 이동 기록 <b>${siteDevices(s).filter((d) => (d.moves || []).length).length}대</b> <span class="muted">(${escapeHTML([...new Set(siteDevices(s).flatMap((d) => (d.moves || []).map((m) => m.from)).filter(Boolean))].slice(0, 2).join(', '))}에서)</span></div>` : ''}
+          ${s.kind === 'repair' ? (() => { const re = siteDevices(s).map((d) => otherRepairsOf(d, s.id).filter((h) => isBefore(h.rec, s.startDate, s.createdAt))).filter((x) => x.length); if (!re.length) return ''; const last = re.flat().sort((a, b) => b.rec.startDate.localeCompare(a.rec.startDate))[0]; return `<div class="site-line re-in">🔁 <b>다시 들어온 제품 ${re.length}대</b> <span class="muted">(전에 수리 ${re.reduce((a, x) => a + x.length, 0)}번 · 최근 ${fmtYMD(last.rec.startDate)}${!sameSite(last.rec.name, s.name) ? ` ${escapeHTML(last.rec.name)}` : ''})</span></div>`; })() : ''}
           ${s.kind === 'repair' && failSummary(siteDevices(s)) ? `<div class="site-line">${failSummary(siteDevices(s))}</div>` : ''}
           ${s.kind === 'repair' && s.endDate ? `<div class="site-line">${repairWarrantyHTML(s)}</div>` : ''}
           ${hits.map(({ i, d }) => `<div class="serial-hit">제품 ${i + 1} · ${escapeHTML(d.model || '-')} · 카메라 ${escapeHTML(d.camera || '-')} / 라우터 ${escapeHTML(d.router || '-')}${d.usim ? ` / 유심 ${escapeHTML(d.usim)}` : ''}${(d.history || []).length ? ` · 교체 ${(d.history || []).length}회` : ''}</div>`).join('')}
@@ -3063,6 +3097,7 @@ siteForm.addEventListener('input', (ev) => {
 });
 siteForm.addEventListener('change', (ev) => {
   if (suggestFields(siteDraft.kind).includes(ev.target.name)) autoFillContact(ev.target.name);
+  if (ev.target.name === 'startDate') refreshPriors();
   const f = ev.target.dataset.dev;
   if (SERIAL_FIELDS.includes(f) && ev.target.value.trim()) {
     autofillFromSerial(ev.target.closest('.device'), ev.target.value);
