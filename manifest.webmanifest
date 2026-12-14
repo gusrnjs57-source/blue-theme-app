@@ -33,6 +33,7 @@
     }
   ],
   "id": "./",
+  "launch_handler": { "client_mode": "navigate-existing" },
   "shortcuts": [
     {
       "name": "출근 기록",

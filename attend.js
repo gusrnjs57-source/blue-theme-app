@@ -99,6 +99,7 @@ function renderAttendCal() {
       <div class="ac-grid">${cells}</div>
       <p class="hint ac-legend"><i class="dot w"></i> 근무 <i class="dot l"></i> 연차·휴가 · 날짜를 누르면 시간을 넣고 고칠 수 있어요</p>
     </section>
+    ${autoClockHTML()}
     <section class="card">${topClockToggleHTML()}</section>`;
 }
 
@@ -122,7 +123,7 @@ function openAttDay(k, edit = '') {
     const end = e.end || (k === tKey ? '' : '');
     rows += `<button type="button" class="ac-seg" data-ac-edit="work"><span class="ic w">${ICON.work}</span>
       <span><b>${e.end ? rangeKo(e.start, end || e.end) : `${rangeKo(e.start)} - ${k === tKey ? '근무 중' : '퇴근 기록 없음'}`}</b>
-      <small>${e.end ? koDur(spanMin(e.start, e.end)) : koDur(wk)} · ${WORK_LABEL[e.type] || '출근'}</small></span></button>`;
+      <small>${e.end ? koDur(spanMin(e.start, e.end)) : koDur(wk)} · ${WORK_LABEL[e.type] || '출근'}${e.auto ? ` · 📲 ${AUTO_SRC[e.auto] || e.auto} 자동` : ''}</small></span></button>`;
   }
   if (isLeave(e)) {
     rows += `<button type="button" class="ac-seg" data-ac-edit="leave"><span class="ic l">${ICON.leave}</span>
@@ -338,3 +339,43 @@ viewEl.addEventListener('touchend', (ev) => {
     render();
   }
 }, { passive: true });
+
+/* ---------- 플렉스 알림 → 자동 출퇴근 안내 ---------- */
+function autoClockURL(act) {
+  return `${location.origin}${location.pathname}?action=${act}&src=flex&t=[hour]:[minute]`;
+}
+function autoClockHTML() {
+  const la = state.settings.lastAuto;
+  const last = la ? `마지막 자동 기록: ${fmtMD(la.k)} ${la.t} ${la.act === 'clock-in' ? '출근' : '퇴근'}` : '아직 자동으로 기록된 적이 없어요';
+  const step = (n, html) => `<li><b>${n}</b><div>${html}</div></li>`;
+  const url = (act, label) => `<div class="ac-url"><code>${escapeHTML(autoClockURL(act))}</code><button type="button" class="btn btn-ghost" data-ac-copy="${act}">${label} 주소 복사</button></div>`;
+  return `<section class="card ac-auto">
+    <details ${state.settings.autoGuideOpen ? 'open' : ''} data-ac-guide>
+      <summary><span>📲 플렉스 알림으로 자동 출퇴근</span><small class="${la ? 'ok' : 'muted'}">${last}</small></summary>
+      <p class="hint">휴대폰 알림창에 플렉스 출근·퇴근 알림이 오면 <b>MacroDroid</b>(무료 앱)가 업무일지를 열어서 그 시각으로 바로 기록해요. 처음에 한 번만 설정하면 돼요.</p>
+      <ol class="ac-steps">
+        ${step(1, '플레이스토어에서 <b>MacroDroid</b> 설치 → 처음 열 때 <b>알림 접근 권한</b> 허용')}
+        ${step(2, '<b>＋ 매크로 추가</b> → 이름: <b>출근</b><br>트리거 <b>＋</b> → 장치 이벤트 › <b>알림</b> › <b>알림 수신</b> → 앱 고르기: <b>flex</b> → 텍스트 일치: <b>포함</b> · <code>근무 기록을 시작했어요</code>')}
+        ${step(3, `액션 <b>＋</b> → 애플리케이션 › <b>웹사이트 열기</b> → 아래 출근 주소를 붙여넣기 → 열 앱: <b>업무일지</b> (물어보면 '항상')${url('clock-in', '출근')}`)}
+        ${step(4, '저장(✓). 같은 방법으로 매크로 하나 더 → 이름: <b>퇴근</b> · 텍스트: <code>근무를 종료했어요</code>')}
+        ${step(5, `액션에 퇴근 주소 붙여넣기${url('clock-out', '퇴근')}`)}
+        ${step(6, '휴대폰 설정 › 애플리케이션 › MacroDroid › 배터리 › <b>제한 없음</b> (안 하면 가끔 안 돌아가요)')}
+      </ol>
+      <p class="hint">• 주소 끝 <code>[hour]:[minute]</code>는 MacroDroid가 알림 온 시각으로 바꿔 줘요. 폰이 잠겨 있어 앱이 늦게 열려도 알림 시각으로 기록돼요.<br>
+      • 이미 출근 기록이 있으면 다시 찍지 않아요. 퇴근 알림이 또 오면 마지막 시각으로 바꿔요.<br>
+      • 자동으로 찍힌 날은 날짜를 눌렀을 때 <b>📲 플렉스 자동</b>이라고 보여요. 잘못 찍히면 그 자리에서 고치면 돼요.<br>
+      • MacroDroid에서 매크로를 눌러 <b>테스트 실행</b>을 하면 실제로 기록돼요. 시험한 뒤 달력에서 지워 주세요.</p>
+    </details>
+  </section>`;
+}
+viewEl.addEventListener('click', async (ev) => {
+  const c = ev.target.closest('[data-ac-copy]');
+  if (!c) return;
+  const u = autoClockURL(c.dataset.acCopy);
+  try { await navigator.clipboard.writeText(u); toast('주소를 복사했어요 · MacroDroid에 붙여넣기'); }
+  catch { prompt('이 주소를 길게 눌러 복사해 주세요', u); }
+});
+viewEl.addEventListener('toggle', (ev) => {
+  if (!ev.target.matches?.('[data-ac-guide]')) return;
+  state.settings.autoGuideOpen = ev.target.open; saveSettings();
+}, true);

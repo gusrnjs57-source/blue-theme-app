@@ -2191,15 +2191,13 @@ function renderSettings() {
  * 출퇴근
  * ========================================================= */
 function hasDrafts() { return draftCount() > 0; }
-function clockIn() {
-  const t = nowHM();
-  upsertEntry(todayKey(), { start: t, end: '' });
+function clockIn(t = nowHM(), extra = {}) {
+  upsertEntry(todayKey(), { start: t, end: '', ...extra });
   render();
   toast(`${t} 출근 기록 완료`);
 }
-function clockOut() {
-  const t = nowHM();
-  upsertEntry(todayKey(), { end: t });
+function clockOut(t = nowHM(), extra = {}) {
+  upsertEntry(todayKey(), { end: t, ...extra });
   render();
   toast(hasDrafts() ? `${t} 퇴근 기록 · 작성 중이던 내용은 임시 저장돼 있어요` : `${t} 퇴근 기록 · 수고했어요!`, 3000);
 }
@@ -4665,12 +4663,27 @@ document.addEventListener('pointerdown', (ev) => {
 if (!history.state?.backGuard) pushBackGuard(false);
 
 /* ---------- 앱 아이콘 꾹 누르기 메뉴 (안드로이드 바로가기: manifest shortcuts) ---------- */
+/** 자동화 앱이 넘겨준 시각(t). 12시간제로 와도 지금보다 0~12시간 전인 쪽으로 맞추고, 이상하면 지금 시각 */
+function launchTime(raw) {
+  const m = /^(\d{1,2})[:.](\d{1,2})$/.exec(String(raw || '').trim());
+  const now = toMin(nowHM());
+  if (!m || +m[1] > 23 || +m[2] > 59) return nowHM();
+  const t = +m[1] * 60 + +m[2];
+  const cands = [t, ...(t < 720 ? [t + 720] : [])].filter((c) => now - c >= 0 && now - c <= 720);
+  if (!cands.length) return nowHM();
+  const c = Math.max(...cands);
+  return `${pad(Math.floor(c / 60))}:${pad(c % 60)}`;
+}
+const AUTO_SRC = { flex: '플렉스' };
 function runLaunchAction() {
-  const act = new URLSearchParams(location.search).get('action');
+  const q = new URLSearchParams(location.search);
+  const act = q.get('action');
   if (!act) return;
   history.replaceState(history.state, '', location.pathname); // 새로고침해도 다시 기록되지 않게
   const k = todayKey();
   const e = state.entries[k];
+  const src = q.get('src');
+  if (src && (act === 'clock-in' || act === 'clock-out')) { autoClock(act, launchTime(q.get('t')), src); return; }
   if (act === 'clock-in') {
     go('attend');
     if (e?.start) { toast(e.end ? `오늘은 이미 ${e.start} ~ ${e.end} 기록이 있어요` : `이미 ${e.start}에 출근했어요`, 3000); return; }
@@ -4685,7 +4698,34 @@ function runLaunchAction() {
   } else if (act === 'new-repair') openRecordEditor(null, 'repair');
   else if (act === 'write-today') openEditor(k);
 }
-runLaunchAction();
+/** 플렉스 알림 → 자동화 앱(MacroDroid)이 열어 줄 때: 묻지 않고 기록 */
+function autoClock(act, t, src) {
+  const k = todayKey();
+  const e = state.entries[k];
+  const name = AUTO_SRC[src] || src;
+  go('attend');
+  state.settings.lastAuto = { act, t, k, src, at: Date.now() };
+  saveSettings();
+  if (act === 'clock-in') {
+    if (e?.start) { toast(`📲 ${name} 출근 알림 · 이미 ${e.start}에 출근 기록이 있어요`, 3500); return; }
+    clockIn(t, { auto: src });
+    toast(`📲 ${name} 알림으로 ${t} 출근 기록`, 3500);
+  } else {
+    if (!e?.start) {
+      upsertEntry(k, { end: t, auto: src });
+      render();
+      if (typeof openAttDay === 'function') openAttDay(k, 'work');
+      toast(`📲 ${t} 퇴근 기록 · 출근 기록이 없어서 출근 시간을 넣어 주세요`, 4000);
+      return;
+    }
+    const before = e.end;
+    clockOut(t, { auto: src });
+    toast(before ? `📲 ${name} 알림 · 퇴근 시간을 ${before} → ${t}로 바꿨어요` : `📲 ${name} 알림으로 ${t} 퇴근 기록 · 수고했어요!`, 3500);
+  }
+  navigator.vibrate?.(60);
+}
+// 다른 스크립트(attend.js 등)까지 다 읽은 뒤에 실행
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', runLaunchAction); else runLaunchAction();
 
 /* ---------- service worker ---------- */
 // 새 버전이 올라오면 자동으로 받아서 새로고침 (앱을 껐다 켤 필요 없음)
