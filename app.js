@@ -52,7 +52,7 @@ const KIND = {
   },
 };
 
-const DEFAULT_SETTINGS = { start: '09:00', end: '18:00', breakMin: 60, dailyTarget: 8, calMode: 'summary', warrantyMonths: 12, repairWarrantyMonths: 1 };
+const DEFAULT_SETTINGS = { start: '09:00', end: '18:00', breakMin: 60, dailyTarget: 8, breakStart: '12:00', calMode: 'summary', warrantyMonths: 12, repairWarrantyMonths: 1 };
 
 /* ---------- storage ---------- */
 function loadJSON(key, fallback) {
@@ -132,8 +132,14 @@ function workedMinutes(e) {
   const s = toMin(e.start), en = toMin(e.end);
   if (s == null || en == null) return 0;
   let diff = en - s;
+  let brk = Number(e.breakMin) || 0;
   if (diff < 0) diff += 24 * 60;
-  return Math.max(0, diff - (Number(e.breakMin) || 0));
+  else if (e.breakStart && brk) {
+    // 휴게 시작 시간이 있으면 근무 시간과 겹치는 만큼만 뺌 (반차·지금 근무 중일 때 정확하게)
+    const bs = toMin(e.breakStart);
+    brk = Math.max(0, Math.min(en, bs + brk) - Math.max(s, bs));
+  }
+  return Math.max(0, diff - brk);
 }
 
 function fmtLong(min) { const h = Math.floor(min / 60), m = min % 60; return m ? `${h}시간 ${m}분` : `${h}시간`; }
@@ -162,7 +168,7 @@ function toast(msg, ms = 2000) {
  * 업무일지 (entries)
  * ========================================================= */
 function upsertEntry(key, patch) {
-  const prev = state.entries[key] || { date: key, start: '', end: '', breakMin: state.settings.breakMin, type: 'work', siteIds: [], done: '', plan: '', note: '' };
+  const prev = state.entries[key] || { date: key, start: '', end: '', breakMin: state.settings.breakMin, breakStart: state.settings.breakStart || '', type: 'work', siteIds: [], done: '', plan: '', note: '' };
   state.entries[key] = { ...prev, ...patch, date: key, updatedAt: Date.now() };
   saveEntries();
 }
@@ -1088,7 +1094,13 @@ function renderHome() {
 
 /* ---------- 출퇴근 ---------- */
 const ATT_RANGES = [{ days: 7, label: '1주' }, { days: 14, label: '2주' }, { days: 30, label: '1달' }, { days: 90, label: '3달' }];
+function attViewSeg(cur) {
+  return `<div class="seg seg-sm att-view">
+    <button type="button" class="seg-btn ${cur === 'cal' ? 'on' : ''}" data-att-view="cal">📅 달력</button>
+    <button type="button" class="seg-btn ${cur === 'list' ? 'on' : ''}" data-att-view="list">📋 목록</button></div>`;
+}
 function renderAttend() {
+  if (state.settings.attView !== 'list' && typeof renderAttendCal === 'function') { renderAttendCal(); return; }
   const k = todayKey();
   const range = ATT_RANGES.some((r) => r.days === state.settings.attRange) ? state.settings.attRange : 7;
   const days = [];
@@ -1111,6 +1123,7 @@ function renderAttend() {
   }).join('');
   viewEl.innerHTML = `
     ${todayCardHTML()}
+    ${attViewSeg('list')}
     <section class="card">
       <div class="att-head">
         <h3>출퇴근 기록</h3>
@@ -1246,7 +1259,7 @@ function renderCalendar() {
       <div class="cal-grid ${state.monthDir ? 'slide-' + state.monthDir : ''}">${cells}</div>
       <div class="cal-foot">
         <p class="hint">날짜를 누르면 근무 기록, 입고·출고 목록을 보고 <b>연차·공휴일</b>도 등록할 수 있어요.</p>
-        <button type="button" class="chip" data-go="calset">🌴 연차 · 🎨 색 · 공휴일</button>
+        <div class="chip-row"><button type="button" class="chip" data-go="attend">⏰ 출퇴근 달력</button><button type="button" class="chip" data-go="calset">🌴 연차 · 🎨 색 · 공휴일</button></div>
       </div>
     </section>
     <section class="card">
@@ -2160,6 +2173,7 @@ function renderSettings() {
           <label class="field"><span>퇴근</span><input type="time" name="end" value="${st.end}" /></label>
         </div>
         <div class="setting-row">
+          <label class="field"><span>점심 시작</span><input type="time" name="breakStart" value="${st.breakStart || ''}" /></label>
           <label class="field"><span>휴게시간 (분)</span><input type="number" name="breakMin" min="0" step="5" value="${st.breakMin}" /></label>
           <label class="field"><span>하루 목표 (시간)</span><input type="number" name="dailyTarget" min="1" max="24" step="0.5" value="${st.dailyTarget}" /></label>
         </div>
@@ -2258,7 +2272,7 @@ function closeEditor() {
   if (state.view === 'home') render();
 }
 function updatePreview() {
-  const min = workedMinutes({ start: form.start.value, end: form.end.value, breakMin: form.breakMin.value });
+  const min = workedMinutes({ start: form.start.value, end: form.end.value, breakMin: form.breakMin.value, breakStart: state.entries[editingKey]?.breakStart ?? state.settings.breakStart });
   document.getElementById('workedPreview').textContent = `근무 ${fmtLong(min)}`;
 }
 
@@ -3960,6 +3974,8 @@ viewEl.addEventListener('click', (ev) => {
     toast(on ? `'${s.name}' 수리 시작` : `'${s.name}' 수리 대기로 바꿨어요`);
     return;
   }
+  const av = ev.target.closest('[data-att-view]');
+  if (av) { state.settings.attView = av.dataset.attView; saveSettings(); render(); return; }
   const ar = ev.target.closest('[data-att-range]');
   if (ar) { state.settings.attRange = Number(ar.dataset.attRange); saveSettings(); render(); return; }
   const ae = ev.target.closest('[data-att-edit]');
@@ -4186,6 +4202,7 @@ viewEl.addEventListener('submit', (ev) => {
     start: f.start.value || DEFAULT_SETTINGS.start,
     end: f.end.value || DEFAULT_SETTINGS.end,
     breakMin: Number(f.breakMin.value) || 0,
+    breakStart: f.breakStart.value,
     dailyTarget: Number(f.dailyTarget.value) || DEFAULT_SETTINGS.dailyTarget,
     warrantyMonths: Math.max(1, Number(f.warrantyMonths.value) || DEFAULT_SETTINGS.warrantyMonths),
     repairWarrantyMonths: Math.max(1, Number(f.repairWarrantyMonths.value) || DEFAULT_SETTINGS.repairWarrantyMonths),
@@ -4371,7 +4388,7 @@ siteForm.addEventListener('click', (ev) => {
   if (inp) openQR(inp);
 });
 
-function anyDialogOpen() { return (typeof quoteSheet !== 'undefined' && quoteSheet.open) || (typeof fieldSheet !== 'undefined' && fieldSheet.open) || qrSheet.open || drawer.open || notiSheet.open || datePicker.open || traceSheet.open || editor.open || siteEditor.open || daySheet.open || backupSheet.open || contactSheet.open; }
+function anyDialogOpen() { return (typeof quoteSheet !== 'undefined' && quoteSheet.open) || (typeof fieldSheet !== 'undefined' && fieldSheet.open) || qrSheet.open || drawer.open || notiSheet.open || datePicker.open || traceSheet.open || editor.open || siteEditor.open || daySheet.open || backupSheet.open || contactSheet.open || (typeof attSheet !== 'undefined' && attSheet.open); }
 
 // 근무 중일 때 홈의 경과 시간 갱신
 setInterval(() => {

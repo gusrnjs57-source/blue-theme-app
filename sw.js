@@ -1,10 +1,11 @@
 // 앱 파일을 바꾼 뒤에는 이 버전을 올려야 사용자 기기에 새 버전이 반영됩니다.
-const CACHE = 'worklog-v70';
+const CACHE = 'worklog-v71';
 const ASSETS = [
   './',
   'index.html',
   'styles.css',
   'app.js',
+  'attend.js',
   'field.js',
   'quote.js',
   'manifest.webmanifest',
