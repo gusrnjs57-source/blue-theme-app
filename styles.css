@@ -1537,3 +1537,4 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .home-month { width: 100%; text-align: left; font: inherit; color: inherit; border: 0; }
 .setting-link { display: flex; width: 100%; align-items: center; justify-content: space-between; border: 0; font: inherit; color: inherit; text-align: left; }
 .setting-link span { display: flex; flex-direction: column; gap: 2px; } .setting-link b { color: var(--navy); } .setting-link small { color: var(--muted); } .setting-link i { font-style: normal; font-size: 1.4rem; color: var(--muted); }
+.ac-seg.warn b { color: var(--danger); }
