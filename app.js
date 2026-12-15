@@ -954,7 +954,10 @@ function draftCount() { return loadRecDrafts().length + wipEntries().length; }
   if (!dr) return;
   if (dr.key && dr.values) {
     const v = dr.values;
-    state.entries[dr.key] = { ...(state.entries[dr.key] || { date: dr.key, siteIds: [] }), start: v.start, end: v.end, breakMin: Number(v.breakMin) || 0, type: v.type || 'work',
+    const cur = state.entries[dr.key];
+    // 출퇴근 시간은 옮기지 않음 (임시저장 안의 시간은 기본 근무시간이 채워진 것일 수 있어서). 지난 날이고 출근 기록이 없을 때만
+    const times = !cur?.start && dr.key < todayKey() ? { start: v.start, end: v.end, breakMin: Number(v.breakMin) || 0 } : {};
+    state.entries[dr.key] = { ...(cur || { date: dr.key, siteIds: [], start: '', end: '' }), ...times,
       done: v.done || '', plan: v.plan || '', note: v.note || '', siteIds: v.siteIds || [], date: dr.key, wip: true, updatedAt: dr.savedAt || Date.now() };
     saveEntries();
   }
@@ -2194,6 +2197,7 @@ function renderSettings() {
         </div>
         <p class="hint" style="margin:0 0 12px">수리 입고 시 ① 개통일 + ${st.warrantyMonths}개월 이내이거나 ② 이전 수리 출고일 + ${st.repairWarrantyMonths}개월 이내에 다시 들어오면 무상으로 표시해요.</p>
         <h3>기본 근무시간</h3>
+        <p class="hint" style="margin:0 0 10px">지난 날짜 일지를 새로 쓸 때 미리 채워 넣는 시간이에요. 오늘 출근·퇴근은 여기 시간으로 찍히지 않고 <b>출근·퇴근 버튼이나 플렉스 알림</b>으로만 찍혀요.</p>
         ${topClockToggleHTML()}
         <div class="setting-row">
           <label class="field"><span>출근</span><input type="time" name="start" value="${st.start}" /></label>

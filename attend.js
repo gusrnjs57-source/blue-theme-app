@@ -183,7 +183,7 @@ function attEditHTML(kind, e, k) {
     let st = e?.start || s.start, en = e?.end ?? (k === todayKey() ? '' : s.end);
     if (!e?.start && isLeave(e) && e.leaveStart && e.leaveEnd) {
       // 반차: 연차 시간 앞이나 뒤로 근무 시간을 제안
-      if (toMin(e.leaveStart) <= toMin(s.start) + 30) { st = e.leaveEnd; en = s.end; } else { st = s.start; en = e.leaveStart; }
+      if (toMin(e.leaveStart) <= toMin(s.start) + 30) { st = e.leaveEnd; en = k === todayKey() ? '' : s.end; } else { st = s.start; en = e.leaveStart; }
     }
     return `<div class="ac-card ac-edit"><h4>${ICON.work} 근무</h4>
       ${isLeave(e) ? '' : `<div class="chip-row">${WORK_TYPES.map((t) => `<button type="button" class="chip ${t === type ? 'on' : ''}" data-ac-wtype="${t}">${WORK_LABEL[t]}</button>`).join('')}</div>`}
