@@ -1492,3 +1492,24 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .pp-head b { color: #92400e; font-size: .9rem; }
 .prev-plan p { margin: 6px 0 0; white-space: pre-wrap; font-size: .92rem; line-height: 1.5; color: var(--ink); }
 .prev-plan .chip[disabled] { opacity: .7; }
+
+/* 업무일지 작성 중 / 완료 */
+.entry-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #fff8e1; border: 1px solid #fde68a; color: #92400e; font-weight: 700; font-size: .88rem; border-radius: 12px; padding: 8px 12px; margin-bottom: 10px; }
+.entry-status.done { background: #ecfdf5; border-color: #a7f3d0; color: #047857; }
+.pill-wrap { display: inline-flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.pill.wip { background: #fff3c4; color: #92400e; }
+.cal-day { position: relative; }
+.wip-mark { position: absolute; top: 2px; right: 3px; font-size: .62rem; line-height: 1; }
+
+/* 잔업 */
+.ac-ot { display: flex; align-items: center; gap: 14px; width: 100%; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; padding: 12px 18px; font: inherit; color: inherit; }
+.ac-ot .box { width: 26px; height: 26px; margin: 0 4px; border-radius: 8px; border: 2px solid #c4b5fd; display: grid; place-items: center; color: #fff; font-weight: 900; flex: none; }
+.ac-ot.on .box { background: #7c3aed; border-color: #7c3aed; }
+.ac-ot > span:last-child { display: flex; flex-direction: column; gap: 2px; }
+.ac-ot b { color: var(--navy); } .ac-ot small { color: var(--muted); font-weight: 700; font-size: .84rem; }
+.ac-ot.on b { color: #6d28d9; }
+.ac-day .otm { font-size: .62rem; font-weight: 800; color: #7c3aed; white-space: nowrap; }
+.ot-row small { color: var(--muted); font-weight: 500; }
+.ot-row > span { display: flex; flex-direction: column; gap: 2px; }
+.ot-row b { color: var(--navy); }
+.ot-row small { font-size: .8rem; }

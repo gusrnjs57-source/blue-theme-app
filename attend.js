@@ -19,11 +19,13 @@ function leaveMinutes(e) {
   return LEAVE_DAYS[e.type] === 0.5 ? Math.round(full / 2) : full;
 }
 /** 오늘 근무 중이면 지금까지 */
+function liveEntry(e, k) { return e?.start && !e.end && k === todayKey() ? { ...e, end: nowHM() } : e; }
 function liveWorked(e, k) {
   if (!e?.start) return 0;
-  if (!e.end) return k === todayKey() ? workedMinutes({ ...e, end: nowHM() }) : 0;
+  if (!e.end) return k === todayKey() ? workedMinutes(liveEntry(e, k)) : 0;
   return workedMinutes(e);
 }
+function liveOver(e, k) { return e?.start && (e.end || k === todayKey()) ? overtimeMinutes(liveEntry(e, k)) : 0; }
 function dayCredit(e, k) { return liveWorked(e, k) + leaveMinutes(e); }
 
 function koDur(min) {
@@ -76,8 +78,9 @@ function renderAttendCal() {
       const open = e?.start && !e?.end;
       const dots = (e?.start ? `<i class="dot w${open ? ' open' : ''}"></i>` : '') + (isLeave(e) ? '<i class="dot l"></i>' : '');
       const label = open && k === tKey ? '근무중' : cr ? cellDur(cr) : open ? '퇴근?' : '';
+      const ot = e?.ot && liveOver(e, k) ? `<span class="otm">잔업 +${cellDur(liveOver(e, k)).replace('시간', 'h')}</span>` : '';
       row += `<button type="button" class="${cls.join(' ')}" data-ac-day="${k}" aria-label="${fmtDateKo(k)}${cr ? ' ' + koDur(cr) : ''}">
-        <span class="n">${d.getDate()}</span><span class="dots">${dots}</span><span class="h${open && k !== tKey ? ' warn' : ''}">${label}</span></button>`;
+        <span class="n">${d.getDate()}</span><span class="dots">${dots}</span><span class="h${open && k !== tKey ? ' warn' : ''}">${label}</span>${ot}</button>`;
     }
     cells += `<div class="ac-week">${row}</div>`;
   }
@@ -129,6 +132,11 @@ function openAttDay(k, edit = '') {
     rows += `<button type="button" class="ac-seg" data-ac-edit="leave"><span class="ic l">${ICON.leave}</span>
       <span><b>${e.leaveStart && e.leaveEnd ? rangeKo(e.leaveStart, e.leaveEnd) : '하루 종일'}</b>
       <small>${koDur(leaveMinutes(e))} · ${TYPE_LABEL[e.type]}</small></span></button>`;
+  }
+  if (e?.start) {
+    const over = liveOver(e, k);
+    rows += `<button type="button" class="ac-ot ${e.ot ? 'on' : ''}" data-ac-ot><span class="box">${e.ot ? '✓' : ''}</span>
+      <span><b>🌙 잔업${e.ot ? '했어요' : ''}</b><small>${e.ot ? (over ? `잔업 ${koDur(over)} · 근무에 포함돼요` : '아직 8시간을 안 넘었어요') : over ? `8시간 넘게 일했어요 · 체크하면 +${koDur(over)}` : '체크 안 하면 8시간까지만 근무로 쳐요'}</small></span></button>`;
   }
   const brkMin = Number(e?.breakMin) || 0;
   const brkTxt = e?.start ? (e.breakStart && brkMin ? rangeKo(e.breakStart, addMinHM(e.breakStart, brkMin)) : brkMin ? `휴게 ${koDur(brkMin)}` : '휴게 없음') : '';
@@ -258,6 +266,12 @@ attSheet.addEventListener('click', (ev) => {
     const [a, b] = leaveDefault(lt.dataset.acLtype);
     document.getElementById('acLStart').value = a; document.getElementById('acLEnd').value = b;
     updateAttPrev();
+    return;
+  }
+  if (ev.target.closest('[data-ac-ot]')) {
+    const on = !state.entries[k]?.ot;
+    upsertEntry(k, { ot: on });
+    afterAttChange(k, on ? '🌙 잔업 체크 · 실제 일한 시간으로 계산해요' : '잔업 해제 · 8시간까지만 근무로 쳐요');
     return;
   }
   const nw = ev.target.closest('[data-ac-now]');

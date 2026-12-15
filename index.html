@@ -119,6 +119,7 @@
             <option value="leave">휴가</option>
           </select>
         </label>
+        <label class="check-row ot-row"><input type="checkbox" name="ot" /> <span><b>🌙 잔업했어요</b><small>체크 안 하면 하루 8시간까지만 근무로 쳐요</small></span></label>
         <p class="worked" id="workedPreview">근무 0시간 0분</p>
       </fieldset>
 
@@ -136,10 +137,10 @@
         <textarea name="note" rows="2"></textarea>
       </label>
 
-      <p class="hint autosave-hint">✍️ 입력하는 내용은 자동으로 임시 저장돼요.</p>
+      <p class="hint autosave-hint">✍️ 쓰는 대로 이 날 일지에 바로 저장돼요. 다 쓰면 <b>작성 완료</b>를 눌러 주세요.</p>
       <div class="sheet-actions">
         <button type="button" class="btn btn-danger" id="editorDelete">삭제</button>
-        <button type="submit" class="btn btn-primary">저장</button>
+        <button type="submit" class="btn btn-primary">작성 완료</button>
       </div>
     </form>
   </dialog>

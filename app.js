@@ -127,7 +127,19 @@ function daysBetween(a, b) {
 function maxKey(a, b) { return a > b ? a : b; }
 
 /** 근무 분 계산. 퇴근이 출근보다 이르면 자정을 넘긴 것으로 처리. */
+/** 잔업 체크를 안 한 날은 하루 기준(설정 › 하루 목표, 반차·연차 시간은 빼고)까지만 근무로 계산 */
+function workCap(e) {
+  const t = Math.round((Number(state.settings.dailyTarget) || 8) * 60);
+  const lv = typeof leaveMinutes === 'function' ? leaveMinutes(e) : 0;
+  return Math.max(0, t - lv);
+}
 function workedMinutes(e) {
+  const raw = rawWorkedMinutes(e);
+  return e && !e.ot ? Math.min(raw, workCap(e)) : raw;
+}
+/** 하루 기준을 넘긴 시간 (잔업 체크 여부와 상관없이) */
+function overtimeMinutes(e) { return e ? Math.max(0, rawWorkedMinutes(e) - workCap(e)) : 0; }
+function rawWorkedMinutes(e) {
   if (!e) return 0;
   const s = toMin(e.start), en = toMin(e.end);
   if (s == null || en == null) return 0;
@@ -621,8 +633,7 @@ function notifications() {
   const out = [];
   const ns = notiState();
   // 임시저장글
-  const ed = entryDraft();
-  if (ed) out.push({ id: 'entry', icon: '📒', title: `${fmtDateKo(ed.key)} 일지 작성 중`, sub: `임시 저장됨 · ${timeAgo(ed.savedAt)}`, action: 'resume-entry', btn: '이어서' });
+  wipEntries().slice(0, 3).forEach((e) => out.push({ id: 'entry-' + e.date, icon: '✏️', title: `${fmtDateKo(e.date)} 일지 작성 중`, sub: `저장돼 있어요 · ${timeAgo(e.updatedAt || Date.now())} · 다 쓰면 작성 완료`, action: 'entry:' + e.date, btn: '이어 쓰기' }));
   loadRecDrafts().forEach((x) => {
     const k = KIND[x.draft.kind || 'repair'];
     out.push({ id: x.did, icon: '📝', title: `${k.icon} ${x.draft.name || '(이름 없음)'} 작성 중`, sub: `${k.label} 임시저장 · 제품 ${(x.draft.devices || []).filter(deviceFilled).length}대 · ${timeAgo(x.savedAt)}`, draft: x.did, btn: '이어서' });
@@ -721,7 +732,7 @@ notiSheet.addEventListener('click', (ev) => {
   if (a) {
     notiSheet.close();
     if (a.dataset.notiAction === 'go-backup') go('settings');
-    else if (a.dataset.notiAction === 'resume-entry') { const ed = entryDraft(); if (ed) openEditor(ed.key); }
+    else if (a.dataset.notiAction.startsWith('entry:')) openEditor(a.dataset.notiAction.slice(6));
     else if (a.dataset.notiAction.startsWith('rec:')) openCostOf(a.dataset.notiAction.slice(4));
     else if (a.dataset.notiAction.startsWith('site:')) openSite(a.dataset.notiAction.slice(5));
   }
@@ -763,7 +774,7 @@ const DRAWER_GROUPS = () => {
     ]],
     ['기록', [
       ['noti', '🔔', '알림', notiN ? `확인할 알림 ${notiN}건` : '새 알림 없음', notiN],
-      ['drafts', '📝', '임시저장글', `수리 ${repD} · 생산 ${proD}${entryDraft() ? ' · 일지 1' : ''}`, draftCount()],
+      ['drafts', '📝', '임시저장글', `수리 ${repD} · 생산 ${proD}${wipEntries().length ? ` · 작성 중 일지 ${wipEntries().length}` : ''}`, draftCount()],
       ['logs', '📒', '업무일지 목록', '날짜별 일지 · 검색'],
       ['trace', '🔎', '통합 검색', '시리얼·현장·회사·담당자·연락처·일지'],
     ]],
@@ -934,8 +945,21 @@ function upsertRecDraft(did, draft) {
   list.unshift({ did, savedAt: Date.now(), draft });
   storeRecDrafts(list);
 }
-function entryDraft() { const ed = loadJSON(DRAFT_ENTRY_KEY, null); return ed?.key ? ed : null; }
-function draftCount() { return loadRecDrafts().length + (entryDraft() ? 1 : 0); }
+function entryDraft() { return null; } // 업무일지는 이제 바로 저장 (작성 중 표시) — 예전 임시저장은 아래에서 옮김
+/** 작성 중인 업무일지 (작성 완료를 아직 안 누른 날) */
+function wipEntries() { return Object.values(state.entries).filter((e) => e.wip).sort((a, b) => b.date.localeCompare(a.date)); }
+function draftCount() { return loadRecDrafts().length + wipEntries().length; }
+(function migrateEntryDraft() {
+  const dr = loadJSON(DRAFT_ENTRY_KEY, null);
+  if (!dr) return;
+  if (dr.key && dr.values) {
+    const v = dr.values;
+    state.entries[dr.key] = { ...(state.entries[dr.key] || { date: dr.key, siteIds: [] }), start: v.start, end: v.end, breakMin: Number(v.breakMin) || 0, type: v.type || 'work',
+      done: v.done || '', plan: v.plan || '', note: v.note || '', siteIds: v.siteIds || [], date: dr.key, wip: true, updatedAt: dr.savedAt || Date.now() };
+    saveEntries();
+  }
+  localStorage.removeItem(DRAFT_ENTRY_KEY);
+})();
 
 function recDraftRowHTML(x, withDelete) {
   const d = x.draft;
@@ -951,22 +975,23 @@ function recDraftRowHTML(x, withDelete) {
     </div>
   </div>`;
 }
-function entryDraftRowHTML(ed, withDelete) {
+function entryDraftRowHTML(e) {
+  const body = (e.done || e.plan || e.note || '').replace(/\s+/g, ' ').slice(0, 40);
   return `<div class="draft-row">
-    <div><b>📒 ${fmtDateKo(ed.key)} 일지</b><span>${timeAgo(ed.savedAt)}</span></div>
+    <div><b>✏️ ${fmtDateKo(e.date)} 일지</b><span>${escapeHTML(body || '내용 없음')} · ${timeAgo(e.updatedAt || Date.now())}</span></div>
     <div class="draft-btns">
-      ${withDelete ? '<button class="btn btn-ghost" data-draft-del="entry">삭제</button>' : ''}
-      <button class="btn btn-primary" data-action="resume-entry">이어서</button>
+      <button class="btn btn-ghost" data-entry-done="${e.date}">완료</button>
+      <button class="btn btn-primary" data-entry="${e.date}">이어 쓰기</button>
     </div>
   </div>`;
 }
 function draftsCardHTML() {
   const recs = loadRecDrafts();
-  const ed = entryDraft();
-  const total = recs.length + (ed ? 1 : 0);
+  const ed = wipEntries()[0];
+  const total = recs.length + wipEntries().length;
   if (!total) return '';
   const rows = [];
-  if (ed) rows.push(entryDraftRowHTML(ed, false));
+  if (ed) rows.push(entryDraftRowHTML(ed));
   recs.slice(0, ed ? 2 : 3).forEach((x) => rows.push(recDraftRowHTML(x, false)));
   return `<section class="card draft-card">
     <div class="draft-head"><h3>📝 임시저장글 ${total}건</h3><button class="link-btn" data-go="drafts">모두 보기 ›</button></div>
@@ -976,7 +1001,7 @@ function draftsCardHTML() {
 
 function renderDrafts() {
   const recs = loadRecDrafts();
-  const ed = entryDraft();
+  const wips = wipEntries();
   const group = (kind) => {
     const k = KIND[kind];
     const list = recs.filter((x) => (x.draft.kind || 'repair') === kind);
@@ -991,8 +1016,10 @@ function renderDrafts() {
     <p class="hint">수리·생산을 작성하다 닫거나 <b>임시저장</b> 버튼을 누르면 여기에 보관돼요. 여러 건을 따로 저장해 두고 나중에 이어서 쓸 수 있어요.</p>
     ${group('repair')}
     ${group('production')}
-    ${ed ? `<section class="card draft-card plain"><div class="draft-head"><h3>📒 업무일지 임시저장 <small>1건</small></h3></div>${entryDraftRowHTML(ed, true)}</section>` : ''}
-    ${recs.length + (ed ? 1 : 0) > 1 ? '<button class="btn btn-danger btn-block" data-action="drafts-clear">임시저장글 모두 삭제</button>' : ''}`;
+    ${wips.length ? `<section class="card draft-card plain"><div class="draft-head"><h3>✏️ 작성 중인 업무일지 <small>${wips.length}건</small></h3></div>
+      <p class="hint" style="margin:0 0 6px">업무일지는 쓰는 대로 그날 일지에 저장돼요. 다 쓰면 <b>완료</b>를 눌러 주세요.</p>
+      ${wips.map(entryDraftRowHTML).join('')}</section>` : ''}
+    ${recs.length > 1 ? '<button class="btn btn-danger btn-block" data-action="drafts-clear">수리·생산 임시저장글 모두 삭제</button>' : ''}`;
 }
 function backupReminderHTML() {
   const has = state.sites.length || Object.keys(state.entries).length;
@@ -1184,7 +1211,7 @@ function renderCalendar() {
     const hol = holidayOf(k);
     if (hol) cls.push('holiday');
 
-    let inner = `<span class="num">${d.getDate()}</span>`;
+    let inner = `<span class="num">${d.getDate()}</span>${e?.wip ? '<span class="wip-mark" title="작성 중">✏️</span>' : ''}`;
     if (hol) inner += `<span class="hol-name">${escapeHTML(hol.name)}</span>`;
     if (min > 0) {
       const lv = min < target * 0.75 ? 1 : min <= target ? 2 : 3;
@@ -2010,7 +2037,7 @@ function renderLogs() {
           <article class="card entry" data-entry="${e.date}" tabindex="0">
             <div class="entry-top">
               <span class="entry-date">${fmtDateKo(e.date)}<small>${e.date.slice(0, 4)}</small></span>
-              <span class="pill">${e.type && e.type !== 'work' ? TYPE_LABEL[e.type] + ' · ' : ''}${min ? fmtLong(min) : e.start ? '근무 중' : '-'}</span>
+              <span class="pill-wrap">${e.wip ? '<span class="pill wip">✏️ 작성 중</span>' : ''}<span class="pill">${e.type && e.type !== 'work' ? TYPE_LABEL[e.type] + ' · ' : ''}${min ? fmtLong(min) : e.start ? '근무 중' : '-'}</span></span>
             </div>
             ${sites.length ? `<div class="entry-sites">${sites.map((s) => `<span class="site-tag" style="--c:${siteColor(s)}">${K(s).icon} ${escapeHTML(s.name)}</span>`).join('')}</div>` : ''}
             <div class="entry-body">${escapeHTML(body || (sites.length ? '' : '(내용 없음)'))}</div>
@@ -2199,7 +2226,7 @@ function clockIn(t = nowHM(), extra = {}) {
 function clockOut(t = nowHM(), extra = {}) {
   upsertEntry(todayKey(), { end: t, ...extra });
   render();
-  toast(hasDrafts() ? `${t} 퇴근 기록 · 작성 중이던 내용은 임시 저장돼 있어요` : `${t} 퇴근 기록 · 수고했어요!`, 3000);
+  toast(wipEntries().length ? `${t} 퇴근 기록 · 작성 중인 일지가 있어요 (✏️ 작성 중)` : hasDrafts() ? `${t} 퇴근 기록 · 작성 중이던 내용은 임시 저장돼 있어요` : `${t} 퇴근 기록 · 수고했어요!`, 3000);
 }
 
 /* =========================================================
@@ -2215,18 +2242,39 @@ let entryOriginal = '';
 function readEntryForm() {
   return {
     date: form.date.value, start: form.start.value, end: form.end.value, breakMin: form.breakMin.value,
-    type: form.type.value, done: form.done.value, plan: form.plan.value, note: form.note.value, siteIds: [...pickedSiteIds],
+    type: form.type.value, done: form.done.value, plan: form.plan.value, note: form.note.value, siteIds: [...pickedSiteIds], ot: form.ot.checked,
   };
 }
 function fillEntryForm(v) {
   ['date', 'start', 'end', 'breakMin', 'type', 'done', 'plan', 'note'].forEach((f) => { form[f].value = v[f] ?? ''; });
+  form.ot.checked = !!v.ot;
   pickedSiteIds = [...(v.siteIds || [])];
 }
-function saveEntryDraft() {
-  if (!editor.open) return;
+/* 업무일지는 쓰는 대로 그날 일지에 바로 저장. '작성 완료'를 누르기 전까지는 ✏️ 작성 중 */
+let entrySnapshot = null, entryChanged = false, entryAutoTimer = null, entryWip = true;
+function entryHasText(e) { return !!(e && (e.done || e.plan || e.note)); }
+function saveEntryDraft() { // 이름은 예전 그대로 (자동 저장 즉시 실행)
+  clearTimeout(entryAutoTimer);
+  if (!editor.open || !editingKey) return;
   const v = readEntryForm();
-  if (JSON.stringify(v) === entryOriginal) { localStorage.removeItem(DRAFT_ENTRY_KEY); return; }
-  safeSet(DRAFT_ENTRY_KEY, JSON.stringify({ key: editingKey, values: v, savedAt: Date.now() }));
+  if (JSON.stringify(v) === entryOriginal && !entryChanged) return;
+  if (JSON.stringify(v) === entryOriginal && entryChanged) { /* 원래대로 돌아옴: 그대로 저장 */ }
+  upsertEntry(editingKey, {
+    start: v.start, end: v.end, breakMin: Number(v.breakMin) || 0, type: v.type,
+    siteIds: (v.siteIds || []).filter((id) => siteById(id)), done: v.done, plan: v.plan, note: v.note, ot: !!v.ot, wip: entryWip,
+  });
+  entryChanged = true;
+  document.getElementById('editorDelete').style.visibility = 'visible';
+  renderEntryStatus();
+}
+function autoSaveEntry() { clearTimeout(entryAutoTimer); entryAutoTimer = setTimeout(saveEntryDraft, 500); }
+function renderEntryStatus() {
+  const box = document.getElementById('entryRestore');
+  const e = state.entries[editingKey];
+  if (!e || (!entryChanged && !e.wip)) { box.innerHTML = e ? '<div class="entry-status done">✅ 작성 완료된 일지 · 고치면 바로 저장돼요</div>' : ''; return; }
+  const t = e.updatedAt ? new Date(e.updatedAt) : new Date();
+  box.innerHTML = `<div class="entry-status ${e.wip ? '' : 'done'}">${e.wip ? '✏️ 작성 중' : '✅ 작성 완료'} · ${entryChanged ? `자동 저장됨 ${pad(t.getHours())}:${pad(t.getMinutes())}` : '저장돼 있어요'}
+    ${entryChanged ? '<button type="button" class="link-btn" data-entry-discard>↩ 되돌리기</button>' : ''}</div>`;
 }
 
 /** 이 날짜 전에 마지막으로 적은 '내일 할 일' (최근 30일) */
@@ -2263,20 +2311,17 @@ function openEditor(key) {
   const e = state.entries[key];
   const s = state.settings;
   const base = {
-    date: key, start: e ? e.start : s.start, end: e ? e.end : s.end, breakMin: e ? (e.breakMin ?? 0) : s.breakMin,
-    type: e?.type || 'work', done: e?.done || '', plan: e?.plan || '', note: e?.note || '',
+    date: key, start: e ? e.start : key >= todayKey() ? '' : s.start, end: e ? e.end : key >= todayKey() ? '' : s.end, breakMin: e ? (e.breakMin ?? 0) : s.breakMin,
+    type: e?.type || 'work', done: e?.done || '', plan: e?.plan || '', note: e?.note || '', ot: !!e?.ot,
     siteIds: e ? [...(e.siteIds || [])] : (() => { const on = sitesOnDate(key); return on.length === 1 ? [on[0].id] : []; })(),
   };
   fillEntryForm(base);
   entryOriginal = JSON.stringify(readEntryForm());
-
-  const dr = loadJSON(DRAFT_ENTRY_KEY, null);
-  const restore = document.getElementById('entryRestore');
-  restore.innerHTML = '';
-  if (dr && dr.key === key) {
-    fillEntryForm(dr.values);
-    restore.innerHTML = `<div class="restore-banner">📝 임시 저장된 내용을 불러왔어요 <button type="button" class="link-btn" data-entry-discard>원래대로</button></div>`;
-  }
+  entrySnapshot = e ? JSON.parse(JSON.stringify(e)) : null;
+  entryChanged = false;
+  // 처음 쓰는 일지(출근 기록만 있던 날 포함)는 작성 완료 전까지 ✏️ 작성 중
+  entryWip = !e || !!e.wip || !entryHasText(e);
+  renderEntryStatus();
   renderSitePicks();
   renderPrevPlan();
   document.getElementById('editorTitle').textContent = fmtDateKo(form.date.value || key);
@@ -2286,29 +2331,36 @@ function openEditor(key) {
 }
 function closeEditor() {
   saveEntryDraft();
-  if (localStorage.getItem(DRAFT_ENTRY_KEY)) toast('작성 중인 내용을 임시 저장했어요 · 🔔 알림에서 이어서 작성');
+  const e = state.entries[editingKey];
+  if (entryChanged && e) {
+    const moved = form.date.value && form.date.value !== editingKey;
+    toast(moved ? '날짜 바꾸기는 작성 완료를 눌러야 적용돼요 · 내용은 원래 날짜에 저장했어요' : e.wip ? '✏️ 작성 중으로 저장했어요 · 다 쓰면 작성 완료를 눌러 주세요' : '저장했어요', 3000);
+  }
   editor.close();
+  render();
   updateBell();
   if (state.view === 'home') render();
 }
 function updatePreview() {
-  const min = workedMinutes({ start: form.start.value, end: form.end.value, breakMin: form.breakMin.value, breakStart: state.entries[editingKey]?.breakStart ?? state.settings.breakStart });
-  document.getElementById('workedPreview').textContent = `근무 ${fmtLong(min)}`;
+  const x = { start: form.start.value, end: form.end.value, breakMin: form.breakMin.value, breakStart: state.entries[editingKey]?.breakStart ?? state.settings.breakStart, type: form.type.value, ot: form.ot.checked, leaveStart: state.entries[editingKey]?.leaveStart, leaveEnd: state.entries[editingKey]?.leaveEnd };
+  const min = workedMinutes(x), over = overtimeMinutes(x);
+  document.getElementById('workedPreview').textContent = `근무 ${fmtLong(min)}${over ? (x.ot ? ` (잔업 ${fmtLong(over)} 포함)` : ` · 잔업 체크하면 +${fmtLong(over)}`) : ''}`;
 }
 
 form.addEventListener('input', (ev) => {
-  if (['start', 'end', 'breakMin'].includes(ev.target.name)) updatePreview();
+  if (['start', 'end', 'breakMin', 'ot', 'type'].includes(ev.target.name)) updatePreview();
   if (ev.target.name === 'done') renderPrevPlan();
   if (ev.target.name === 'date' && form.date.value) {
     document.getElementById('editorTitle').textContent = fmtDateKo(form.date.value);
     renderSitePicks();
     renderPrevPlan();
+    return; // 날짜 바꾸기는 작성 완료 때 적용
   }
-  saveEntryDraft();
+  autoSaveEntry();
 });
 form.addEventListener('click', (ev) => {
   const now = ev.target.closest('[data-now]');
-  if (now) { form[now.dataset.now].value = nowHM(); updatePreview(); saveEntryDraft(); return; }
+  if (now) { form[now.dataset.now].value = nowHM(); updatePreview(); autoSaveEntry(); return; }
   if (ev.target.closest('[data-prev-plan]')) {
     const p = prevPlanOf(form.date.value || editingKey);
     if (!p) return;
@@ -2328,33 +2380,41 @@ form.addEventListener('click', (ev) => {
     return;
   }
   if (ev.target.closest('[data-entry-discard]')) {
-    localStorage.removeItem(DRAFT_ENTRY_KEY);
+    if (!confirm('이번에 고친 내용을 버리고 열었을 때로 되돌릴까요?')) return;
+    clearTimeout(entryAutoTimer);
+    if (entrySnapshot) { state.entries[editingKey] = entrySnapshot; saveEntries(); } else deleteEntry(editingKey);
+    const k = editingKey;
     editor.close();
-    openEditor(editingKey);
+    openEditor(k);
+    render();
+    toast('되돌렸어요');
   }
 });
 form.addEventListener('submit', (ev) => {
   ev.preventDefault();
   const newKey = form.date.value;
   if (!newKey) return;
+  clearTimeout(entryAutoTimer);
   if (newKey !== editingKey && state.entries[newKey] && !confirm(`${fmtDateKo(newKey)}에 이미 일지가 있어요. 덮어쓸까요?`)) return;
-  if (newKey !== editingKey && state.entries[editingKey]) deleteEntry(editingKey);
+  if (newKey !== editingKey && state.entries[editingKey]) {
+    if (!entrySnapshot) deleteEntry(editingKey); // 새로 쓰던 일지면 옮기고
+    else { state.entries[editingKey] = entrySnapshot; saveEntries(); deleteEntry(editingKey); }
+  }
   upsertEntry(newKey, {
     start: form.start.value, end: form.end.value, breakMin: Number(form.breakMin.value) || 0, type: form.type.value,
     siteIds: pickedSiteIds.filter((id) => siteById(id)),
-    done: form.done.value.trim(), plan: form.plan.value.trim(), note: form.note.value.trim(),
+    done: form.done.value.trim(), plan: form.plan.value.trim(), note: form.note.value.trim(), ot: form.ot.checked, wip: false,
   });
-  localStorage.removeItem(DRAFT_ENTRY_KEY);
   editor.close();
   state.month = startOfMonth(fromKey(newKey));
   render();
-  toast('저장했어요');
+  toast('✅ 작성 완료');
 });
 document.getElementById('editorDelete').addEventListener('click', () => {
   if (!state.entries[editingKey]) return;
   if (!confirm(`${fmtDateKo(editingKey)} 일지를 삭제할까요?`)) return;
+  clearTimeout(entryAutoTimer);
   deleteEntry(editingKey);
-  localStorage.removeItem(DRAFT_ENTRY_KEY);
   editor.close();
   render();
   toast('삭제했어요');
@@ -4031,10 +4091,9 @@ viewEl.addEventListener('click', (ev) => {
   const ddel = ev.target.closest('[data-draft-del]');
   if (ddel) {
     const did = ddel.dataset.draftDel;
-    const x = did === 'entry' ? null : recDraftById(did);
-    const name = did === 'entry' ? '업무일지' : `'${x?.draft.name || '(이름 없음)'}'`;
-    if (!confirm(`${name} 임시저장글을 삭제할까요?`)) return;
-    if (did === 'entry') localStorage.removeItem(DRAFT_ENTRY_KEY); else removeRecDraft(did);
+    const x = recDraftById(did);
+    if (!confirm(`'${x?.draft.name || '(이름 없음)'}' 임시저장글을 삭제할까요?`)) return;
+    removeRecDraft(did);
     render(); toast('임시저장글을 삭제했어요');
     return;
   }
@@ -4143,9 +4202,9 @@ viewEl.addEventListener('click', (ev) => {
       break;
     }
     case 'drafts-clear':
-      if (confirm('임시저장글을 모두 삭제할까요? 되돌릴 수 없어요.')) { storeRecDrafts([]); localStorage.removeItem(DRAFT_ENTRY_KEY); render(); toast('임시저장글을 모두 삭제했어요'); }
+      if (confirm('수리·생산 임시저장글을 모두 삭제할까요? 되돌릴 수 없어요.')) { storeRecDrafts([]); render(); toast('임시저장글을 모두 삭제했어요'); }
       break;
-    case 'resume-entry': { const dr = loadJSON(DRAFT_ENTRY_KEY, null); if (dr?.key) openEditor(dr.key); break; }
+    case 'resume-entry': { const w = wipEntries()[0]; if (w) openEditor(w.date); break; }
     case 'clock-in': clockIn(); break;
     case 'clock-out': clockOut(); break;
     case 'export-json': exportJSON(); break;
