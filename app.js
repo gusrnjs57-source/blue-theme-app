@@ -2229,6 +2229,27 @@ function saveEntryDraft() {
   safeSet(DRAFT_ENTRY_KEY, JSON.stringify({ key: editingKey, values: v, savedAt: Date.now() }));
 }
 
+/** 이 날짜 전에 마지막으로 적은 '내일 할 일' (최근 30일) */
+function prevPlanOf(k) {
+  for (let i = 1; i <= 30; i++) {
+    const d = addDaysKey(k, -i);
+    const e = state.entries[d];
+    if (e?.plan?.trim()) return { date: d, plan: e.plan.trim() };
+  }
+  return null;
+}
+function renderPrevPlan() {
+  const box = document.getElementById('prevPlan');
+  const k = form.date.value || editingKey;
+  const p = k ? prevPlanOf(k) : null;
+  if (!p) { box.innerHTML = ''; return; }
+  const got = form.done.value.includes(p.plan);
+  const ago = daysBetween(p.date, k);
+  box.innerHTML = `<div class="prev-plan">
+    <div class="pp-head"><b>📌 ${ago === 1 ? '어제' : fmtMD(p.date) + (ago <= 7 ? ` (${DOW[fromKey(p.date).getDay()]})` : '')} 적은 내일 할 일</b>
+      <button type="button" class="chip ${got ? 'on' : ''}" data-prev-plan ${got ? 'disabled' : ''}>${got ? '✓ 가져왔어요' : '오늘 한 일로 가져오기'}</button></div>
+    <p>${escapeHTML(p.plan)}</p></div>`;
+}
 function renderSitePicks() {
   const k = form.date.value || editingKey;
   const candidates = state.sites.filter((s) => (s.startDate <= k && k <= siteDisplayEnd(s)) || pickedSiteIds.includes(s.id));
@@ -2257,6 +2278,7 @@ function openEditor(key) {
     restore.innerHTML = `<div class="restore-banner">📝 임시 저장된 내용을 불러왔어요 <button type="button" class="link-btn" data-entry-discard>원래대로</button></div>`;
   }
   renderSitePicks();
+  renderPrevPlan();
   document.getElementById('editorTitle').textContent = fmtDateKo(form.date.value || key);
   document.getElementById('editorDelete').style.visibility = e ? 'visible' : 'hidden';
   updatePreview();
@@ -2276,15 +2298,27 @@ function updatePreview() {
 
 form.addEventListener('input', (ev) => {
   if (['start', 'end', 'breakMin'].includes(ev.target.name)) updatePreview();
+  if (ev.target.name === 'done') renderPrevPlan();
   if (ev.target.name === 'date' && form.date.value) {
     document.getElementById('editorTitle').textContent = fmtDateKo(form.date.value);
     renderSitePicks();
+    renderPrevPlan();
   }
   saveEntryDraft();
 });
 form.addEventListener('click', (ev) => {
   const now = ev.target.closest('[data-now]');
   if (now) { form[now.dataset.now].value = nowHM(); updatePreview(); saveEntryDraft(); return; }
+  if (ev.target.closest('[data-prev-plan]')) {
+    const p = prevPlanOf(form.date.value || editingKey);
+    if (!p) return;
+    const cur = form.done.value.trimEnd();
+    form.done.value = cur ? `${cur}\n${p.plan}` : p.plan;
+    renderPrevPlan();
+    saveEntryDraft();
+    toast('오늘 한 일 칸에 넣었어요 · 못 한 건 지우거나 고쳐 주세요', 2500);
+    return;
+  }
   const pick = ev.target.closest('[data-pick]');
   if (pick) {
     const id = pick.dataset.pick;
