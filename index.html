@@ -83,45 +83,7 @@
         <div class="site-picks" id="sitePicks"></div>
       </div>
 
-      <fieldset class="card work-time">
-        <legend>근무시간</legend>
-        <div class="time-row">
-          <label class="field">
-            <span>출근</span>
-            <div class="with-btn">
-              <input type="time" name="start" />
-              <button type="button" class="chip" data-now="start">지금</button>
-            </div>
-          </label>
-          <label class="field">
-            <span>퇴근</span>
-            <div class="with-btn">
-              <input type="time" name="end" />
-              <button type="button" class="chip" data-now="end">지금</button>
-            </div>
-          </label>
-        </div>
-        <label class="field">
-          <span>휴게시간 (분)</span>
-          <input type="number" name="breakMin" min="0" max="720" step="5" inputmode="numeric" />
-        </label>
-        <label class="field">
-          <span>근무 유형</span>
-          <select name="type">
-            <option value="work">근무</option>
-            <option value="remote">재택</option>
-            <option value="trip">출장</option>
-            <option value="annual">연차</option>
-            <option value="am">오전반차</option>
-            <option value="pm">오후반차</option>
-            <option value="half">반차</option>
-            <option value="sick">병가</option>
-            <option value="leave">휴가</option>
-          </select>
-        </label>
-        <label class="check-row ot-row"><input type="checkbox" name="ot" /> <span><b>🌙 잔업했어요</b><small>체크 안 하면 하루 8시간까지만 근무로 쳐요</small></span></label>
-        <p class="worked" id="workedPreview">근무 0시간 0분</p>
-      </fieldset>
+      <div id="entryTimes"></div>
 
       <div id="prevPlan"></div>
       <label class="field">
@@ -137,7 +99,7 @@
         <textarea name="note" rows="2"></textarea>
       </label>
 
-      <p class="hint autosave-hint">✍️ 쓰는 대로 이 날 일지에 바로 저장돼요. 다 쓰면 <b>작성 완료</b>를 눌러 주세요.</p>
+      <p class="hint autosave-hint">✍️ 쓰는 대로 이 날 일지에 바로 저장돼요. 다 쓰면 <b>작성 완료</b>를 눌러 주세요. 출퇴근 시간은 출근·퇴근 알림으로 따로 기록돼요.</p>
       <div class="sheet-actions">
         <button type="button" class="btn btn-danger" id="editorDelete">삭제</button>
         <button type="submit" class="btn btn-primary">작성 완료</button>
