@@ -1241,10 +1241,11 @@ function renderHomeSet() {
   const list = homeLayout();
   viewEl.innerHTML = `
     ${subHead('홈 화면 편집')}
-    <p class="hint">홈에 보일 칸을 켜고 끄고, ▲▼로 순서를 바꿔요. 바꾸면 바로 저장돼요.</p>
+    <p class="hint">체크로 켜고 끄고, 왼쪽 <b>≡</b>를 잡고 끌어서 순서를 바꿔요 (▲▼로도 돼요). 바꾸면 바로 저장돼요.</p>
     <section class="card home-set">
       ${list.map((x, i) => { const b = HOME_BLOCKS.find((h) => h.id === x.id); return `
-      <div class="hs-row ${x.on ? 'on' : ''}">
+      <div class="hs-row ${x.on ? 'on' : ''}" data-hs-id="${x.id}">
+        <span class="hs-grip" data-hs-grip aria-label="끌어서 순서 바꾸기">≡</span>
         <label class="hs-main"><input type="checkbox" data-hs-on="${x.id}" ${x.on ? 'checked' : ''} /><span><b>${b.icon} ${b.name}</b><small>${b.desc}</small></span></label>
         <div class="hs-btns">
           <button type="button" class="icon-btn" data-hs-move="${x.id}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="위로">▲</button>
@@ -1257,6 +1258,51 @@ function renderHomeSet() {
       <button type="button" class="btn btn-primary" data-go="home">🏠 홈에서 보기</button>
     </div>`;
 }
+/* 홈 화면 편집: ≡ 잡고 끌어서 순서 바꾸기 (손가락·마우스 모두) */
+let hsDrag = null;
+viewEl.addEventListener('pointerdown', (ev) => {
+  const g = ev.target.closest('[data-hs-grip]');
+  if (!g || state.view !== 'homeset') return;
+  ev.preventDefault();
+  const row = g.closest('.hs-row');
+  hsDrag = { row, box: row.parentElement, grabY: ev.clientY - row.getBoundingClientRect().top, id: ev.pointerId };
+  row.classList.add('dragging');
+  try { g.setPointerCapture(ev.pointerId); } catch {}
+  navigator.vibrate?.(15);
+});
+function hsDragMove(clientY) {
+  const { row, box, grabY } = hsDrag;
+  // 손가락 아래에 오는 자리로 줄을 옮김
+  const others = [...box.querySelectorAll('.hs-row')].filter((r) => r !== row);
+  const before = others.find((r) => { const rc = r.getBoundingClientRect(); return clientY < rc.top + rc.height / 2; });
+  if (before) { if (row.nextElementSibling !== before) box.insertBefore(row, before); }
+  else if (box.lastElementChild !== row) box.appendChild(row);
+  // 줄이 손가락을 따라오게
+  row.style.transform = '';
+  const top = row.getBoundingClientRect().top;
+  row.style.transform = `translateY(${clientY - grabY - top}px)`;
+}
+viewEl.addEventListener('pointermove', (ev) => {
+  if (!hsDrag || ev.pointerId !== hsDrag.id) return;
+  ev.preventDefault();
+  hsDragMove(ev.clientY);
+  // 화면 끝에 가까우면 스크롤
+  if (ev.clientY < 90) window.scrollBy(0, -10); else if (ev.clientY > innerHeight - 110) window.scrollBy(0, 10);
+});
+function hsDragEnd(ev) {
+  if (!hsDrag || (ev && ev.pointerId !== hsDrag.id)) return;
+  const { row, box } = hsDrag;
+  hsDrag = null;
+  row.classList.remove('dragging');
+  row.style.transform = '';
+  const ids = [...box.querySelectorAll('.hs-row')].map((r) => r.dataset.hsId);
+  const cur = homeLayout();
+  const next = ids.map((id) => cur.find((x) => x.id === id)).filter(Boolean);
+  if (next.map((x) => x.id).join() !== cur.map((x) => x.id).join()) { setHomeLayout(next); toast('순서를 바꿨어요'); }
+  renderHomeSet();
+}
+viewEl.addEventListener('pointerup', hsDragEnd);
+viewEl.addEventListener('pointercancel', hsDragEnd);
 viewEl.addEventListener('change', (ev) => {
   const on = ev.target.closest('[data-hs-on]');
   if (!on) return;

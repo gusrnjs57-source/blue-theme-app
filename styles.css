@@ -1538,3 +1538,9 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .setting-link { display: flex; width: 100%; align-items: center; justify-content: space-between; border: 0; font: inherit; color: inherit; text-align: left; }
 .setting-link span { display: flex; flex-direction: column; gap: 2px; } .setting-link b { color: var(--navy); } .setting-link small { color: var(--muted); } .setting-link i { font-style: normal; font-size: 1.4rem; color: var(--muted); }
 .ac-seg.warn b { color: var(--danger); }
+
+.hs-grip { flex: none; width: 34px; height: 44px; display: grid; place-items: center; font-size: 1.5rem; color: var(--muted); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; margin-left: -6px; }
+.hs-row { background: #fff; position: relative; transition: box-shadow .15s; }
+.hs-row.dragging { z-index: 5; box-shadow: 0 10px 28px rgba(20, 60, 120, 0.25); border-radius: 12px; transition: none; }
+.hs-row.dragging .hs-grip { color: var(--blue-600); cursor: grabbing; }
+.home-set { overflow: visible; }
