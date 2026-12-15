@@ -28,6 +28,7 @@ function liveWorked(e, k) {
 function liveOver(e, k) { return e?.start && (e.end || k === todayKey()) ? overtimeMinutes(liveEntry(e, k)) : 0; }
 function dayCredit(e, k) { return liveWorked(e, k) + leaveMinutes(e); }
 
+function byLabel(by) { return by === 'button' ? '버튼' : by ? `📲${AUTO_SRC[by] || by}` : '직접 입력'; }
 function koDur(min) {
   const h = Math.floor(min / 60), m = min % 60;
   if (!h) return m ? `${m}분` : '0시간';
@@ -126,7 +127,7 @@ function openAttDay(k, edit = '') {
     const end = e.end || (k === tKey ? '' : '');
     rows += `<button type="button" class="ac-seg" data-ac-edit="work"><span class="ic w">${ICON.work}</span>
       <span><b>${e.end ? rangeKo(e.start, end || e.end) : `${rangeKo(e.start)} - ${k === tKey ? '근무 중' : '퇴근 기록 없음'}`}</b>
-      <small>${e.end ? koDur(spanMin(e.start, e.end)) : koDur(wk)} · ${WORK_LABEL[e.type] || '출근'}${e.auto ? ` · 📲 ${AUTO_SRC[e.auto] || e.auto} 자동` : ''}</small></span></button>`;
+      <small>${e.end ? koDur(spanMin(e.start, e.end)) : koDur(wk)} ${e.startBy || e.endBy ? `${WORK_TYPES.includes(e.type) && e.type !== 'work' ? ' · ' + WORK_LABEL[e.type] : ''} · 출근: ${byLabel(e.startBy)}${e.end ? ` · 퇴근: ${byLabel(e.endBy)}` : ''}` : ` · ${WORK_LABEL[e.type] || '출근'}`}${e.startBy || e.endBy ? '' : e.auto ? ` · 📲 ${AUTO_SRC[e.auto] || e.auto} 자동` : ''}</small></span></button>`;
   }
   if (isLeave(e)) {
     rows += `<button type="button" class="ac-seg" data-ac-edit="leave"><span class="ic l">${ICON.leave}</span>
@@ -360,12 +361,13 @@ function autoClockURL(act) {
 }
 function autoClockHTML() {
   const la = state.settings.lastAuto;
-  const last = la ? `마지막 자동 기록: ${fmtMD(la.k)} ${la.t} ${la.act === 'clock-in' ? '출근' : '퇴근'}` : '아직 자동으로 기록된 적이 없어요';
+  const last = la ? `마지막 자동 기록: ${fmtMD(la.k)} ${la.t} ${la.act === 'clock-in' ? '출근' : '퇴근'} 알림${la.result ? ' → ' + la.result : ''}` : '아직 자동으로 기록된 적이 없어요';
   const step = (n, html) => `<li><b>${n}</b><div>${html}</div></li>`;
   const url = (act, label) => `<div class="ac-url"><code>${escapeHTML(autoClockURL(act))}</code><button type="button" class="btn btn-ghost" data-ac-copy="${act}">${label} 주소 복사</button></div>`;
   return `<section class="card ac-auto">
     <details ${state.settings.autoGuideOpen ? 'open' : ''} data-ac-guide>
       <summary><span>📲 플렉스 알림으로 자동 출퇴근</span><small class="${la ? 'ok' : 'muted'}">${last}</small></summary>
+      ${(state.settings.autoLog || []).length ? `<div class="ac-log"><b>최근 자동 기록</b>${state.settings.autoLog.slice(0, 6).map((x) => `<span>${fmtMD(x.k)} ${x.t} ${x.act === 'clock-in' ? '출근' : '퇴근'} 알림 → ${escapeHTML(x.result || '')}</span>`).join('')}</div>` : ''}
       <p class="hint">휴대폰 알림창에 플렉스 출근·퇴근 알림이 오면 <b>MacroDroid</b>(무료 앱)가 업무일지를 열어서 그 시각으로 바로 기록해요. 처음에 한 번만 설정하면 돼요.</p>
       <ol class="ac-steps">
         ${step(1, '플레이스토어에서 <b>MacroDroid</b> 설치 → 처음 열 때 <b>알림 접근 권한</b> 허용')}

@@ -2219,12 +2219,12 @@ function renderSettings() {
  * ========================================================= */
 function hasDrafts() { return draftCount() > 0; }
 function clockIn(t = nowHM(), extra = {}) {
-  upsertEntry(todayKey(), { start: t, end: '', ...extra });
+  upsertEntry(todayKey(), { start: t, end: '', startBy: 'button', endBy: '', ...extra });
   render();
   toast(`${t} 출근 기록 완료`);
 }
 function clockOut(t = nowHM(), extra = {}) {
-  upsertEntry(todayKey(), { end: t, ...extra });
+  upsertEntry(todayKey(), { end: t, endBy: 'button', ...extra });
   render();
   toast(wipEntries().length ? `${t} 퇴근 기록 · 작성 중인 일지가 있어요 (✏️ 작성 중)` : hasDrafts() ? `${t} 퇴근 기록 · 작성 중이던 내용은 임시 저장돼 있어요` : `${t} 퇴근 기록 · 수고했어요!`, 3000);
 }
@@ -4768,6 +4768,7 @@ function launchTime(raw) {
   return `${pad(Math.floor(c / 60))}:${pad(c % 60)}`;
 }
 const AUTO_SRC = { flex: '플렉스' };
+function spanMinHM(a, b) { let d = toMin(b) - toMin(a); if (d < 0) d += 1440; return d; }
 function runLaunchAction() {
   const q = new URLSearchParams(location.search);
   const act = q.get('action');
@@ -4797,22 +4798,33 @@ function autoClock(act, t, src) {
   const e = state.entries[k];
   const name = AUTO_SRC[src] || src;
   go('attend');
-  state.settings.lastAuto = { act, t, k, src, at: Date.now() };
-  saveSettings();
+  const log = (result) => {
+    state.settings.lastAuto = { act, t, k, src, at: Date.now(), result };
+    state.settings.autoLog = [{ act, t, k, at: Date.now(), result }, ...(state.settings.autoLog || [])].slice(0, 10);
+    saveSettings();
+  };
   if (act === 'clock-in') {
-    if (e?.start) { toast(`📲 ${name} 출근 알림 · 이미 ${e.start}에 출근 기록이 있어요`, 3500); return; }
-    clockIn(t, { auto: src });
+    if (e?.start) { log('이미 출근 기록 있음'); toast(`📲 ${name} 출근 알림 · 이미 ${e.start}에 출근 기록이 있어요`, 3500); return; }
+    log('출근 기록');
+    clockIn(t, { auto: src, startBy: src });
     toast(`📲 ${name} 알림으로 ${t} 출근 기록`, 3500);
   } else {
+    // 출근하고 30분 안에 온 퇴근 알림은 잘못 온 것으로 보고 무시 (매크로 문구가 출근 알림에도 걸리는 경우)
+    if (e?.start && !e.end && spanMinHM(e.start, t) < 30) {
+      log('무시: 출근 직후');
+      toast(`📲 출근(${e.start}) 직후에 퇴근 알림이 와서 무시했어요 · MacroDroid 퇴근 매크로 문구를 확인해 주세요`, 5000);
+      return;
+    }
+    log('퇴근 기록');
     if (!e?.start) {
-      upsertEntry(k, { end: t, auto: src });
+      upsertEntry(k, { end: t, auto: src, endBy: src });
       render();
       if (typeof openAttDay === 'function') openAttDay(k, 'work');
       toast(`📲 ${t} 퇴근 기록 · 출근 기록이 없어서 출근 시간을 넣어 주세요`, 4000);
       return;
     }
     const before = e.end;
-    clockOut(t, { auto: src });
+    clockOut(t, { auto: src, endBy: src });
     toast(before ? `📲 ${name} 알림 · 퇴근 시간을 ${before} → ${t}로 바꿨어요` : `📲 ${name} 알림으로 ${t} 퇴근 기록 · 수고했어요!`, 3500);
   }
   navigator.vibrate?.(60);

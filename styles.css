@@ -1513,3 +1513,5 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .ot-row > span { display: flex; flex-direction: column; gap: 2px; }
 .ot-row b { color: var(--navy); }
 .ot-row small { font-size: .8rem; }
+.ac-log { display: flex; flex-direction: column; gap: 2px; background: var(--blue-50); border-radius: 10px; padding: 8px 10px; margin: 10px 0 0; font-size: .82rem; }
+.ac-log b { color: var(--navy); }
