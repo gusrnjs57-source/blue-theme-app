@@ -104,7 +104,10 @@ function storageUsage() {
 /* 브라우저가 공간이 부족할 때 이 앱 데이터를 지우지 않도록 요청 */
 let storagePersisted = null;
 if (navigator.storage?.persisted) navigator.storage.persisted().then((p) => p || navigator.storage.persist()).then((p) => { storagePersisted = !!p; }).catch(() => {});
-function saveEntries() { safeSet(ENTRIES_KEY, JSON.stringify(state.entries)); }
+/* 마지막으로 이 화면이 읽거나 쓴 저장 내용 — 다른 창(크롬 탭 등)이 바꿨는지 알아보려고 */
+let lastEntriesRaw = localStorage.getItem(ENTRIES_KEY) || '';
+let lastSettingsRaw = localStorage.getItem(SETTINGS_KEY) || '';
+function saveEntries() { lastEntriesRaw = JSON.stringify(state.entries); safeSet(ENTRIES_KEY, lastEntriesRaw); }
 let sitesVer = 0;
 function saveSites() { sitesVer++; safeSet(SITES_KEY, JSON.stringify(state.sites)); }
 function saveContacts() { safeSet(CONTACTS_KEY, JSON.stringify(state.contacts)); }
@@ -112,7 +115,21 @@ if (state.settings.hireDate === undefined) {
   state.settings.hireDate = '2026-10-12'; // 입사일 (확인됨)
   safeSet(SETTINGS_KEY, JSON.stringify(state.settings));
 }
-function saveSettings() { safeSet(SETTINGS_KEY, JSON.stringify(state.settings)); }
+function saveSettings() { lastSettingsRaw = JSON.stringify(state.settings); safeSet(SETTINGS_KEY, lastSettingsRaw); }
+/** 다른 창(예: MacroDroid가 크롬 탭으로 연 업무일지)에서 출퇴근이 찍혔으면 다시 읽어서 화면에 반영.
+ *  안 그러면 켜져 있던 앱이 예전 기록을 보여 주고, 다음 저장 때 그 출근 기록을 덮어씀 */
+function syncFromStorage() {
+  let changed = false;
+  const er = localStorage.getItem(ENTRIES_KEY) || '';
+  if (er && er !== lastEntriesRaw) { try { state.entries = JSON.parse(er); lastEntriesRaw = er; changed = true; } catch {} }
+  const sr = localStorage.getItem(SETTINGS_KEY) || '';
+  if (sr && sr !== lastSettingsRaw) { try { state.settings = { ...DEFAULT_SETTINGS, ...JSON.parse(sr) }; lastSettingsRaw = sr; changed = true; } catch {} }
+  if (changed && typeof render === 'function' && !document.querySelector('dialog[open]')) render();
+  return changed;
+}
+window.addEventListener('storage', (ev) => { if (ev.key === ENTRIES_KEY || ev.key === SETTINGS_KEY) syncFromStorage(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncFromStorage(); });
+window.addEventListener('focus', () => syncFromStorage());
 
 /* ---------- date / time helpers ---------- */
 function pad(n) { return String(n).padStart(2, '0'); }
