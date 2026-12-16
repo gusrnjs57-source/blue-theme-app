@@ -24,7 +24,6 @@ function rangeKo(a, b) {
   const y = ampm(b);
   return x.ap === y.ap ? `${x.ap} ${x.t} - ${y.t}` : `${x.ap} ${x.t} - ${y.ap} ${y.t}`;
 }
-function addMinHM(hm, n) { const t = ((toMin(hm) + n) % 1440 + 1440) % 1440; return `${pad(Math.floor(t / 60))}:${pad(t % 60)}`; }
 
 const ICON = {
   work: '<svg viewBox="0 0 24 24" width="26" height="26" fill="currentColor"><path d="M9 3h6a2 2 0 0 1 2 2v1h3a2 2 0 0 1 2 2v10a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V8a2 2 0 0 1 2-2h3V5a2 2 0 0 1 2-2zm0 3h6V5H9zm1 8v2h4v-2z"/></svg>',
@@ -50,7 +49,7 @@ function renderAttendCal() {
       d.setDate(gridStart.getDate() + w * 7 + i);
       const k = toKey(d);
       const e = state.entries[k];
-      const wk = liveWorked(e, k), lv = leaveMinutes(e), cr = wk + lv;
+      const wk = liveWorked(e, k), lv = leaveMinutes(e), cr = wk + lv, ov = e?.ot ? liveOver(e, k) : 0;
       const inMonth = d.getMonth() === m.getMonth();
       if (inMonth && cr) { total += cr; work += wk; leave += lv; days++; }
       const cls = ['ac-day'];
@@ -61,7 +60,7 @@ function renderAttendCal() {
       const dots = (e?.start || e?.end ? `<i class="dot w${open || !e.start ? ' open' : ''}"></i>` : '') + (isLeave(e) ? '<i class="dot l"></i>' : '');
       const endOnly = !e?.start && e?.end;
       const label = open && k === tKey ? '근무중' : cr ? cellDur(cr) : open ? '퇴근?' : endOnly ? '출근?' : '';
-      const ot = e?.ot && liveOver(e, k) ? `<span class="otm">잔업 +${cellDur(liveOver(e, k)).replace('시간', 'h')}</span>` : '';
+      const ot = ov ? `<span class="otm">잔업 +${fmtShort(ov)}</span>` : '';
       row += `<button type="button" class="${cls.join(' ')}" data-ac-day="${k}" aria-label="${fmtDateKo(k)}${cr ? ' ' + koDur(cr) : ''}">
         <span class="n">${d.getDate()}</span><span class="dots">${dots}</span><span class="h${(open && k !== tKey) || endOnly ? ' warn' : ''}">${label}</span>${ot}</button>`;
     }
@@ -105,11 +104,17 @@ function openAttDay(k, edit = '') {
   const hol = holidayOf(k);
   let rows = '';
   if (e?.start) {
-    const wk = liveWorked(e, k);
-    const end = e.end || (k === tKey ? '' : '');
+    const by = e.startBy || e.endBy;
+    const sub = [
+      koDur(e.end ? spanMin(e.start, e.end) : liveWorked(e, k)),
+      by ? (e.type !== 'work' && WORK_LABEL[e.type]) : (WORK_LABEL[e.type] || '출근'),
+      by && `출근: ${byLabel(e.startBy)}`,
+      by && e.end && `퇴근: ${byLabel(e.endBy)}`,
+      !by && AUTO_SRC[e.auto] && `📲 ${AUTO_SRC[e.auto]} 자동`,
+    ].filter(Boolean).join(' · ');
     rows += `<button type="button" class="ac-seg" data-ac-edit="work"><span class="ic w">${ICON.work}</span>
-      <span><b>${e.end ? rangeKo(e.start, end || e.end) : `${rangeKo(e.start)} - ${k === tKey ? '근무 중' : '퇴근 기록 없음'}`}</b>
-      <small>${e.end ? koDur(spanMin(e.start, e.end)) : koDur(wk)} ${e.startBy || e.endBy ? `${WORK_TYPES.includes(e.type) && e.type !== 'work' ? ' · ' + WORK_LABEL[e.type] : ''} · 출근: ${byLabel(e.startBy)}${e.end ? ` · 퇴근: ${byLabel(e.endBy)}` : ''}` : ` · ${WORK_LABEL[e.type] || '출근'}`}${e.startBy || e.endBy ? '' : AUTO_SRC[e.auto] ? ` · 📲 ${AUTO_SRC[e.auto]} 자동` : ''}</small></span></button>`;
+      <span><b>${e.end ? rangeKo(e.start, e.end) : `${rangeKo(e.start)} - ${k === tKey ? '근무 중' : '퇴근 기록 없음'}`}</b>
+      <small>${sub}</small></span></button>`;
   }
   if (!e?.start && e?.end) {
     rows += `<button type="button" class="ac-seg warn" data-ac-edit="work"><span class="ic w">${ICON.work}</span>
@@ -130,7 +135,8 @@ function openAttDay(k, edit = '') {
   const brkTxt = e?.start ? (e.breakStart && brkMin ? rangeKo(e.breakStart, addMinHM(e.breakStart, brkMin)) : brkMin ? `휴게 ${koDur(brkMin)}` : '휴게 없음') : '';
   const foot = `<div class="ac-brk">${e?.start ? `<button type="button" class="ac-brk-btn" data-ac-edit="brk">${ICON.brk}<span>${brkTxt}</span></button>` : `<span class="muted">${rows ? '' : '기록이 없어요'}</span>`}
     <button type="button" class="ac-plus" data-ac-edit="add" aria-label="추가">＋</button></div>`;
-  const leaveChip = isLeave(e) ? `<div class="ac-chips"><span class="ac-chip">✅ ${TYPE_LABEL[e.type]} ${koDur(leaveMinutes(e))}</span>${leaveInfo() ? `<span class="muted">남은 연차 ${leaveInfo().left}일</span>` : ''}</div>` : '';
+  const li = isLeave(e) ? leaveInfo() : null;
+  const leaveChip = isLeave(e) ? `<div class="ac-chips"><span class="ac-chip">✅ ${TYPE_LABEL[e.type]} ${koDur(leaveMinutes(e))}</span>${li ? `<span class="muted">남은 연차 ${li.left}일</span>` : ''}</div>` : '';
   let now = '';
   if (k === tKey) {
     if (!e?.start && !e?.end) now = '<button type="button" class="btn btn-primary btn-block" data-ac-now="in">⏰ 지금 출근</button>';
@@ -209,7 +215,7 @@ function attEditHTML(kind, e, k) {
 /** 연차 종류를 고르면 시간 기본값 채워 줌 */
 function leaveDefault(t) {
   const s = state.settings;
-  const half = Math.round((Number(s.dailyTarget) || 8) * 30);
+  const half = Math.round(dayTargetMin() / 2);
   if (t === 'am') return [s.start, addMinHM(s.start, half)];
   if (t === 'pm') return [addMinHM(s.end, -half), s.end];
   return ['', ''];
@@ -230,10 +236,6 @@ function updateAttPrev() {
     p.textContent = a && b ? `휴게 ${koDur(spanMin(a, b))}` : '비우면 휴게 없음';
   }
 }
-function entryEmpty(e) {
-  return !e.start && !e.end && !isLeave(e) && !e.done && !e.plan && !e.note && !(e.siteIds || []).length;
-}
-function cleanupEntry(k) { const e = state.entries[k]; if (e && entryEmpty(e)) deleteEntry(k); }
 function afterAttChange(k, msg) {
   cleanupEntry(k);
   openAttDay(k);

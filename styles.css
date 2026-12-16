@@ -240,7 +240,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
 fieldset.card { margin: 4px 0 14px; padding-top: 8px; min-width: 0; }
 .field input, .field select { min-width: 0; }
 fieldset legend { font-weight: 800; color: var(--blue-700); padding: 0 6px; font-size: 0.9rem; }
-.worked { margin: 0; text-align: right; font-weight: 800; color: var(--blue-600); }
 
 .setting-row { display: flex; gap: 10px; flex-wrap: wrap; }
 .setting-row .field { flex: 1; min-width: 120px; }
@@ -1164,9 +1163,6 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .biz-card .device-actions { margin: 10px 0 4px; justify-content: flex-start; flex-wrap: wrap; }
 
 /* v31: 일지 출퇴근 시간 칸 넓게, 상단 제목 한 줄, 수리비 미입력 */
-.work-time .with-btn { flex-direction: column; gap: 6px; }
-.work-time .with-btn input { width: 100%; text-align: center; font-size: 1.05rem; font-weight: 700; padding-left: 6px; padding-right: 6px; }
-.work-time .with-btn .chip { padding: 6px 0; font-size: 0.8rem; }
 #pageTitle { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .site-line.nocost { color: #c0475a; }
 .site-line.nocost .link-btn { color: #c0475a; padding: 0 0 0 4px; }
@@ -1509,10 +1505,6 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .ac-ot b { color: var(--navy); } .ac-ot small { color: var(--muted); font-weight: 700; font-size: .84rem; }
 .ac-ot.on b { color: #6d28d9; }
 .ac-day .otm { font-size: .62rem; font-weight: 800; color: #7c3aed; white-space: nowrap; }
-.ot-row small { color: var(--muted); font-weight: 500; }
-.ot-row > span { display: flex; flex-direction: column; gap: 2px; }
-.ot-row b { color: var(--navy); }
-.ot-row small { font-size: .8rem; }
 .ac-log { display: flex; flex-direction: column; gap: 2px; background: var(--blue-50); border-radius: 10px; padding: 8px 10px; margin: 10px 0 0; font-size: .82rem; }
 .ac-log b { color: var(--navy); }
 

@@ -121,8 +121,14 @@ function fromKey(k) { const [y, m, d] = k.split('-').map(Number); return new Dat
 function startOfMonth(d) { return new Date(d.getFullYear(), d.getMonth(), 1); }
 function todayKey() { return toKey(new Date()); }
 function addDaysKey(k, n) { const d = fromKey(k); d.setDate(d.getDate() + n); return toKey(d); }
-function nowHM() { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+function nowHM(d = new Date()) { return `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
 function toMin(hm) { if (!hm) return null; const [h, m] = hm.split(':').map(Number); return h * 60 + m; }
+/** 분 → 'HH:MM' (하루를 넘기면 돌려 맞춤) */
+function fromMin(m) { const t = ((m % 1440) + 1440) % 1440; return `${pad(Math.floor(t / 60))}:${pad(t % 60)}`; }
+function addMinHM(hm, n) { return fromMin(toMin(hm) + n); }
+/** 하루 기준 근무 (설정 › 하루 목표) 분 */
+function dayTargetMin() { return Math.round((Number(state.settings.dailyTarget) || 8) * 60); }
+function round3(x) { return Math.round(x * 1000) / 1000; }
 function daysBetween(a, b) {
   const [y1, m1, d1] = a.split('-').map(Number);
   const [y2, m2, d2] = b.split('-').map(Number);
@@ -139,18 +145,13 @@ function spanMin(a, b) { const x = toMin(a), y = toMin(b); if (x == null || y ==
 function leaveMinutes(e) {
   if (!isLeave(e)) return 0;
   if (e.leaveStart && e.leaveEnd) return spanMin(e.leaveStart, e.leaveEnd);
-  const full = Math.round((Number(state.settings.dailyTarget) || 8) * 60);
-  return LEAVE_DAYS[e.type] === 0.5 ? Math.round(full / 2) : full;
+  return LEAVE_DAYS[e.type] === 0.5 ? Math.round(dayTargetMin() / 2) : dayTargetMin();
 }
 /** 연차에서 빠지는 일수. 시간을 지정했으면 시간만큼 (하루 기준 시간으로 나눔) */
 function leaveDayValue(e) {
   const base = LEAVE_DAYS[e?.type] || 0;
   if (!base) return 0;
-  if (e.leaveStart && e.leaveEnd) {
-    const full = Math.round((Number(state.settings.dailyTarget) || 8) * 60);
-    return Math.round((spanMin(e.leaveStart, e.leaveEnd) / full) * 1000) / 1000;
-  }
-  return base;
+  return e.leaveStart && e.leaveEnd ? round3(spanMin(e.leaveStart, e.leaveEnd) / dayTargetMin()) : base;
 }
 /** 오늘 근무 중이면 지금까지 */
 function liveEntry(e, k) { return e?.start && !e.end && k === todayKey() ? { ...e, end: nowHM() } : e; }
@@ -164,8 +165,7 @@ function dayCredit(e, k) { return liveWorked(e, k) + leaveMinutes(e); }
 
 /** 잔업 체크를 안 한 날은 하루 기준(설정 › 하루 목표, 반차·연차 시간은 빼고)까지만 근무로 계산 */
 function workCap(e) {
-  const t = Math.round((Number(state.settings.dailyTarget) || 8) * 60);
-  return Math.max(0, t - leaveMinutes(e));
+  return Math.max(0, dayTargetMin() - leaveMinutes(e));
 }
 function workedMinutes(e) {
   const raw = rawWorkedMinutes(e);
@@ -177,10 +177,9 @@ function rawWorkedMinutes(e) {
   if (!e) return 0;
   const s = toMin(e.start), en = toMin(e.end);
   if (s == null || en == null) return 0;
-  let diff = en - s;
+  const diff = spanMin(e.start, e.end);
   let brk = Number(e.breakMin) || 0;
-  if (diff < 0) diff += 24 * 60;
-  else if (e.breakStart && brk) {
+  if (en >= s && e.breakStart && brk) {
     // 휴게 시작 시간이 있으면 근무 시간과 겹치는 만큼만 뺌 (반차·지금 근무 중일 때 정확하게)
     const bs = toMin(e.breakStart);
     brk = Math.max(0, Math.min(en, bs + brk) - Math.max(s, bs));
@@ -232,7 +231,7 @@ function holidayOf(k) {
 function addYearsKey(k, n) { const d = fromKey(k); return toKey(new Date(d.getFullYear() + n, d.getMonth(), d.getDate())); }
 function addMonthsKey(k, n) { const d = fromKey(k); return toKey(new Date(d.getFullYear(), d.getMonth() + n, d.getDate())); }
 function leaveDaysBetween(a, b) {
-  return Math.round(Object.values(state.entries).filter((e) => e.date >= a && e.date <= b).reduce((s, e) => s + leaveDayValue(e), 0) * 1000) / 1000;
+  return round3(Object.values(state.entries).filter((e) => e.date >= a && e.date <= b).reduce((s, e) => s + leaveDayValue(e), 0));
 }
 function leaveInfo(ref = todayKey()) {
   const h = state.settings.hireDate;
@@ -253,7 +252,7 @@ function leaveInfo(ref = todayKey()) {
     rule = y < 3 ? '1년 이상 · 15일' : `${y + 1}년차 · 15일 + 근속 가산 ${total - 15}일`;
   }
   const used = leaveDaysBetween(start, end);
-  return { years: y, start, end, total, used, left: Math.round((total - used) * 1000) / 1000, next, rule, nextYear: Math.min(25, 15 + Math.floor(y / 2)) };
+  return { years: y, start, end, total, used, left: round3(total - used), next, rule, nextYear: Math.min(25, 15 + Math.floor(y / 2)) };
 }
 function leaveSummaryHTML() {
   const li = leaveInfo();
@@ -261,17 +260,18 @@ function leaveSummaryHTML() {
   return `<p class="hint leave-sum" style="margin:10px 0 0">🌴 연차 남은 <b class="${li.left < 0 ? 'neg' : ''}">${li.left}일</b> <span class="muted">/ ${li.total}일 (사용 ${li.used}) · ${fmtYMD(li.start)}~${fmtYMD(li.end)}</span></p>`;
 }
 function leaveUsed(year) {
-  return Math.round(Object.values(state.entries).filter((e) => e.date.startsWith(`${year}-`)).reduce((a, e) => a + leaveDayValue(e), 0) * 1000) / 1000;
+  return round3(Object.values(state.entries).filter((e) => e.date.startsWith(`${year}-`)).reduce((a, e) => a + leaveDayValue(e), 0));
 }
+/** 출퇴근·연차·일지 내용이 하나도 없는 기록인지 */
+function entryEmpty(e) {
+  return !e.start && !e.end && !isLeave(e) && !e.done && !e.plan && !e.note && !(e.siteIds || []).length;
+}
+/** 빈 기록이 됐으면 지움 */
+function cleanupEntry(k) { const e = state.entries[k]; if (e && entryEmpty(e)) deleteEntry(k); }
 function setDayType(k, type) {
-  const e = state.entries[k];
-  if (type === 'work') {
-    if (!e) return;
-    const empty = !e.start && !e.end && !e.done && !e.plan && !e.note && !(e.siteIds || []).length;
-    if (empty) deleteEntry(k); else upsertEntry(k, { type: 'work', leaveStart: '', leaveEnd: '' });
-    return;
-  }
+  if (type === 'work' && !state.entries[k]) return;
   upsertEntry(k, { type, leaveStart: '', leaveEnd: '' });
+  cleanupEntry(k);
 }
 function calColors() { return { ...DEFAULT_CAL_COLORS, ...(state.settings.calColors || {}) }; }
 function applyCalColors() {
@@ -798,6 +798,8 @@ const DRAWER_GROUPS = () => {
   const prodActive = sites.filter((x) => x.kind === 'production' && siteStatus(x) === 'active').length;
   const cnt = (k) => state.contacts.filter((c) => c.kind === k).length;
   const notiN = notifications().length;
+  const wipN = wipEntries().length;
+  const li = leaveInfo();
   return [
     ['바로가기', [
       ['attend', '⏰', '출퇴근', attendDesc()],
@@ -809,7 +811,7 @@ const DRAWER_GROUPS = () => {
     ]],
     ['기록', [
       ['noti', '🔔', '알림', notiN ? `확인할 알림 ${notiN}건` : '새 알림 없음', notiN],
-      ['drafts', '📝', '임시저장글', `수리 ${repD} · 생산 ${proD}${wipEntries().length ? ` · 작성 중 일지 ${wipEntries().length}` : ''}`, draftCount()],
+      ['drafts', '📝', '임시저장글', `수리 ${repD} · 생산 ${proD}${wipN ? ` · 작성 중 일지 ${wipN}` : ''}`, repD + proD + wipN],
       ['logs', '📒', '업무일지 목록', '날짜별 일지 · 검색'],
       ['trace', '🔎', '통합 검색', '시리얼·현장·회사·담당자·연락처·일지'],
     ]],
@@ -817,7 +819,7 @@ const DRAWER_GROUPS = () => {
       ['biz', '🏢', '회사 · 현장', `회사 ${bizSummary().length}곳 · 현장별 제품 현황`],
       ['contacts', '📇', '거래처 · 담당자', `수리 ${cnt('repair')}곳 · 생산 ${cnt('production')}곳`],
       ['stats', '📊', '통계', '근무시간 · 수리·생산 현황'],
-      ['calset', '🎨', '연차 · 캘린더 설정', leaveInfo() ? `연차 남은 ${leaveInfo().left}일 · 공휴일 ${holidayList().length}개` : `입사일 · 숫자 색 · 공휴일 ${holidayList().length}개`],
+      ['calset', '🎨', '연차 · 캘린더 설정', li ? `연차 남은 ${li.left}일 · 공휴일 ${holidayList().length}개` : `입사일 · 숫자 색 · 공휴일 ${holidayList().length}개`],
       ['settings', '⚙️', '설정 · 백업', backupAgo()],
     ]],
   ];
@@ -886,7 +888,7 @@ function subHead(title) {
 /** 상단 날짜 옆 출퇴근 시간 (설정에서 표시/숨김) */
 function topClockText() {
   const e = state.entries[todayKey()];
-  if (e?.start && !e?.end) return `⏰ ${e.start} 출근 · ${fmtShort(workedMinutes({ ...e, end: nowHM() }))}`;
+  if (e?.start && !e?.end) return `⏰ ${e.start} 출근 · ${fmtShort(liveWorked(e, todayKey()))}`;
   if (e?.start && e?.end) return `⏰ ${e.start} ~ ${e.end}`;
   if (e?.type && e.type !== 'work') return `🌴 ${TYPE_LABEL[e.type]}`;
   return '⏰ 출근 전';
@@ -908,7 +910,7 @@ function todayStatusHTML() {
   const k = todayKey();
   const e = state.entries[k];
   let headline, sub;
-  if (e?.start && !e?.end) { headline = fmtLong(workedMinutes({ ...e, end: nowHM() })); sub = `근무 중 · ${e.start} 출근`; }
+  if (e?.start && !e?.end) { headline = fmtLong(liveWorked(e, k)); sub = `근무 중 · ${e.start} 출근`; }
   else if (e?.start && e?.end) { headline = fmtLong(workedMinutes(e)); sub = `${e.start} ~ ${e.end} · 오늘 근무 완료`; }
   else if (e?.end) { headline = `${e.end} 퇴근`; sub = '출근 기록이 없어요 · 눌러서 출근 시간 넣기'; }
   else { headline = e?.type && e.type !== 'work' ? TYPE_LABEL[e.type] : '출근 전'; sub = '출퇴근은 ☰ 메뉴 › 출퇴근에서 기록해요'; }
@@ -931,7 +933,7 @@ function todayCardHTML() {
   const e = state.entries[k];
   let headline, sub, btn;
   if (e?.start && !e?.end) {
-    headline = fmtLong(workedMinutes({ ...e, end: nowHM() }));
+    headline = fmtLong(liveWorked(e, k));
     sub = `근무 중 · ${e.start} 출근`;
     btn = `<button class="clock-btn out" data-action="clock-out"><b>퇴근</b><small>누르면 바로 기록</small></button>`;
   } else if (e?.start && e?.end) {
@@ -985,7 +987,6 @@ function upsertRecDraft(did, draft) {
   list.unshift({ did, savedAt: Date.now(), draft });
   storeRecDrafts(list);
 }
-function entryDraft() { return null; } // 업무일지는 이제 바로 저장 (작성 중 표시) — 예전 임시저장은 아래에서 옮김
 /** 작성 중인 업무일지 (작성 완료를 아직 안 누른 날) */
 function wipEntries() { return Object.values(state.entries).filter((e) => e.wip).sort((a, b) => b.date.localeCompare(a.date)); }
 function draftCount() { return loadRecDrafts().length + wipEntries().length; }
@@ -1031,8 +1032,9 @@ function entryDraftRowHTML(e) {
 }
 function draftsCardHTML() {
   const recs = loadRecDrafts();
-  const ed = wipEntries()[0];
-  const total = recs.length + wipEntries().length;
+  const wips = wipEntries();
+  const ed = wips[0];
+  const total = recs.length + wips.length;
   if (!total) return '';
   const rows = [];
   if (ed) rows.push(entryDraftRowHTML(ed));
@@ -1200,15 +1202,19 @@ viewEl.addEventListener('click', (ev) => {
   const k = d.dataset.entryDone;
   if (!state.entries[k]) return;
   upsertEntry(k, { wip: false });
-  render(); updateBell();
+  render();
   toast(`✅ ${fmtDateKo(k)} 일지 작성 완료`);
 }, true);
+/** '어제' / '12/11 (금)' — 그 할 일을 적은 날 */
+function prevPlanLabel(p, k) {
+  const ago = daysBetween(p.date, k);
+  return ago === 1 ? '어제' : fmtMD(p.date) + (ago <= 7 ? ` (${DOW[fromKey(p.date).getDay()]})` : '');
+}
 function homePlanHTML() {
-  const p = typeof prevPlanOf === 'function' ? prevPlanOf(todayKey()) : null;
-  const ago = p ? daysBetween(p.date, todayKey()) : 0;
+  const p = prevPlanOf(todayKey());
   return `<section class="card home-card">
     <div class="home-head"><h3>📌 오늘 할 일</h3><button type="button" class="link-btn" data-action="write-today">오늘 일지 ›</button></div>
-    ${p ? `<p class="home-plan-from">${ago === 1 ? '어제' : fmtMD(p.date)} 일지에 적은 내일 할 일</p><p class="home-plan">${escapeHTML(p.plan)}</p>` : '<p class="home-empty">어제 일지에 적은 내일 할 일이 없어요.</p>'}
+    ${p ? `<p class="home-plan-from">${prevPlanLabel(p, todayKey())} 일지에 적은 내일 할 일</p><p class="home-plan">${escapeHTML(p.plan)}</p>` : '<p class="home-empty">어제 일지에 적은 내일 할 일이 없어요.</p>'}
   </section>`;
 }
 function homeWipHTML() {
@@ -1221,11 +1227,9 @@ function homeWipHTML() {
 }
 function homeMonthHTML() {
   const m = startOfMonth(new Date());
-  const prefix = todayKey().slice(0, 8);
   let work = 0, leave = 0, days = 0;
-  Object.values(state.entries).filter((e) => e.date.startsWith(prefix)).forEach((e) => {
-    const w = typeof liveWorked === 'function' ? liveWorked(e, e.date) : workedMinutes(e);
-    const l = typeof leaveMinutes === 'function' ? leaveMinutes(e) : 0;
+  monthEntries(m).forEach((e) => {
+    const w = liveWorked(e, e.date), l = leaveMinutes(e);
     if (w + l) { work += w; leave += l; days++; }
   });
   return `<button type="button" class="card home-card home-month" data-go="attend">
@@ -1304,6 +1308,7 @@ function hsDragEnd(ev) {
 viewEl.addEventListener('pointerup', hsDragEnd);
 viewEl.addEventListener('pointercancel', hsDragEnd);
 viewEl.addEventListener('change', (ev) => {
+  if (state.view !== 'homeset') return;
   const on = ev.target.closest('[data-hs-on]');
   if (!on) return;
   const list = homeLayout();
@@ -1313,6 +1318,7 @@ viewEl.addEventListener('change', (ev) => {
   renderHomeSet();
 });
 viewEl.addEventListener('click', (ev) => {
+  if (state.view !== 'homeset') return;
   const mv = ev.target.closest('[data-hs-move]');
   if (mv) {
     const list = homeLayout();
@@ -1338,7 +1344,7 @@ function attViewSeg(cur) {
     <button type="button" class="seg-btn ${cur === 'list' ? 'on' : ''}" data-att-view="list">📋 목록</button></div>`;
 }
 function renderAttend() {
-  if (state.settings.attView !== 'list' && typeof renderAttendCal === 'function') { renderAttendCal(); return; }
+  if (state.settings.attView !== 'list') { renderAttendCal(); return; }
   const k = todayKey();
   const range = ATT_RANGES.some((r) => r.days === state.settings.attRange) ? state.settings.attRange : 7;
   const days = [];
@@ -1349,7 +1355,7 @@ function renderAttend() {
     const dow = fromKey(d).getDay();
     const off = e?.type && e.type !== 'work';
     const txt = e?.start ? `${e.start} ~ ${e.end || (d === k ? '근무 중' : '퇴근 기록 없음')}` : off ? TYPE_LABEL[e.type] : holidayOf(d) ? holidayOf(d).name : dow === 0 || dow === 6 ? '주말' : '기록 없음';
-    const min = e?.start && e?.end ? workedMinutes(e) : e?.start && d === k ? workedMinutes({ ...e, end: nowHM() }) : 0;
+    const min = liveWorked(e, d);
     if (min) { total += min; workDays++; }
     const ym = d.slice(0, 7);
     const sep = range > 14 && ym !== lastMonth ? `<div class="att-month">${Number(ym.slice(5))}월</div>` : '';
@@ -2244,6 +2250,7 @@ function renderLogs() {
         const min = workedMinutes(e);
         const body = e.done || e.note || e.plan || '';
         const sites = (e.siteIds || []).map(siteById).filter(Boolean);
+        let tt;
         return `
           <article class="card entry" data-entry="${e.date}" tabindex="0">
             <div class="entry-top">
@@ -2251,7 +2258,7 @@ function renderLogs() {
               <span class="pill-wrap">${e.wip ? '<span class="pill wip">✏️ 작성 중</span>' : ''}<span class="pill">${e.type && e.type !== 'work' ? TYPE_LABEL[e.type] + ' · ' : ''}${min ? fmtLong(min) : e.start ? '근무 중' : '-'}</span></span>
             </div>
             ${sites.length ? `<div class="entry-sites">${sites.map((s) => `<span class="site-tag" style="--c:${siteColor(s)}">${K(s).icon} ${escapeHTML(s.name)}</span>`).join('')}</div>` : ''}
-            ${entryTimesText(e, e.date) ? `<div class="entry-times-line">⏰ ${escapeHTML(entryTimesText(e, e.date))}</div>` : ''}
+            ${(tt = entryTimesText(e, e.date)) ? `<div class="entry-times-line">⏰ ${escapeHTML(tt)}</div>` : ''}
             <div class="entry-body">${escapeHTML(body || (sites.length ? '' : '(내용 없음)'))}</div>
           </article>`;
       }).join('')
@@ -2468,20 +2475,20 @@ function fillEntryForm(v) {
 /* 업무일지는 쓰는 대로 그날 일지에 바로 저장. '작성 완료'를 누르기 전까지는 ✏️ 작성 중 */
 let entrySnapshot = null, entryChanged = false, entryAutoTimer = null, entryWip = true;
 function entryHasText(e) { return !!(e && (e.done || e.plan || e.note)); }
-function saveEntryDraft() { // 이름은 예전 그대로 (자동 저장 즉시 실행)
+/** 쓰던 일지를 지금 바로 저장 (입력이 멈추면 · 닫을 때 · 앱을 내릴 때) */
+function saveEntryDraft() {
   clearTimeout(entryAutoTimer);
   if (!editor.open || !editingKey) return;
   if (form.date.value && form.date.value !== editingKey) return; // 날짜를 바꾼 중에는 원래 날짜를 덮지 않음
   const v = readEntryForm();
-  if (JSON.stringify(v) === entryOriginal && !entryChanged) return;
-  if (JSON.stringify(v) === entryOriginal && entryChanged) { /* 원래대로 돌아옴: 그대로 저장 */ }
+  if (!entryChanged && JSON.stringify(v) === entryOriginal) return;
   // 업무일지는 내용만 저장 (출퇴근 시간은 버튼·플렉스 알림으로만)
   upsertEntry(editingKey, { siteIds: (v.siteIds || []).filter((id) => siteById(id)), done: v.done, plan: v.plan, note: v.note, wip: entryWip });
   entryChanged = true;
   document.getElementById('editorDelete').style.visibility = 'visible';
   renderEntryStatus();
 }
-function autoSaveEntry() { clearTimeout(entryAutoTimer); entryAutoTimer = setTimeout(saveEntryDraft, 500); }
+function autoSaveEntry() { clearTimeout(entryAutoTimer); entryAutoTimer = setTimeout(saveEntryDraft, 1000); }
 function renderEntryStatus() {
   const box = document.getElementById('entryRestore');
   const e = state.entries[editingKey];
@@ -2491,9 +2498,8 @@ function renderEntryStatus() {
     return;
   }
   if (!e) { box.innerHTML = ''; return; }
-  const t = e.updatedAt ? new Date(e.updatedAt) : new Date();
-  box.innerHTML = `<div class="entry-status ${e.wip ? '' : 'done'}">${e.wip ? '✏️ 작성 중' : '✅ 작성 완료'} · ${entryChanged ? `자동 저장됨 ${pad(t.getHours())}:${pad(t.getMinutes())}` : '저장돼 있어요'}
-    ${entryChanged ? '<button type="button" class="link-btn" data-entry-discard>↩ 되돌리기</button>' : ''}</div>`;
+  box.innerHTML = `<div class="entry-status ${e.wip ? '' : 'done'}">${e.wip ? '✏️ 작성 중' : '✅ 작성 완료'} · 자동 저장됨 ${nowHM(new Date(e.updatedAt || Date.now()))}
+    <button type="button" class="link-btn" data-entry-discard>↩ 되돌리기</button></div>`;
 }
 
 /** 이 날짜 전에 마지막으로 적은 '내일 할 일' (최근 30일) */
@@ -2511,9 +2517,8 @@ function renderPrevPlan() {
   const p = k ? prevPlanOf(k) : null;
   if (!p) { box.innerHTML = ''; return; }
   const got = form.done.value.includes(p.plan);
-  const ago = daysBetween(p.date, k);
   box.innerHTML = `<div class="prev-plan">
-    <div class="pp-head"><b>📌 ${ago === 1 ? '어제' : fmtMD(p.date) + (ago <= 7 ? ` (${DOW[fromKey(p.date).getDay()]})` : '')} 적은 내일 할 일</b>
+    <div class="pp-head"><b>📌 ${prevPlanLabel(p, k)} 적은 내일 할 일</b>
       <button type="button" class="chip ${got ? 'on' : ''}" data-prev-plan ${got ? 'disabled' : ''}>${got ? '✓ 가져왔어요' : '오늘 한 일로 가져오기'}</button></div>
     <p>${escapeHTML(p.plan)}</p></div>`;
 }
@@ -2556,7 +2561,7 @@ function closeEditor() {
       toast(`${fmtDateKo(form.date.value)}(으)로 옮겼어요${entryWip ? ' · ✏️ 작성 중' : ''}`);
     }
     editor.close();
-    render(); updateBell();
+    render();
     return;
   }
   saveEntryDraft();
@@ -2564,19 +2569,17 @@ function closeEditor() {
   if (entryChanged && e) toast(e.wip ? '✏️ 작성 중으로 저장했어요 · 다 쓰면 작성 완료를 눌러 주세요' : '저장했어요', 3000);
   editor.close();
   render();
-  updateBell();
-  if (state.view === 'home') render();
 }
 /** 그날 출퇴근 기록 (읽기 전용 · 출퇴근 달력에서 고침) */
 function entryTimesText(e, k) {
   const bits = [];
   if (e?.start) {
     const live = !e.end && k === todayKey();
-    const min = live ? workedMinutes({ ...e, end: nowHM() }) : workedMinutes(e);
+    const over = e.ot ? liveOver(e, k) : 0;
     bits.push(live ? `출근 ${e.start} · 지금 근무 중` : `출근 ${e.start} · 퇴근 ${e.end || '기록 없음'}`);
-    if (e.end || live) bits.push(`${live ? '' : '근무 '}${fmtLong(min)}${e.ot && overtimeMinutes(e) ? ` (잔업 ${fmtLong(overtimeMinutes(e))})` : ''}`);
+    if (e.end || live) bits.push(`${live ? '' : '근무 '}${fmtLong(liveWorked(e, k))}${over ? ` (잔업 ${fmtLong(over)})` : ''}`);
   }
-  if (e?.type && TYPE_LABEL[e.type] && e.type !== 'work') bits.push(TYPE_LABEL[e.type]);
+  if (e?.type && e.type !== 'work' && TYPE_LABEL[e.type]) bits.push(TYPE_LABEL[e.type]);
   return bits.join(' · ');
 }
 function renderEntryTimes() {
@@ -2597,12 +2600,10 @@ form.addEventListener('input', (ev) => {
   autoSaveEntry();
 });
 form.addEventListener('click', (ev) => {
-  const now = ev.target.closest('[data-now]');
-  if (now) return;
   if (ev.target.closest('[data-entry-att]')) {
     const k = editingKey;
     saveEntryDraft(); editor.close(); render();
-    if (typeof openAttDay === 'function') openAttDay(k);
+    openAttDay(k);
     return;
   }
   if (ev.target.closest('[data-prev-plan]')) {
@@ -2665,8 +2666,7 @@ function clearEntryText(k) {
   const e = state.entries[k];
   if (!e) return;
   upsertEntry(k, { done: '', plan: '', note: '', siteIds: [], wip: false });
-  const x = state.entries[k];
-  if (!x.start && !x.end && (!x.type || x.type === 'work')) deleteEntry(k);
+  cleanupEntry(k);
 }
 document.getElementById('editorDelete').addEventListener('click', () => {
   if (!state.entries[editingKey]) return;
@@ -4464,7 +4464,6 @@ viewEl.addEventListener('click', (ev) => {
     case 'drafts-clear':
       if (confirm('수리·생산 임시저장글을 모두 삭제할까요? 되돌릴 수 없어요.')) { storeRecDrafts([]); render(); toast('임시저장글을 모두 삭제했어요'); }
       break;
-    case 'resume-entry': { const w = wipEntries()[0]; if (w) openEditor(w.date); break; }
     case 'clock-in': clockIn(); break;
     case 'clock-out': clockOut(); break;
     case 'export-json': exportJSON(); break;
@@ -4739,7 +4738,7 @@ siteForm.addEventListener('click', (ev) => {
   if (inp) openQR(inp);
 });
 
-function anyDialogOpen() { return (typeof quoteSheet !== 'undefined' && quoteSheet.open) || (typeof fieldSheet !== 'undefined' && fieldSheet.open) || qrSheet.open || drawer.open || notiSheet.open || datePicker.open || traceSheet.open || editor.open || siteEditor.open || daySheet.open || backupSheet.open || contactSheet.open || (typeof attSheet !== 'undefined' && attSheet.open); }
+function anyDialogOpen() { return !!document.querySelector('dialog[open]'); }
 
 // 근무 중일 때 홈의 경과 시간 갱신
 setInterval(() => {
@@ -5029,11 +5028,11 @@ function launchTime(raw) {
     if (ago <= 720 && (!best || ago < best.ago)) best = { c, ago };
   }
   if (!best) return { t: nowHM(), k: todayKey() };
-  return { t: `${pad(Math.floor(best.c / 60))}:${pad(best.c % 60)}`, k: best.c > now ? addDaysKey(todayKey(), -1) : todayKey() };
+  return { t: fromMin(best.c), k: best.c > now ? addDaysKey(todayKey(), -1) : todayKey() };
 }
 const AUTO_SRC = { flex: '플렉스' };
 function runLaunchAction() {
-  const q = LAUNCH_QS; // 맨 처음에 읽어 두고 주소창에서는 지웠음
+  const q = LAUNCH_QS; // 맨 처음에 읽어 둔 주소 (주소창에서는 이미 지움)
   const act = q.get('action');
   if (!act) return;
   const k = todayKey();
@@ -5061,9 +5060,8 @@ function runLaunchAction() {
 }
 /** 플렉스 알림 → 자동화 앱(MacroDroid)이 열어 줄 때: 묻지 않고 기록 */
 function autoClock(act, t, src, k = todayKey()) {
-  if (!AUTO_SRC[src]) return;
   const e = state.entries[k];
-  const name = AUTO_SRC[src] || src;
+  const name = AUTO_SRC[src];
   go('attend');
   const log = (result) => {
     state.settings.lastAuto = { act, t, k, src, at: Date.now(), result };
@@ -5086,7 +5084,7 @@ function autoClock(act, t, src, k = todayKey()) {
     if (!e?.start) {
       upsertEntry(k, { end: t, auto: src, endBy: src });
       render();
-      if (typeof openAttDay === 'function') openAttDay(k);
+      openAttDay(k);
       toast(`📲 ${t} 퇴근 기록 · 출근 기록이 없어서 출근 시간을 넣어 주세요`, 4000);
       return;
     }
