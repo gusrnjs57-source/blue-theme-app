@@ -907,6 +907,7 @@ function topClockText() {
   const e = state.entries[todayKey()];
   if (e?.start && !e?.end) return `⏰ ${e.start} 출근 · ${fmtShort(liveWorked(e, todayKey()))}`;
   if (e?.start && e?.end) return `⏰ ${e.start} ~ ${e.end}`;
+  if (e?.end) return `⏰ ${e.end} 퇴근 · 출근 기록 없음`;
   if (e?.type && e.type !== 'work') return `🌴 ${TYPE_LABEL[e.type]}`;
   return '⏰ 출근 전';
 }
@@ -1371,7 +1372,7 @@ function renderAttend() {
     const e = state.entries[d];
     const dow = fromKey(d).getDay();
     const off = e?.type && e.type !== 'work';
-    const txt = e?.start ? `${e.start} ~ ${e.end || (d === k ? '근무 중' : '퇴근 기록 없음')}` : off ? TYPE_LABEL[e.type] : holidayOf(d) ? holidayOf(d).name : dow === 0 || dow === 6 ? '주말' : '기록 없음';
+    const txt = e?.start ? `${e.start} ~ ${e.end || (d === k ? '근무 중' : '퇴근 기록 없음')}` : e?.end ? `출근 기록 없음 ~ ${e.end}` : off ? TYPE_LABEL[e.type] : holidayOf(d) ? holidayOf(d).name : dow === 0 || dow === 6 ? '주말' : '기록 없음';
     const min = liveWorked(e, d);
     if (min) { total += min; workDays++; }
     const ym = d.slice(0, 7);
