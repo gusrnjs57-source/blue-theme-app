@@ -449,6 +449,7 @@ function renderQuote() {
       <button type="button" class="btn btn-primary pdf" data-q-pdf ${tpl ? '' : 'disabled'}>📄 PDF 저장</button>
       <button type="button" class="btn btn-ghost" data-q-preview ${tpl ? '' : 'disabled'}>👁 미리보기</button>
     </div>
+    ${rec?.endDate && typeof openShip === 'function' ? '<button type="button" class="btn btn-primary btn-block q-ship" data-q-ship>📤 고객에게 보내기 <small>안내 문구 + 견적서 PDF</small></button>' : ''}
     ${rec?.quote ? '<button type="button" class="link-btn danger q-remove" data-q-remove>🗑 이 견적서 삭제 (수리비 품목은 남아요)</button>' : ''}
     <p class="hint">품목은 수리 기록의 수리비 품목과 같아요. 여기서 고쳐도 수리비에 그대로 반영돼요. 수리비·부품 단가는 다음 견적에 기본값으로 쓰여요.</p>
     <div class="q-preview" hidden></div>`;
@@ -574,6 +575,7 @@ quoteSheet.addEventListener('click', async (ev) => {
   }
   if (t.closest('[data-q-xlsx]')) { quoteExport('xlsx'); return; }
   if (t.closest('[data-q-pdf]')) { quoteExport('pdf'); return; }
+  if (t.closest('[data-q-ship]')) { commitQuote({ silent: true }); const id = quoteRecId; quoteSheet.close(); openShip(id); return; }
   if (t.closest('[data-q-preview]')) {
     const box = quoteSheet.querySelector('.q-preview');
     if (!box.hidden) { box.hidden = true; box.innerHTML = ''; return; }

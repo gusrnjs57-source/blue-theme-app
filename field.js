@@ -358,6 +358,8 @@ function renderSite() {
         <button type="button" class="act-btn" data-site-total>🔢 전체 대수</button>
         <button type="button" class="act-btn" data-site-biz>🏢 회사</button>
         <button type="button" class="act-btn" data-site-memo>📝 메모</button>
+        <button type="button" class="act-btn ${state.field.meta[k]?.geo ? 'on' : ''}" data-site-geo>📍 위치${state.field.meta[k]?.geo ? ' ✓' : ''}</button>
+        <button type="button" class="act-btn" data-site-report>📄 고객 보고서</button>
         <button type="button" class="act-btn" data-site-rename>✏️ 이름·합치기</button>
         <button type="button" class="act-btn ${closed ? 'on' : 'del'}" data-site-close>${closed ? '↩ 종료 취소' : '🏁 현장 종료'}</button>
         <button type="button" class="act-btn del" data-site-remove>🗑 현장 삭제</button>

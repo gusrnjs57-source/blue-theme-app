@@ -5,13 +5,16 @@
 
 ## 구조
 - 빌드 없는 바닐라 JS PWA. 데이터는 전부 브라우저 localStorage (기기 한 대에만 저장).
-- 스크립트 순서: `app.js` → `attend.js` → `field.js` → `quote.js` → `snap.js` → `export.js` (전역 공유). 첫 `render()`는 app.js 끝에서, 주소 실행(`runLaunchAction`)은 DOMContentLoaded 뒤.
+- 스크립트 순서: `app.js` → `attend.js` → `field.js` → `quote.js` → `snap.js` → `export.js` → `ship.js` → `visit.js` → `voice.js` (전역 공유). 첫 `render()`는 app.js 끝에서, 주소 실행(`runLaunchAction`)은 DOMContentLoaded 뒤.
   - `app.js`: 상태·저장·홈·수리/생산·일지·캘린더·출퇴근 계산(`isLeave`, `leaveMinutes`, `liveWorked`, `workCap`, `attStatus`)·업무 보고서·자동 출퇴근(`autoClock`)
   - `attend.js`: 출퇴근 달력·날짜 시트·플렉스 자동 출퇴근 안내·중계(ntfy.sh) 가져오기
   - `field.js`: 현장(생산 납품 + 수리를 현장 하나로)
   - `quote.js`: 견적서
   - `snap.js`: 자동 복사본(IndexedDB) — 하루 한 번 + 지우기 직전(`snapBefore`). 설정에서 보고 되살리기
   - `export.js`: 전체 엑셀 파일(.xlsx, 시트별) — JSZip으로 직접 만듦. 수리·생산 시트는 `recordsRows`(CSV와 같은 표)
+  - `ship.js`: 출고 안내(문구 + 견적서 PDF 공유, `rec.shipNotice`), 고객용 장비 보고서 PDF(여러 쪽), 무상기간 끝나는 제품(`warrantyEnding`: 제품 30일·수리 보증 7일 전)
+  - `visit.js`: 현장 도착 인식(GPS). 위치는 `state.field.meta[현장].geo`, 방문은 일지 `entry.visits`. 위치 권한을 이미 허락했을 때만, 앱이 열려 있을 때만 확인
+  - `voice.js`: 말로 일지 쓰기(크롬 음성 인식). "내일" 뒤는 내일 할 일로(`splitVoice`)
 - **파일을 바꾸면 `sw.js`의 `CACHE` 버전을 꼭 올린다** (`worklog-vNN`). 새 JS 파일을 만들면 `sw.js` ASSETS와 `index.html`에도 추가.
 
 ## 작업 흐름
@@ -32,7 +35,7 @@
 - 연차: 입사 1년 미만에 생긴 연차(최대 11일)는 **없어지지 않고 다음 해로 넘어감** (`leaveInfo`의 `carry`).
 - 잔업수당은 시급 × 1.5 (대략). 주 52시간 경고는 실제 근무(잔업 체크 안 한 날은 8시간) 기준.
 - 무언가를 지우는 기능을 새로 만들면 지우기 직전에 `snapBefore('…삭제 전')`을 부른다.
-- 하지 않기로 한 것: 백업 알림 기능, 라우터 QR, 수리에 유심 칸, 기기 동기화·서버(나중에), 메모 라벨 변경, 일지 자주 쓰는 문구 버튼, 현장 점검 주기 알림. 수리 사진 첨부는 나중에.
+- 하지 않기로 한 것: 백업 알림 기능, 라우터 QR, 현장 QR 스티커(보류), ntfy 휴대폰 알림, 예비 부품 재고 관리, 수리에 유심 칸, 기기 동기화·서버(나중에), 메모 라벨 변경, 일지 자주 쓰는 문구 버튼, 현장 점검 주기 알림. 수리 사진 첨부는 나중에.
 - "API 설계 구조는 유지". 현장 제품 추가의 개통일 안내 "모르면 비워 두세요"는 그대로.
 
 ## 코드 습관

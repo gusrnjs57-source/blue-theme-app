@@ -311,7 +311,7 @@ function leaveUsed(year) {
 }
 /** 출퇴근·연차·일지 내용이 하나도 없는 기록인지 */
 function entryEmpty(e) {
-  return !e.start && !e.end && !isLeave(e) && !e.done && !e.plan && !e.note && !(e.siteIds || []).length;
+  return !e.start && !e.end && !isLeave(e) && !e.done && !e.plan && !e.note && !(e.siteIds || []).length && !(e.visits || []).length;
 }
 /** 빈 기록이 됐으면 지움 */
 function cleanupEntry(k) { const e = state.entries[k]; if (e && entryEmpty(e)) deleteEntry(k); }
@@ -798,6 +798,13 @@ function notifications() {
     const ssig = cs.map((x) => `${x.s.key}:${x.n}`).sort().join(',');
     if (cs.length && ssig !== ns.closedSeen) out.push({ id: 'closed', icon: '🏁', title: `종료한 현장에 남은 제품 ${cs.reduce((a, x) => a + x.n, 0)}대`, sub: cs.slice(0, 3).map((x) => `${x.s.name} ${x.n}대`).join(' · ') + ' · 이동이나 폐기로 정리해 주세요', action: `site:${cs[0].s.name}`, btn: '보기', dismiss: 'closed', sig: ssig });
   }
+  // 현장에 나가 있는 제품 무상기간 끝남 (제품 30일 · 수리 보증 7일 전부터)
+  const wend = typeof warrantyEnding === 'function' ? warrantyEnding() : [];
+  const wsig = wend.map((x) => `${x.key}:${x.w.end}`).sort().join(',');
+  if (wend.length && wsig !== ns.wendSeen) {
+    const bySite = [...wend.reduce((m, x) => m.set(x.site, [...(m.get(x.site) || []), x]), new Map()).entries()];
+    out.push({ id: 'wend', icon: '🛡️', title: `무상기간 끝나는 제품 ${wend.length}대`, sub: bySite.slice(0, 3).map(([n, xs]) => `${n} ${xs.length}대 (D-${Math.min(...xs.map((x) => x.d))})`).join(' · '), action: 'wend', btn: '보기', dismiss: 'wend', sig: wsig });
+  }
   // 연차 사라지는 날 (입사 1년 이후 · 연차 기간 끝나기 60일 전부터)
   const li = leaveInfo();
   if (li && li.years >= 1 && li.left > 0) {
@@ -864,6 +871,7 @@ notiSheet.addEventListener('click', (ev) => {
     else if (dm.dataset.notiDismiss === 'closed') ns.closedSeen = dm.dataset.sig;
     else if (dm.dataset.notiDismiss === 'nolog') ns.nologSeen = dm.dataset.sig;
     else if (dm.dataset.notiDismiss === 'leave') ns.leaveSeen = dm.dataset.sig;
+    else if (dm.dataset.notiDismiss === 'wend') ns.wendSeen = dm.dataset.sig;
     else ns.waitSeen = dm.dataset.sig;
     saveNotiState(ns);
     renderNoti(); updateBell();
@@ -880,6 +888,7 @@ notiSheet.addEventListener('click', (ev) => {
     else if (a.dataset.notiAction.startsWith('entry:')) openEditor(a.dataset.notiAction.slice(6));
     else if (a.dataset.notiAction.startsWith('rec:')) openCostOf(a.dataset.notiAction.slice(4));
     else if (a.dataset.notiAction.startsWith('site:')) openSite(a.dataset.notiAction.slice(5));
+    else if (a.dataset.notiAction === 'wend') openWarrantyEnding();
   }
 });
 
@@ -1220,6 +1229,7 @@ window.addEventListener('resize', () => {
 function renderCoverHome() {
   viewEl.innerHTML = `
     <div class="cover-home">
+      ${typeof nearSiteHTML === 'function' ? nearSiteHTML() : ''}
       ${todayCardHTML()}
       <button type="button" class="btn btn-primary btn-block cover-log" data-cover-log>📒 오늘 일지 쓰기</button>
       <button type="button" class="link-btn cover-full" data-cover-full>전체 홈 보기 ›</button>
@@ -1314,7 +1324,7 @@ function renderHome() {
       </div>
     </button>` : '',
   };
-  viewEl.innerHTML = homeLayout().filter((x) => x.on && B[x.id]).map((x) => B[x.id]()).join('')
+  viewEl.innerHTML = (typeof nearSiteHTML === 'function' ? nearSiteHTML() : '') + homeLayout().filter((x) => x.on && B[x.id]).map((x) => B[x.id]()).join('')
     + '<button type="button" class="link-btn home-edit" data-go="homeset">✏️ 홈 화면 편집</button>';
 }
 
@@ -2315,7 +2325,7 @@ function renderRecords(kind) {
           ${s.kind === 'repair' ? `<div class="site-line"><button type="button" class="link-btn" data-open-site="${escapeHTML(s.name)}">🏗️ 현장 현황 보기 ›</button></div>` : ''}
           ${s.kind === 'repair' && s.endDate && !s.costFree && !(Number(s.cost) > 0) ? `<div class="site-line nocost">💰 <b>수리비 미입력</b> <button type="button" class="link-btn" data-cost-open="${s.id}">입력하기 ›</button></div>` : ''}
           ${s.kind === 'repair' && (s.costFree || costOf(s)) ? `<div class="site-line">💰 ${s.costFree ? '<span class="w-chip free">무상 수리</span>' : `수리비 <b>${won(costOf(s).total)}</b> <span class="muted">(부가세 포함 · 공급가 ${won(costOf(s).supply)})</span>`}</div>` : ''}
-          ${s.kind === 'repair' && (s.endDate || s.quote) ? `<div class="quote-row"><button type="button" class="btn ${s.quote ? 'btn-ghost' : 'btn-primary'} quote-btn" data-quote="${s.id}">🧾 견적서${s.quote ? ` <span class="mono muted">${escapeHTML(s.quote.no)}</span>` : ' 만들기'}</button></div>` : ''}
+          ${s.kind === 'repair' && (s.endDate || s.quote) ? `<div class="quote-row"><button type="button" class="btn ${s.quote ? 'btn-ghost' : 'btn-primary'} quote-btn" data-quote="${s.id}">🧾 견적서${s.quote ? ` <span class="mono muted">${escapeHTML(s.quote.no)}</span>` : ' 만들기'}</button>${s.endDate ? `<button type="button" class="btn ${s.shipNotice ? 'btn-ghost' : 'btn-primary alt'} quote-btn" data-ship="${s.id}">📤 출고 안내${s.shipNotice ? ` <span class="muted">${fmtMD(keyDate(s.shipNotice.at))} 보냄</span>` : ''}</button>` : ''}</div>` : ''}
           ${s.nvrFen ? `<div class="site-line">🖥️ NVR FEN <span class="mono">${escapeHTML(s.nvrFen)}</span></div>` : ''}
           ${siteDeviceCount(s) ? `<div class="site-line">🛡️ 입고 시 ${warrantyCountsHTML(wc)}</div>` : ''}
           ${siteDevices(s).some((d) => (d.moves || []).length) ? `<div class="site-line">🚚 현장 이동 기록 <b>${siteDevices(s).filter((d) => (d.moves || []).length).length}대</b> <span class="muted">(${escapeHTML([...new Set(siteDevices(s).flatMap((d) => (d.moves || []).map((m) => m.from)).filter(Boolean))].slice(0, 2).join(', '))}에서)</span></div>` : ''}
@@ -2827,6 +2837,7 @@ function dayActivity(k) {
   const out = [];
   const add = (text, siteId) => { if (!out.some((x) => x.text === text)) out.push({ text, siteId }); };
   const cnt = (s) => { const n = siteDeviceCount(s); return n ? ` ${n}대` : ''; };
+  (state.entries[k]?.visits || []).forEach((v) => add(typeof visitLine === 'function' ? visitLine(v) : `${v.site} 현장 방문`));
   [...state.sites].sort((a, b) => a.startDate.localeCompare(b.startDate) || (a.createdAt || 0) - (b.createdAt || 0)).forEach((s) => {
     const name = s.name || '(이름 없음)';
     if ((s.kind || 'repair') === 'production') {
@@ -4740,6 +4751,8 @@ viewEl.addEventListener('click', (ev) => {
   if (co) { openCostOf(co.dataset.costOpen); return; }
   const qb = ev.target.closest('[data-quote]');
   if (qb) { openQuote(qb.dataset.quote); return; }
+  const sb = ev.target.closest('[data-ship]');
+  if (sb) { openShip(sb.dataset.ship); return; }
   const site = ev.target.closest('[data-site]');
   if (site) { openRecordEditor(site.dataset.site); return; }
   const ctc = ev.target.closest('[data-contact]');
