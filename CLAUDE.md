@@ -5,12 +5,13 @@
 
 ## 구조
 - 빌드 없는 바닐라 JS PWA. 데이터는 전부 브라우저 localStorage (기기 한 대에만 저장).
-- 스크립트 순서: `app.js` → `attend.js` → `field.js` → `quote.js` (전역 공유). 첫 `render()`는 app.js 끝에서, 주소 실행(`runLaunchAction`)은 DOMContentLoaded 뒤.
+- 스크립트 순서: `app.js` → `attend.js` → `field.js` → `quote.js` → `snap.js` → `export.js` (전역 공유). 첫 `render()`는 app.js 끝에서, 주소 실행(`runLaunchAction`)은 DOMContentLoaded 뒤.
   - `app.js`: 상태·저장·홈·수리/생산·일지·캘린더·출퇴근 계산(`isLeave`, `leaveMinutes`, `liveWorked`, `workCap`, `attStatus`)·업무 보고서·자동 출퇴근(`autoClock`)
   - `attend.js`: 출퇴근 달력·날짜 시트·플렉스 자동 출퇴근 안내·중계(ntfy.sh) 가져오기
   - `field.js`: 현장(생산 납품 + 수리를 현장 하나로)
   - `quote.js`: 견적서
   - `snap.js`: 자동 복사본(IndexedDB) — 하루 한 번 + 지우기 직전(`snapBefore`). 설정에서 보고 되살리기
+  - `export.js`: 전체 엑셀 파일(.xlsx, 시트별) — JSZip으로 직접 만듦. 수리·생산 시트는 `recordsRows`(CSV와 같은 표)
 - **파일을 바꾸면 `sw.js`의 `CACHE` 버전을 꼭 올린다** (`worklog-vNN`). 새 JS 파일을 만들면 `sw.js` ASSETS와 `index.html`에도 추가.
 
 ## 작업 흐름

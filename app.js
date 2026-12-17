@@ -2625,6 +2625,11 @@ function renderSettings() {
       <label class="check-row switch-row"><input type="checkbox" data-plan-checklist ${st.planChecklist ? 'checked' : ''} /> <span>어제 적은 '내일 할 일'을 체크리스트로 보기</span></label>
       <p class="hint" style="margin:6px 0 0">켜면 다음 일지에서 할 일이 한 줄씩 체크 칸으로 나와요. 체크하면 '오늘 한 일'로 들어가고, 못 한 건 버튼 하나로 다시 '내일 할 일'로 넘겨요.</p>
     </section>
+    <section class="card">
+      <h3>📗 전체 엑셀 파일</h3>
+      <p class="hint" style="margin:0 0 10px">일지·출퇴근·월별 근무·수리·생산·견적서·현장 제품·거래처·연차를 <b>엑셀 파일 하나</b>에 시트별로 정리해서 저장해요.</p>
+      <button class="btn btn-primary btn-block" data-action="export-xlsx">📗 전체 엑셀로 저장</button>
+    </section>
     ${typeof quoteSettingsCardHTML === 'function' ? quoteSettingsCardHTML() : ''}
     <section class="card" id="snapCard">${snapCardHTML()}</section>
     <section class="card backup-card">
@@ -4494,6 +4499,10 @@ function exportCSV() {
   download(`${FILE_PREFIX.log}_${fileStamp()}.csv`, toCSV(rows), 'text/csv;charset=utf-8');
 }
 function exportRecordsCSV(kind) {
+  download(`${FILE_PREFIX[kind]}_${fileStamp()}.csv`, toCSV(recordsRows(kind)), 'text/csv;charset=utf-8');
+}
+/** 수리·생산 기록 → 표 (첫 줄 제목, 제품 한 대가 한 줄) */
+function recordsRows(kind) {
   const k = KIND[kind];
   const isRep = kind === 'repair';
   const head = [isRep ? '회사명' : '납품 회사명', k.nameLabel, k.addrLabel, k.mgrLabel, '연락처', '이메일', ...(isRep ? ['NVR FEN'] : []), k.startLabel, k.endLabel, '상태', '기간(일)', '총 대수', '제품번호', '제품명', '카메라 제조사', '카메라 IP', '카메라 S/N', '라우터 S/N'];
@@ -4522,7 +4531,7 @@ function exportRecordsCSV(kind) {
       rows.push(row);
     });
   });
-  download(`${FILE_PREFIX[kind]}_${fileStamp()}.csv`, toCSV(rows), 'text/csv;charset=utf-8');
+  return rows;
 }
 /* ---------- 백업 불러오기: 파일 내용 미리보기 → 합치기 / 바꾸기 ---------- */
 const backupSheet = document.getElementById('backupSheet');
@@ -4865,6 +4874,7 @@ viewEl.addEventListener('click', (ev) => {
     case 'share-json': shareJSON(); break;
     case 'go-backup': go('settings'); break;
     case 'export-csv': exportCSV(); break;
+    case 'export-xlsx': exportAllXlsx(); break;
     case 'export-records-csv': exportRecordsCSV(a.dataset.kind); break;
     case 'wipe':
       if (confirm('모든 일지, 수리·생산 기록, 거래처를 삭제할까요?\n지우기 직전 상태는 설정 › 자동 복사본에 남아요.')) {
