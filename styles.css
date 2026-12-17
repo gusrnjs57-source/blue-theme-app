@@ -1536,3 +1536,5 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .hs-row.dragging { z-index: 5; box-shadow: 0 10px 28px rgba(20, 60, 120, 0.25); border-radius: 12px; transition: none; }
 .hs-row.dragging .hs-grip { color: var(--blue-600); cursor: grabbing; }
 .home-set { overflow: visible; }
+.ac-relay { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 10px; }
+.ac-relay small { flex-basis: 100%; }

@@ -349,10 +349,56 @@ viewEl.addEventListener('touchend', (ev) => {
   }
 }, { passive: true });
 
-/* ---------- 플렉스 알림 → 자동 출퇴근 안내 ---------- */
-function autoClockURL(act) {
-  return `${location.origin}${location.pathname}?action=${act}&src=flex&t=[hour]:[minute]`;
+/* ---------- 플렉스 알림 → 자동 출퇴근 ----------
+ * MacroDroid 가 플렉스 알림을 보면 'HTTP 요청'으로 중계 서비스(ntfy.sh)에 "clock-in"/"clock-out" 한 줄을 보냄.
+ * 폰이 잠겨 있어도 보내짐. 업무일지를 열 때 그 메시지를 가져와서 받은 시각으로 기록.
+ * (ntfy.sh 는 메시지를 12시간 보관 → 그 안에 업무일지를 한 번 열면 됨) */
+const RELAY_HOST = 'https://ntfy.sh';
+function relayTopic() {
+  if (!state.settings.relayTopic) {
+    const a = new Uint8Array(12); crypto.getRandomValues(a);
+    state.settings.relayTopic = 'wl' + [...a].map((x) => x.toString(16).padStart(2, '0')).join('');
+    saveSettings();
+  }
+  return state.settings.relayTopic;
 }
+function autoClockURL(act) { return `${RELAY_HOST}/${relayTopic()}/publish?message=${act}`; }
+let relayBusy = false;
+/** 중계에 쌓인 출퇴근 메시지를 가져와서 기록. 반환: 처리한 개수 (실패하면 -1) */
+async function pullRelay() {
+  if (relayBusy || !state.settings.relayTopic || !navigator.onLine) return 0;
+  relayBusy = true;
+  try {
+    const since = state.settings.relaySince || '12h';
+    const res = await fetch(`${RELAY_HOST}/${state.settings.relayTopic}/json?poll=1&since=${encodeURIComponent(since)}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(res.status);
+    const msgs = (await res.text()).split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } })
+      .filter((m) => m && m.event === 'message').sort((a, b) => a.time - b.time);
+    let n = 0;
+    const seen = new Set(state.settings.relaySeen || []);
+    for (const m of msgs) {
+      const act = String(m.message || '').trim();
+      if (seen.has(m.id)) continue; // 이미 처리한 신호
+      seen.add(m.id);
+      if (act === 'clock-in' || act === 'clock-out') {
+        const d = new Date(m.time * 1000);
+        autoClock(act, nowHM(d), 'flex', toKey(d), true);
+        n++;
+      }
+      state.settings.relaySince = m.id;
+    }
+    state.settings.relaySeen = [...seen].slice(-50);
+    state.settings.relayChecked = Date.now();
+    saveSettings();
+    if (n && !document.querySelector('dialog[open]')) render();
+    return n;
+  } catch { return -1; } finally { relayBusy = false; }
+}
+// 앱을 열 때 · 화면으로 돌아올 때 · 켜 둔 동안 5분마다
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pullRelay(); });
+window.addEventListener('online', () => pullRelay());
+setInterval(() => { if (!document.hidden) pullRelay(); }, 5 * 60000);
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => pullRelay()); else pullRelay();
 function autoClockHTML() {
   const la = state.settings.lastAuto;
   const last = la ? `마지막 자동 기록: ${fmtMD(la.k)} ${la.t} ${la.act === 'clock-in' ? '출근' : '퇴근'} 알림${la.result ? ' → ' + la.result : ''}` : '아직 자동으로 기록된 적이 없어요';
@@ -362,23 +408,41 @@ function autoClockHTML() {
     <details ${state.settings.autoGuideOpen ? 'open' : ''} data-ac-guide>
       <summary><span>📲 플렉스 알림으로 자동 출퇴근</span><small class="${la ? 'ok' : 'muted'}">${last}</small></summary>
       ${(state.settings.autoLog || []).length ? `<div class="ac-log"><b>최근 자동 기록</b>${state.settings.autoLog.slice(0, 6).map((x) => `<span>${fmtMD(x.k)} ${x.t} ${x.act === 'clock-in' ? '출근' : '퇴근'} 알림 → ${escapeHTML(x.result || '')}</span>`).join('')}</div>` : ''}
-      <p class="hint">휴대폰 알림창에 플렉스 출근·퇴근 알림이 오면 <b>MacroDroid</b>(무료 앱)가 업무일지를 열어서 그 시각으로 바로 기록해요. 처음에 한 번만 설정하면 돼요.</p>
+      <p class="hint">플렉스 출근·퇴근 알림이 오면 <b>MacroDroid</b>(무료 앱)가 신호를 보내 두고, 업무일지를 열 때 그 시각으로 기록돼요. 폰이 잠겨 있어도 돼요. 처음에 한 번만 설정하면 돼요.</p>
       <ol class="ac-steps">
         ${step(1, '플레이스토어에서 <b>MacroDroid</b> 설치 → 처음 열 때 <b>알림 접근 권한</b> 허용')}
-        ${step(2, '<b>＋ 매크로 추가</b> → 이름: <b>출근</b><br>트리거 <b>＋</b> → 장치 이벤트 › <b>알림</b> › <b>알림 수신</b> → 앱 고르기: <b>flex</b> → 텍스트 일치: <b>포함</b> · <code>근무 기록을 시작했어요</code>')}
-        ${step(3, `액션 <b>＋</b> → 애플리케이션 › <b>웹사이트 열기</b> → 아래 출근 주소를 붙여넣기 → 열 앱: <b>업무일지</b> (물어보면 '항상')${url('clock-in', '출근')}`)}
-        ${step(4, '저장(✓). 같은 방법으로 매크로 하나 더 → 이름: <b>퇴근</b> · 텍스트: <code>근무를 종료했어요</code>')}
-        ${step(5, `액션에 퇴근 주소 붙여넣기${url('clock-out', '퇴근')}`)}
+        ${step(2, '<b>＋ 매크로 추가</b> → 이름: <b>출근</b><br>발동 <b>＋</b> → <b>알림 수신</b> → 앱: <b>flex</b> → 이 단어를 포함하면: <code>근무 기록을 시작</code>')}
+        ${step(3, `동작 <b>＋</b> → 🔍 <b>HTTP 요청</b> → 방법 <b>GET</b> → URL에 아래 출근 주소 붙여넣기 (예전에 넣은 '웹사이트 열기'는 지워요)${url('clock-in', '출근')}`)}
+        ${step(4, '저장. 같은 방법으로 매크로 하나 더 → 이름: <b>퇴근</b> · 단어: <code>근무를 종료</code>')}
+        ${step(5, `동작에 HTTP 요청 · 퇴근 주소 붙여넣기${url('clock-out', '퇴근')}`)}
         ${step(6, '휴대폰 설정 › 애플리케이션 › MacroDroid › 배터리 › <b>제한 없음</b> (안 하면 가끔 안 돌아가요)')}
       </ol>
-      <p class="hint">• 주소 끝 <code>[hour]:[minute]</code>는 MacroDroid가 알림 온 시각으로 바꿔 줘요. 폰이 잠겨 있어 앱이 늦게 열려도 알림 시각으로 기록돼요.<br>
-      • 이미 출근 기록이 있으면 다시 찍지 않아요. 퇴근 알림이 또 오면 마지막 시각으로 바꿔요.<br>
-      • 자동으로 찍힌 날은 날짜를 눌렀을 때 <b>📲 플렉스 자동</b>이라고 보여요. 잘못 찍히면 그 자리에서 고치면 돼요.<br>
-      • MacroDroid에서 매크로를 눌러 <b>테스트 실행</b>을 하면 실제로 기록돼요. 시험한 뒤 달력에서 지워 주세요.</p>
+      <div class="ac-relay"><button type="button" class="btn btn-ghost" data-ac-relay-test>🔌 연결 시험</button><button type="button" class="btn btn-ghost" data-ac-relay-pull>🔄 지금 가져오기</button>
+        <small class="muted">${state.settings.relayChecked ? `마지막 확인 ${fmtMD(toKey(new Date(state.settings.relayChecked)))} ${nowHM(new Date(state.settings.relayChecked))}` : '아직 확인 안 함'}</small></div>
+      <p class="hint">• 폰이 <b>잠겨 있어도</b> MacroDroid가 출퇴근 신호를 중계 서비스(ntfy.sh)로 보내 두고, 업무일지를 열 때 가져와서 <b>알림 온 시각</b>으로 기록해요. 화면이 열리거나 크롬 탭이 생기지 않아요.<br>
+      • 중계 서비스는 신호를 <b>12시간</b> 보관해요. 출근 신호는 그날 저녁까지 업무일지를 한 번 열면 들어가요.<br>
+      • 주소의 긴 영문·숫자는 이 폰만의 비밀 이름이에요. 다른 사람에게 보내지 마세요.<br>
+      • 이미 출근 기록이 있으면 다시 찍지 않아요. 퇴근 신호가 또 오면 마지막 시각으로 바꿔요.<br>
+      • MacroDroid에서 <b>테스트 실행</b>을 하면 실제로 기록돼요. 시험한 뒤 달력에서 지워 주세요.</p>
     </details>
   </section>`;
 }
 viewEl.addEventListener('click', async (ev) => {
+  if (ev.target.closest('[data-ac-relay-pull]')) {
+    const n = await pullRelay();
+    toast(n < 0 ? '❌ 가져오지 못했어요 · 인터넷 연결을 확인해 주세요' : n ? `${n}건 가져왔어요` : '새로 온 출퇴근 신호가 없어요');
+    render(); return;
+  }
+  if (ev.target.closest('[data-ac-relay-test]')) {
+    toast('연결 시험 중…');
+    try {
+      const r = await fetch(`${RELAY_HOST}/${relayTopic()}`, { method: 'POST', body: 'test' });
+      if (!r.ok) throw new Error(r.status);
+      const n = await pullRelay();
+      toast(n < 0 ? '❌ 보내기는 됐는데 가져오지 못했어요' : '✅ 연결 정상 · MacroDroid 신호를 받을 수 있어요', 3500);
+    } catch { toast('❌ 중계 서비스에 연결하지 못했어요 · 인터넷 연결을 확인해 주세요', 4000); }
+    render(); return;
+  }
   const c = ev.target.closest('[data-ac-copy]');
   if (!c) return;
   const u = autoClockURL(c.dataset.acCopy);

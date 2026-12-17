@@ -5077,10 +5077,10 @@ function runLaunchAction() {
   else if (act === 'write-today') openEditor(k);
 }
 /** 플렉스 알림 → 자동화 앱(MacroDroid)이 열어 줄 때: 묻지 않고 기록 */
-function autoClock(act, t, src, k = todayKey()) {
+function autoClock(act, t, src, k = todayKey(), quiet = false) {
   const e = state.entries[k];
   const name = AUTO_SRC[src];
-  go('attend');
+  if (!quiet) go('attend');
   const log = (result) => {
     state.settings.lastAuto = { act, t, k, src, at: Date.now(), result };
     state.settings.autoLog = [{ act, t, k, at: Date.now(), result }, ...(state.settings.autoLog || [])].slice(0, 10);
@@ -5090,7 +5090,7 @@ function autoClock(act, t, src, k = todayKey()) {
     if (e?.start) { log('이미 출근 기록 있음'); toast(`📲 ${name} 출근 알림 · 이미 ${e.start}에 출근 기록이 있어요`, 3500); return; }
     log('출근 기록');
     clockIn(t, { auto: src, startBy: src }, k);
-    toast(`📲 ${name} 알림으로 ${t} 출근 기록`, 3500);
+    toast(`📲 ${name} 알림으로 ${k === todayKey() ? '' : fmtMD(k) + ' '}${t} 출근 기록`, 3500);
   } else {
     // 출근 30분 전 ~ 출근 30분 뒤 사이에 온 퇴근 알림은 잘못 온 것으로 보고 무시 (매크로 문구가 출근 알림에도 걸리는 경우)
     if (e?.start && !e.end && toMin(t) - toMin(e.start) < 30) {
@@ -5102,15 +5102,15 @@ function autoClock(act, t, src, k = todayKey()) {
     if (!e?.start) {
       upsertEntry(k, { end: t, auto: src, endBy: src });
       render();
-      openAttDay(k);
+      if (!quiet) openAttDay(k);
       toast(`📲 ${t} 퇴근 기록 · 출근 기록이 없어서 출근 시간을 넣어 주세요`, 4000);
       return;
     }
     const before = e.end;
     clockOut(t, { auto: src, endBy: src }, k);
-    toast(before ? `📲 ${name} 알림 · 퇴근 시간을 ${before} → ${t}로 바꿨어요` : `📲 ${name} 알림으로 ${t} 퇴근 기록 · 수고했어요!`, 3500);
+    toast(before ? `📲 ${name} 알림 · 퇴근 시간을 ${before} → ${t}로 바꿨어요` : `📲 ${name} 알림으로 ${k === todayKey() ? '' : fmtMD(k) + ' '}${t} 퇴근 기록 · 수고했어요!`, 3500);
   }
-  navigator.vibrate?.(60);
+  if (!quiet) navigator.vibrate?.(60);
 }
 // 다른 스크립트(attend.js 등)까지 다 읽은 뒤에 실행
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', runLaunchAction); else runLaunchAction();
