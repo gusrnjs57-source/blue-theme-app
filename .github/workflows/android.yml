@@ -6,7 +6,7 @@ name: 안드로이드 앱 만들기
 on:
   push:
     branches: [main]
-    paths-ignore: ['**.md']
+    paths-ignore: ['**.md', 'scripts/app-test.cjs', 'scripts/run-app-test.sh', '.github/workflows/android-test.yml']
   workflow_dispatch:
 
 permissions:

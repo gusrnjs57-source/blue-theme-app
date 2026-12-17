@@ -156,8 +156,8 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
   await step('퇴근 버튼', async () => {
     await clean();
     await ev(() => go('attend')); await sleep(500);
-    const b = await page.$('[data-action="clock-out"]');
-    if (b) { await b.click(); await sleep(800); }
+    // 화면이 다시 그려져도 다시 찾아서 누름
+    if (await page.$('[data-action="clock-out"]')) { await page.locator('[data-action="clock-out"]').first().click({ timeout: 15000 }); await sleep(800); }
     const e = await ev(() => state.entries[todayKey()]);
     check('퇴근 버튼', !!e?.end, e?.end || '버튼 없음');
     await shot('23-attend');
