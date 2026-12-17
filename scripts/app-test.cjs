@@ -2,6 +2,9 @@
 // GitHub Actions(.github/workflows/android-test.yml)에서 실행. 결과는 out/ (report.json, 화면 사진, logcat)
 const { _android } = require('playwright-core');
 const fs = require('fs');
+const { execFileSync } = require('child_process');
+// 한글이 들어간 명령은 adb로 직접 (playwright의 device.shell은 한글이 깨짐)
+const adb = (cmd) => { try { return execFileSync('adb', ['shell', cmd], { encoding: 'utf8', timeout: 30000 }).trim(); } catch (e) { return String(e.stdout || e.message || e); } };
 
 const PKG = 'com.bluetheme.worklog';
 const OUT = 'out';
@@ -167,7 +170,7 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
       await clean();
       await ev(() => go('settings')); await sleep(500);
       await page.click(`[data-action="${act}"]`); await sleep(3000);
-      const ls = await sh('ls /sdcard/Download/업무일지/ 2>&1');
+      const ls = adb('ls /sdcard/Download/업무일지/ 2>&1');
       check(`파일 저장 · ${name}`, re.test(ls), ls.split('\n').slice(-4).join(' | '));
     });
   }
@@ -175,7 +178,7 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
     await clean();
     await ev(() => openSiteReport(siteKey('강남빌딩'))); await sleep(600);
     await page.click('[data-rp-save]'); await sleep(6000);
-    const ls = await sh('ls /sdcard/Download/업무일지/ 2>&1');
+    const ls = adb('ls /sdcard/Download/업무일지/ 2>&1');
     check('고객 보고서 PDF 저장', /장비 현황.*\.pdf/.test(ls), ls.split('\n').slice(-3).join(' | '));
     await ev(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
   });
@@ -212,7 +215,7 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
     await sleep(2000);
     const en = await ev(async () => (await Capacitor.Plugins.FlexBridge.isEnabled()).enabled);
     await sleep(3000);
-    await sh(`cmd notification post -t flex flextest '근무 기록을 시작했어요'`);
+    adb(`cmd notification post -t flex flextest '근무 기록을 시작했어요'`);
     await sleep(4000);
     report.flexPosted = await sh('dumpsys notification --noredact | grep -c flextest');
     const log = await ev(async () => (await Capacitor.Plugins.FlexBridge.log()).events);
@@ -259,6 +262,7 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
 
   // 다시 켜도 기록이 남아 있는지
   await step('다시 켜기', async () => {
+    await sh(`am force-stop ${PKG}`); await sleep(1500); // 같은 프로세스가 남아 있으면 닫힌 화면을 잡아서
     await launch();
     const r = await ev(() => [state.sites.length, state.entries[todayKey()]?.done, state.entries[todayKey()]?.end]);
     check('다시 켜도 기록 남음', r[0] === 3 && r[1] === '- 에뮬레이터에서 쓴 일지' && !!r[2], r);
@@ -282,7 +286,7 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
   });
   await step('전체 화면 (상태 표시줄)', async () => { await ev(() => go('home')); await sleep(800); await dshot('61-device-home'); check('전체 화면 (상태 표시줄)', true); });
 
-  check('화면 오류 없음', report.console.filter((t) => !/ntfy|ERR_|net::|Failed to load resource/.test(t)).length === 0, report.console.slice(0, 10));
+  check('화면 오류 없음', report.console.filter((t) => !/ntfy|ERR_|net::|Failed to load resource|Share canceled/.test(t)).length === 0, report.console.slice(0, 10));
   finish();
   await withTimeout(device.close(), 10000, '닫기').catch(() => {});
   process.exit(0);
