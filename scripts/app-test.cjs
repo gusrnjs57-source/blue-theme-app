@@ -8,8 +8,24 @@ const OUT = 'out';
 fs.mkdirSync(OUT, { recursive: true });
 const report = { checks: [], console: [] };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-function check(name, ok, info = '') { report.checks.push({ name, ok: !!ok, info: typeof info === 'string' ? info : JSON.stringify(info) }); console.log(`${ok ? 'OK  ' : 'FAIL'} ${name} ${typeof info === 'string' ? info : JSON.stringify(info)}`); }
-async function step(name, fn) { try { await fn(); } catch (e) { check(name, false, String(e?.message || e).slice(0, 400)); } }
+function check(name, ok, info = '') {
+  const line = `${ok ? 'OK  ' : 'FAIL'} ${name} ${typeof info === 'string' ? info : JSON.stringify(info)}`;
+  report.checks.push({ name, ok: !!ok, info: typeof info === 'string' ? info : JSON.stringify(info) });
+  console.log(line);
+  fs.appendFileSync(`${OUT}/progress.txt`, line + '\n'); // 중간에 멈춰도 어디까지 됐는지 남게
+}
+const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`${what} ${ms / 1000}초 넘게 걸림`)), ms))]);
+async function step(name, fn, ms = 90000) {
+  fs.appendFileSync(`${OUT}/progress.txt`, `.. ${name}\n`);
+  try { await withTimeout(fn(), ms, name); } catch (e) { check(name, false, String(e?.message || e).slice(0, 400)); }
+}
+function finish(extra = {}) {
+  const fails = report.checks.filter((c) => !c.ok);
+  fs.writeFileSync(`${OUT}/report.json`, JSON.stringify({ ...report, ...extra }, null, 1));
+  fs.writeFileSync(`${OUT}/summary.txt`, `통과 ${report.checks.length - fails.length} / ${report.checks.length}${extra.fatal ? ' (중간에 멈춤)' : ''}\n` + report.checks.map((c) => `${c.ok ? 'OK  ' : 'FAIL'} ${c.name} ${c.info}`).join('\n') + `\n\n화면 오류:\n${report.console.join('\n')}${extra.fatal ? `\n\n멈춘 이유:\n${extra.fatal}` : ''}`);
+}
+// 전체 20분 넘으면 지금까지 결과만 남기고 끝
+setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exit(0); }, 20 * 60000);
 
 (async () => {
   const [device] = await _android.devices();
@@ -20,7 +36,7 @@ async function step(name, fn) { try { await fn(); } catch (e) { check(name, fals
   const dshot = async (name) => { try { fs.writeFileSync(`${OUT}/${name}.png`, await device.screenshot()); } catch { /* */ } };
   const launch = async () => {
     await sh(`am start -W -n ${PKG}/.MainActivity`);
-    const wv = await device.webView({ pkg: PKG });
+    const wv = await withTimeout(device.webView({ pkg: PKG }), 60000, '웹뷰 연결');
     page = await wv.page();
     page.on('console', (m) => { if (m.type() === 'error') report.console.push(m.text()); });
     page.on('pageerror', (e) => report.console.push('PAGEERROR ' + e.message));
@@ -33,7 +49,7 @@ async function step(name, fn) { try { await fn(); } catch (e) { check(name, fals
   // 권한 미리 주기 (시험용)
   for (const p of ['POST_NOTIFICATIONS', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'ACCESS_BACKGROUND_LOCATION', 'RECORD_AUDIO', 'CAMERA']) await sh(`pm grant ${PKG} android.permission.${p}`).catch(() => {});
 
-  await step('앱 켜기', async () => { await launch(); check('앱 켜기', true, await ev(() => [IS_APP, location.href])); });
+  await step('앱 켜기', async () => { await launch(); check('앱 켜기', true, await ev(() => [IS_APP, location.href, Object.keys(Capacitor.Plugins || {}).join(',')])); }, 180000);
   await shot('01-home-empty');
 
   // 시험 데이터 넣기
@@ -235,10 +251,7 @@ async function step(name, fn) { try { await fn(); } catch (e) { check(name, fals
   });
 
   check('화면 오류 없음', report.console.filter((t) => !/ntfy|ERR_|net::|Failed to load resource/.test(t)).length === 0, report.console.slice(0, 10));
-  fs.writeFileSync(`${OUT}/report.json`, JSON.stringify(report, null, 1));
-  const fails = report.checks.filter((c) => !c.ok);
-  fs.writeFileSync(`${OUT}/summary.txt`, `통과 ${report.checks.length - fails.length} / ${report.checks.length}\n` + report.checks.map((c) => `${c.ok ? 'OK  ' : 'FAIL'} ${c.name} ${c.info}`).join('\n') + '\n\n화면 오류:\n' + report.console.join('\n'));
-  console.log(`통과 ${report.checks.length - fails.length} / ${report.checks.length}`);
-  await device.close();
+  finish();
+  await withTimeout(device.close(), 10000, '닫기').catch(() => {});
   process.exit(0);
-})().catch((e) => { console.error(e); fs.writeFileSync(`${OUT}/report.json`, JSON.stringify({ ...report, fatal: String(e?.stack || e) }, null, 1)); process.exit(0); });
+})().catch((e) => { console.error(e); finish({ fatal: String(e?.stack || e) }); process.exit(0); });
