@@ -237,6 +237,30 @@ function upsertEntry(key, patch) {
 function deleteEntry(key) { delete state.entries[key]; saveEntries(); }
 
 /* ---------- 연차 · 공휴일 · 캘린더 색 ---------- */
+/* 대한민국 법정 공휴일 (대체공휴일 포함). 처음 한 번 공휴일 목록에 넣어 줌 — 쉬지 않는 날은 지우면 됨 */
+const KR_HOLIDAYS = [
+  ['2026-01-01', '신정'], ['2026-02-16', '설날 연휴'], ['2026-02-17', '설날'], ['2026-02-18', '설날 연휴'],
+  ['2026-03-01', '삼일절'], ['2026-03-02', '대체공휴일(삼일절)'], ['2026-05-01', '노동절'], ['2026-05-05', '어린이날'],
+  ['2026-05-24', '부처님오신날'], ['2026-05-25', '대체공휴일(부처님오신날)'], ['2026-06-03', '지방선거일'], ['2026-06-06', '현충일'],
+  ['2026-08-15', '광복절'], ['2026-08-17', '대체공휴일(광복절)'], ['2026-09-24', '추석 연휴'], ['2026-09-25', '추석'],
+  ['2026-09-26', '추석 연휴'], ['2026-10-03', '개천절'], ['2026-10-05', '대체공휴일(개천절)'], ['2026-10-09', '한글날'],
+  ['2026-12-25', '성탄절'],
+  ['2027-01-01', '신정'], ['2027-02-06', '설날 연휴'], ['2027-02-07', '설날'], ['2027-02-08', '설날 연휴'], ['2027-02-09', '대체공휴일(설날)'],
+  ['2027-03-01', '삼일절'], ['2027-05-01', '노동절'], ['2027-05-05', '어린이날'], ['2027-05-13', '부처님오신날'], ['2027-06-06', '현충일'],
+  ['2027-08-15', '광복절'], ['2027-08-16', '대체공휴일(광복절)'], ['2027-09-14', '추석 연휴'], ['2027-09-15', '추석'], ['2027-09-16', '추석 연휴'],
+  ['2027-10-03', '개천절'], ['2027-10-04', '대체공휴일(개천절)'], ['2027-10-09', '한글날'], ['2027-10-11', '대체공휴일(한글날)'],
+  ['2027-12-25', '성탄절'], ['2027-12-27', '대체공휴일(성탄절)'],
+];
+function seedKrHolidays() {
+  if ((state.settings.krHolVer || 0) >= 1) return;
+  const list = Array.isArray(state.settings.holidays) ? [...state.settings.holidays] : [];
+  for (const [date, name] of KR_HOLIDAYS) {
+    if (!list.some((h) => h.date === date || (h.yearly && h.date.slice(5) === date.slice(5)))) list.push({ id: uid(), date, name, yearly: false, preset: true });
+  }
+  state.settings.holidays = list;
+  state.settings.krHolVer = 1;
+  saveSettings();
+}
 function holidayList() { return Array.isArray(state.settings.holidays) ? state.settings.holidays : []; }
 /** 그 날짜의 공휴일 (매년 반복 포함) */
 function holidayOf(k) {
@@ -621,8 +645,8 @@ function priorRecordsHTML(dev, excludeId, idx) {
  * 화면 (Views)
  * ========================================================= */
 const viewEl = document.getElementById('view');
-const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', attend: '', logs: '', stats: '', settings: '', contacts: '', drafts: '', calset: 'calendar', biz: 'sites', site: 'sites', sites: 'sites', homeset: '' };
-const TITLE_OF = { attend: '출퇴근', home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', logs: '일지 목록', stats: '통계', settings: '설정', contacts: '거래처', drafts: '임시저장', calset: '연차·달력', biz: '회사 관리', site: '현장', sites: '현장', homeset: '홈 화면 편집' };
+const TAB_OF = { home: 'home', calendar: 'calendar', repair: 'repair', production: 'production', attend: '', logs: '', stats: '', settings: '', contacts: '', drafts: '', calset: 'calendar', biz: 'sites', site: 'sites', sites: 'sites', homeset: '', report: '' };
+const TITLE_OF = { attend: '출퇴근', home: '업무일지', calendar: '캘린더', repair: '수리', production: '생산', logs: '일지 목록', stats: '통계', settings: '설정', contacts: '거래처', drafts: '임시저장', calset: '연차·달력', biz: '회사 관리', site: '현장', sites: '현장', homeset: '홈 화면 편집', report: '업무 보고서' };
 let lastView = null;
 let enterTimer;
 
@@ -635,7 +659,7 @@ function render() {
   updateBell();
   ({
     home: renderHome, calendar: renderCalendar, repair: () => renderRecords('repair'), production: () => renderRecords('production'),
-    attend: renderAttend, logs: renderLogs, stats: renderStats, settings: renderSettings, contacts: renderContacts, drafts: renderDrafts, calset: renderCalSettings, biz: renderBiz, site: () => renderSite(), sites: () => renderSites(), homeset: renderHomeSet,
+    attend: renderAttend, logs: renderLogs, stats: renderStats, settings: renderSettings, contacts: renderContacts, drafts: renderDrafts, calset: renderCalSettings, biz: renderBiz, site: () => renderSite(), sites: () => renderSites(), homeset: renderHomeSet, report: renderReport,
   })[state.view]();
   if (animate) {
     viewEl.classList.remove('enter');
@@ -684,6 +708,18 @@ function notifications() {
   const out = [];
   const ns = notiState();
   // 임시저장글
+  // 출퇴근은 찍혔는데 일지가 빈 날 (최근 7일)
+  const nolog = [];
+  for (let i = 0; i <= 7; i++) {
+    const d = addDaysKey(todayKey(), -i), e = state.entries[d];
+    if (e?.start && e.end && !e.wip && !entryHasText(e)) nolog.push(d);
+  }
+  const nologSig = nolog.join(',');
+  if (nolog.length && nologSig !== ns.nologSeen) {
+    out.push({ id: 'nolog', icon: '📒', title: nolog.length === 1 ? `${fmtDateKo(nolog[0])} 일지를 아직 안 썼어요` : `일지를 안 쓴 날 ${nolog.length}일`,
+      sub: nolog.length === 1 ? '출퇴근은 기록됐어요 · 한 일을 적어 두세요' : nolog.slice(0, 4).map(fmtMD).join(', ') + (nolog.length > 4 ? ' …' : ''),
+      action: 'entry:' + nolog[0], btn: '쓰기', dismiss: 'nolog', sig: nologSig });
+  }
   wipEntries().slice(0, 3).forEach((e) => out.push({ id: 'entry-' + e.date, icon: '✏️', title: `${fmtDateKo(e.date)} 일지 작성 중`, sub: `저장돼 있어요 · ${timeAgo(e.updatedAt || Date.now())} · 다 쓰면 작성 완료`, action: 'entry:' + e.date, btn: '이어 쓰기' }));
   loadRecDrafts().forEach((x) => {
     const k = KIND[x.draft.kind || 'repair'];
@@ -770,6 +806,7 @@ notiSheet.addEventListener('click', (ev) => {
     else if (dm.dataset.notiDismiss === 'usim') ns.usimSeen = dm.dataset.sig;
     else if (dm.dataset.notiDismiss === 'cost') ns.costSeen = dm.dataset.sig;
     else if (dm.dataset.notiDismiss === 'closed') ns.closedSeen = dm.dataset.sig;
+    else if (dm.dataset.notiDismiss === 'nolog') ns.nologSeen = dm.dataset.sig;
     else ns.waitSeen = dm.dataset.sig;
     saveNotiState(ns);
     renderNoti(); updateBell();
@@ -790,13 +827,32 @@ notiSheet.addEventListener('click', (ev) => {
 });
 
 const drawer = document.getElementById('drawer');
+/** 그날 출퇴근 상태 (홈·위쪽 시계·메뉴·출퇴근 카드·일지가 모두 이걸로 판단)
+ *  kind: working(근무 중) · done(출퇴근 다 있음) · noEnd(지난날 퇴근 없음) · endOnly(퇴근만 있음) · leave(연차·휴가만) · none */
+function attStatus(e, k = todayKey()) {
+  const leave = isLeave(e) ? TYPE_LABEL[e.type] : '';
+  const wtype = e && e.type !== 'work' && WORK_LABEL[e.type] ? WORK_LABEL[e.type] : ''; // 재택 · 출장
+  let kind = 'none';
+  if (e?.start && e.end) kind = 'done';
+  else if (e?.start) kind = k === todayKey() ? 'working' : 'noEnd';
+  else if (e?.end) kind = 'endOnly';
+  else if (leave) kind = 'leave';
+  const extra = [wtype, kind !== 'leave' && leave].filter(Boolean).join(' · ');
+  return { kind, start: e?.start || '', end: e?.end || '', min: liveWorked(e, k), leave, wtype, extra: extra ? ` · ${extra}` : '' };
+}
+/** 오늘 카드 제목·설명 */
+function todayHead(st) {
+  switch (st.kind) {
+    case 'working': return { headline: fmtLong(st.min), sub: `근무 중 · ${st.start} 출근${st.extra}` };
+    case 'done': return { headline: fmtLong(st.min), sub: `${st.start} ~ ${st.end} · 오늘 근무 완료${st.extra}` };
+    case 'endOnly': return { headline: `${st.end} 퇴근`, sub: `출근 기록이 없어요 · 출근 시간을 넣어 주세요${st.extra}` };
+    case 'leave': return { headline: st.leave, sub: '오늘은 쉬는 날이에요' };
+    default: return { headline: '출근 전', sub: '' };
+  }
+}
 function attendDesc() {
-  const e = state.entries[todayKey()];
-  if (e?.start && !e?.end) return `근무 중 · ${e.start} 출근`;
-  if (e?.start && e?.end) return `오늘 ${e.start} ~ ${e.end}`;
-  if (e?.end) return `오늘 ${e.end} 퇴근 · 출근 기록 없음`;
-  if (e?.type && e.type !== 'work') return `오늘 ${TYPE_LABEL[e.type]}`;
-  return '출근 전 · 눌러서 출근 기록';
+  const st = attStatus(state.entries[todayKey()]);
+  return { working: `근무 중 · ${st.start} 출근`, done: `오늘 ${st.start} ~ ${st.end}`, endOnly: `오늘 ${st.end} 퇴근 · 출근 기록 없음`, leave: `오늘 ${st.leave}`, none: '출근 전 · 눌러서 출근 기록' }[st.kind] + (st.kind === 'leave' ? '' : st.extra);
 }
 function backupAgo() {
   const last = Number(localStorage.getItem(LAST_BACKUP_KEY) || 0);
@@ -830,6 +886,7 @@ const DRAWER_GROUPS = () => {
       ['noti', '🔔', '알림', notiN ? `확인할 알림 ${notiN}건` : '새 알림 없음', notiN],
       ['drafts', '📝', '임시저장글', `수리 ${repD} · 생산 ${proD}${wipN ? ` · 작성 중 일지 ${wipN}` : ''}`, repD + proD + wipN],
       ['logs', '📒', '업무일지 목록', '날짜별 일지 · 검색'],
+      ['report', '🗒️', '업무 보고서', '주간·월간 한 일 모아서 복사 · 엑셀'],
       ['trace', '🔎', '통합 검색', '시리얼·현장·회사·담당자·연락처·일지'],
     ]],
     ['관리', [
@@ -904,12 +961,8 @@ function subHead(title) {
 /* ---------- 홈 ---------- */
 /** 상단 날짜 옆 출퇴근 시간 (설정에서 표시/숨김) */
 function topClockText() {
-  const e = state.entries[todayKey()];
-  if (e?.start && !e?.end) return `⏰ ${e.start} 출근 · ${fmtShort(liveWorked(e, todayKey()))}`;
-  if (e?.start && e?.end) return `⏰ ${e.start} ~ ${e.end}`;
-  if (e?.end) return `⏰ ${e.end} 퇴근 · 출근 기록 없음`;
-  if (e?.type && e.type !== 'work') return `🌴 ${TYPE_LABEL[e.type]}`;
-  return '⏰ 출근 전';
+  const st = attStatus(state.entries[todayKey()]);
+  return { working: `⏰ ${st.start} 출근 · ${fmtShort(st.min)}`, done: `⏰ ${st.start} ~ ${st.end}`, endOnly: `⏰ ${st.end} 퇴근 · 출근 기록 없음`, leave: `🌴 ${st.leave}`, none: '⏰ 출근 전' }[st.kind];
 }
 function updateTopClock() {
   const el = document.getElementById('topbarDate');
@@ -927,11 +980,9 @@ function topClockToggleHTML() {
 function todayStatusHTML() {
   const k = todayKey();
   const e = state.entries[k];
-  let headline, sub;
-  if (e?.start && !e?.end) { headline = fmtLong(liveWorked(e, k)); sub = `근무 중 · ${e.start} 출근`; }
-  else if (e?.start && e?.end) { headline = fmtLong(workedMinutes(e)); sub = `${e.start} ~ ${e.end} · 오늘 근무 완료`; }
-  else if (e?.end) { headline = `${e.end} 퇴근`; sub = '출근 기록이 없어요 · 눌러서 출근 시간 넣기'; }
-  else { headline = e?.type && e.type !== 'work' ? TYPE_LABEL[e.type] : '출근 전'; sub = '출퇴근은 ☰ 메뉴 › 출퇴근에서 기록해요'; }
+  const st = attStatus(e, k);
+  let { headline, sub } = todayHead(st);
+  if (st.kind === 'none') sub = '출퇴근은 ☰ 메뉴 › 출퇴근에서 기록해요';
   const y = state.entries[addDaysKey(k, -1)];
   return `
     <section class="card today today-status" data-go="attend" role="button" tabindex="0">
@@ -949,24 +1000,14 @@ function todayStatusHTML() {
 function todayCardHTML() {
   const k = todayKey();
   const e = state.entries[k];
-  let headline, sub, btn;
-  if (e?.start && !e?.end) {
-    headline = fmtLong(liveWorked(e, k));
-    sub = `근무 중 · ${e.start} 출근`;
-    btn = `<button class="clock-btn out" data-action="clock-out"><b>퇴근</b><small>누르면 바로 기록</small></button>`;
-  } else if (e?.start && e?.end) {
-    headline = fmtLong(workedMinutes(e));
-    sub = `${e.start} ~ ${e.end} · 오늘 근무 완료`;
-    btn = `<button class="clock-btn done" data-action="edit-today"><b>수정</b><small>기록 고치기</small></button>`;
-  } else if (e?.end) {
-    headline = `${e.end} 퇴근`;
-    sub = '출근 기록이 없어요 · 출근 시간을 넣어 주세요';
-    btn = `<button class="clock-btn done" data-action="edit-today-work"><b>출근 시간</b><small>넣기</small></button>`;
-  } else {
-    headline = e?.type && e.type !== 'work' ? TYPE_LABEL[e.type] : '출근 전';
-    sub = '버튼을 누르면 바로 기록돼요';
-    btn = `<button class="clock-btn in" data-action="clock-in"><b>출근</b><small>누르면 바로 기록</small></button>`;
-  }
+  const st = attStatus(e, k);
+  let { headline, sub } = todayHead(st);
+  const btn = {
+    working: `<button class="clock-btn out" data-action="clock-out"><b>퇴근</b><small>누르면 바로 기록</small></button>`,
+    done: `<button class="clock-btn done" data-action="edit-today"><b>수정</b><small>기록 고치기</small></button>`,
+    endOnly: `<button class="clock-btn done" data-action="edit-today-work"><b>출근 시간</b><small>넣기</small></button>`,
+  }[st.kind] || `<button class="clock-btn in" data-action="clock-in"><b>출근</b><small>누르면 바로 기록</small></button>`;
+  if (st.kind === 'none' || st.kind === 'leave') sub = st.kind === 'leave' ? `${sub} · 출근하면 버튼을 눌러요` : '버튼을 누르면 바로 기록돼요';
   // 어제 퇴근을 안 찍었으면 알려줌
   const y = state.entries[addDaysKey(k, -1)];
   const yNotice = y?.start && !y?.end
@@ -1193,9 +1234,101 @@ function renderHome() {
     + '<button type="button" class="link-btn home-edit" data-go="homeset">✏️ 홈 화면 편집</button>';
 }
 
+/* ---------- 업무 보고서 (기간을 골라 '오늘 한 일'을 모아 복사 · 엑셀) ---------- */
+const REPORT_RANGES = [['thisWeek', '이번 주'], ['lastWeek', '지난 주'], ['thisMonth', '이번 달'], ['lastMonth', '지난 달'], ['custom', '직접']];
+function reportRange() {
+  const r = state.settings.report || {};
+  const t = todayKey(), d = fromKey(t);
+  const mon = addDaysKey(t, -((d.getDay() + 6) % 7)); // 이번 주 월요일
+  switch (r.kind || 'thisWeek') {
+    case 'lastWeek': return [addDaysKey(mon, -7), addDaysKey(mon, -1)];
+    case 'thisMonth': return [toKey(startOfMonth(d)), toKey(new Date(d.getFullYear(), d.getMonth() + 1, 0))];
+    case 'lastMonth': return [toKey(new Date(d.getFullYear(), d.getMonth() - 1, 1)), toKey(new Date(d.getFullYear(), d.getMonth(), 0))];
+    case 'custom': return [r.from || mon, r.to || t].sort();
+    default: return [mon, addDaysKey(mon, 6)];
+  }
+}
+function reportData() {
+  const [from, to] = reportRange();
+  const days = [];
+  let work = 0, over = 0;
+  for (let k = from; k <= to; k = addDaysKey(k, 1)) {
+    const e = state.entries[k];
+    if (!e) continue;
+    const st = attStatus(e, k);
+    const sites = (e.siteIds || []).map(siteById).filter(Boolean).map((s) => s.name);
+    if (!e.done && !e.note && !sites.length && st.kind === 'none') continue;
+    work += st.min; over += e.ot ? liveOver(e, k) : 0;
+    days.push({ k, e, st, sites });
+  }
+  return { from, to, days, work, over, workDays: days.filter((x) => x.st.min).length };
+}
+function reportText(r) {
+  const opt = state.settings.report || {};
+  const lines = [`[업무 보고] ${fmtYMD(r.from)} ~ ${fmtYMD(r.to)}`, `근무 ${r.workDays}일 · ${fmtLong(r.work)}${r.over ? ` (잔업 ${fmtLong(r.over)})` : ''}`];
+  for (const { k, e, st, sites } of r.days) {
+    const time = opt.noTimes ? '' : st.kind === 'done' ? `  ${st.start}~${st.end}` : st.kind === 'leave' ? `  ${st.leave}` : '';
+    lines.push('', `■ ${fmtDateKo(k)}${time}${st.kind !== 'leave' ? st.extra : ''}`);
+    if (sites.length) lines.push(`· 현장: ${sites.join(', ')}`);
+    if (e.done) e.done.split('\n').map((x) => x.trim()).filter(Boolean).forEach((x) => lines.push(/^[-·•*]/.test(x) ? x : `- ${x}`));
+    if (opt.withNote && e.note) lines.push(`※ ${e.note.replace(/\s+/g, ' ')}`);
+  }
+  if (!r.days.length) lines.push('', '(이 기간에 적은 일지가 없어요)');
+  return lines.join('\n');
+}
+function renderReport() {
+  const opt = state.settings.report || {};
+  const kind = opt.kind || 'thisWeek';
+  const r = reportData();
+  viewEl.innerHTML = `
+    ${subHead('업무 보고서')}
+    <section class="card">
+      <div class="chip-row">${REPORT_RANGES.map(([k, l]) => `<button type="button" class="chip ${k === kind ? 'on' : ''}" data-rp-kind="${k}">${l}</button>`).join('')}</div>
+      ${kind === 'custom' ? `<div class="setting-row" style="margin-top:10px">
+        <label class="field"><span>시작</span><input type="date" data-rp-from value="${r.from}" /></label>
+        <label class="field"><span>끝</span><input type="date" data-rp-to value="${r.to}" /></label></div>` : ''}
+      <div class="rp-opts">
+        <label class="check-row"><input type="checkbox" data-rp-opt="noTimes" ${opt.noTimes ? '' : 'checked'} /> 출퇴근 시간 넣기</label>
+        <label class="check-row"><input type="checkbox" data-rp-opt="withNote" ${opt.withNote ? 'checked' : ''} /> 메모 넣기</label>
+      </div>
+      <p class="rp-sum">${fmtYMD(r.from)} ~ ${fmtYMD(r.to)} · 일지 <b>${r.days.length}일</b> · 근무 <b>${fmtLong(r.work)}</b>${r.over ? ` · 잔업 ${fmtLong(r.over)}` : ''}</p>
+      <div class="setting-row">
+        <button type="button" class="btn btn-primary" data-rp-copy>📋 복사</button>
+        <button type="button" class="btn btn-ghost" data-rp-csv>📊 엑셀(CSV)</button>
+      </div>
+    </section>
+    <section class="card"><pre class="rp-pre">${escapeHTML(reportText(r))}</pre></section>`;
+}
+function setReportOpt(patch) { state.settings.report = { ...(state.settings.report || {}), ...patch }; saveSettings(); renderReport(); }
+viewEl.addEventListener('click', async (ev) => {
+  if (state.view !== 'report') return;
+  const kb = ev.target.closest('[data-rp-kind]');
+  if (kb) { setReportOpt({ kind: kb.dataset.rpKind }); return; }
+  if (ev.target.closest('[data-rp-copy]')) {
+    const text = reportText(reportData());
+    try { await navigator.clipboard.writeText(text); toast('보고서를 복사했어요 · 카톡·메일에 붙여넣기'); }
+    catch { prompt('길게 눌러 복사해 주세요', text); }
+    return;
+  }
+  if (ev.target.closest('[data-rp-csv]')) {
+    const r = reportData();
+    const rows = [['날짜', '요일', '출근', '퇴근', '근무', '잔업', '연차·휴가', '현장/생산', '오늘 한 일', '메모']];
+    for (const { k, e, st, sites } of r.days) rows.push([k, DOW[fromKey(k).getDay()], st.start, st.end, st.min ? fmtLong(st.min) : '', e.ot && liveOver(e, k) ? fmtLong(liveOver(e, k)) : '', st.leave, sites.join(', '), e.done || '', e.note || '']);
+    download(`report_${r.from}_${r.to}.csv`, toCSV(rows), 'text/csv;charset=utf-8');
+    toast('엑셀 파일로 저장했어요');
+  }
+});
+viewEl.addEventListener('change', (ev) => {
+  if (state.view !== 'report') return;
+  const o = ev.target.closest('[data-rp-opt]');
+  if (o) { setReportOpt({ [o.dataset.rpOpt]: o.dataset.rpOpt === 'noTimes' ? !o.checked : o.checked }); return; }
+  if (ev.target.matches('[data-rp-from]')) setReportOpt({ from: ev.target.value });
+  if (ev.target.matches('[data-rp-to]')) setReportOpt({ to: ev.target.value });
+});
+
 /* ---------- 홈 화면 구성 (설정 › 홈 화면 편집) ---------- */
 const HOME_BLOCKS = [
-  { id: 'today', icon: '⏰', name: '오늘 출퇴근', desc: '오늘 출근 시간 · 근무 중 시간', on: false },
+  { id: 'today', icon: '⏰', name: '오늘 출퇴근', desc: '오늘 출근 시간 · 근무 중 시간', on: true },
   { id: 'quick', icon: '📊', name: '요약 4칸', desc: '수리 중 · 생산 중 · 이번 주 근무 · 이번 달 출고', on: true },
   { id: 'actions', icon: '⚡', name: '빠른 버튼', desc: '입고 등록 · 생산 등록 · 오늘 일지', on: true },
   { id: 'plan', icon: '📌', name: '오늘 할 일', desc: '어제 일지에 적은 내일 할 일', on: false },
@@ -1211,6 +1344,13 @@ function homeLayout() {
   const saved = Array.isArray(state.settings.homeLayout) ? state.settings.homeLayout.filter((x) => HOME_BLOCKS.some((b) => b.id === x.id)) : [];
   const rest = HOME_BLOCKS.filter((b) => !saved.some((x) => x.id === b.id)).map((b) => ({ id: b.id, on: saved.length ? false : b.on }));
   return [...saved.map((x) => ({ id: x.id, on: !!x.on })), ...rest];
+}
+// 예전에 홈을 편집해 둔 경우에도 '오늘 출퇴근'을 한 번 맨 위에 켜 줌 (그 뒤로는 홈 화면 편집에서 정한 대로)
+if (Array.isArray(state.settings.homeLayout) && !state.settings.homeTodayOn) {
+  const rest = state.settings.homeLayout.filter((x) => x.id !== 'today');
+  state.settings.homeLayout = [{ id: 'today', on: true }, ...rest];
+  state.settings.homeTodayOn = true;
+  safeSet(SETTINGS_KEY, JSON.stringify(state.settings));
 }
 function setHomeLayout(list) { state.settings.homeLayout = list.map((x) => ({ id: x.id, on: !!x.on })); saveSettings(); }
 viewEl.addEventListener('click', (ev) => {
@@ -1371,8 +1511,9 @@ function renderAttend() {
   const rows = days.map((d) => {
     const e = state.entries[d];
     const dow = fromKey(d).getDay();
-    const off = e?.type && e.type !== 'work';
-    const txt = e?.start ? `${e.start} ~ ${e.end || (d === k ? '근무 중' : '퇴근 기록 없음')}` : e?.end ? `출근 기록 없음 ~ ${e.end}` : off ? TYPE_LABEL[e.type] : holidayOf(d) ? holidayOf(d).name : dow === 0 || dow === 6 ? '주말' : '기록 없음';
+    const st = attStatus(e, d);
+    const txt = { working: `${st.start} ~ 근무 중`, done: `${st.start} ~ ${st.end}`, noEnd: `${st.start} ~ 퇴근 기록 없음`, endOnly: `출근 기록 없음 ~ ${st.end}`, leave: st.leave }[st.kind]
+      ?? (holidayOf(d) ? holidayOf(d).name : dow === 0 || dow === 6 ? '주말' : '기록 없음');
     const min = liveWorked(e, d);
     if (min) { total += min; workDays++; }
     const ym = d.slice(0, 7);
@@ -1451,10 +1592,11 @@ function renderCalendar() {
     if (min > 0) {
       const lv = min < target * 0.75 ? 1 : min <= target ? 2 : 3;
       inner += `<span class="hrs lv${lv}">${fmtShort(min)}</span>`;
-      if (e.type && e.type !== 'work') inner += `<span class="tag leave">${TYPE_SHORT[e.type] || TYPE_LABEL[e.type]}</span>`;
+      if (isLeave(e)) inner += `<span class="tag leave">${TYPE_SHORT[e.type] || TYPE_LABEL[e.type]}</span>`;
+      else if (WORK_LABEL[e.type] && e.type !== 'work') inner += `<span class="tag wt">${WORK_LABEL[e.type]}</span>`;
     } else if (e?.start && !e?.end) {
       inner += `<span class="hrs open">근무중</span>`;
-    } else if (e && e.type && e.type !== 'work') {
+    } else if (isLeave(e)) {
       inner += `<span class="tag leave">${TYPE_SHORT[e.type] || TYPE_LABEL[e.type]}</span>`;
     } else if (!hol) {
       inner += `<span class="hrs-space"></span>`;
@@ -1564,7 +1706,7 @@ function monthOffHTML(m) {
     const h = holidayOf(k);
     const e = state.entries[k];
     if (h) items.push(`<span class="off-chip hol">🎌 ${d}일 ${escapeHTML(h.name)}</span>`);
-    if (e?.type && e.type !== 'work') items.push(`<span class="off-chip lv">🌴 ${d}일 ${TYPE_LABEL[e.type]}</span>`);
+    if (isLeave(e)) items.push(`<span class="off-chip lv">🌴 ${d}일 ${TYPE_LABEL[e.type]}</span>`);
   }
   return `${leaveSummaryHTML()}
     ${items.length ? `<div class="off-list">${items.join('')}</div>` : ''}`;
@@ -1623,7 +1765,8 @@ function renderCalSettings() {
       <p class="hint">캘린더에서 날짜를 눌러서 바로 추가할 수도 있어요. 공휴일은 일요일처럼 빨간 숫자로 표시돼요.</p>
     </section>
     <section class="card">
-      <h3>📋 내가 추가한 공휴일 <small class="muted">${hols.length}개</small></h3>
+      <h3>📋 공휴일 목록 <small class="muted">${hols.length}개</small></h3>
+      <p class="hint" style="margin:0 0 8px">2026·2027년 법정 공휴일(대체공휴일 포함)은 자동으로 들어가 있어요. 회사가 쉬지 않는 날은 삭제하세요.</p>
       ${hols.length ? hols.map((h) => `
         <div class="hol-row">
           <span class="hol-date">${h.yearly ? `매년 ${Number(h.date.slice(5, 7))}.${Number(h.date.slice(8))}` : dotDate(h.date)}</span>
@@ -1939,10 +2082,7 @@ function openDaySheet(k) {
     ['🏭 생산 중', prods.filter((s) => s.startDate <= k && k <= siteDisplayEnd(s) && s.endDate !== k)],
     ['✅ 생산 완료', prods.filter((s) => s.endDate === k)],
   ].filter(([, list]) => list.length);
-  let work = '근무 기록 없음';
-  if (e?.start && e?.end) work = `${e.start} ~ ${e.end} · ${fmtLong(min)}`;
-  else if (e?.start) work = `${e.start} 출근 · 근무 중`;
-  else if (e?.type && e.type !== 'work') work = TYPE_LABEL[e.type];
+  const work = entryTimesText(e, k) || '근무 기록 없음';
   document.getElementById('dayBody').innerHTML = `
     <div class="sheet-head">
       <h2>${fmtDateKo(k)}</h2>
@@ -1957,7 +2097,7 @@ function openDaySheet(k) {
       <div class="day-box-head"><b>🌴 휴가 · 연차 등록</b><small>${leaveInfo() ? `남은 연차 ${leaveInfo().left}일 / ${leaveInfo().total}일` : `올해 연차 ${leaveUsed(k.slice(0, 4))}일 사용`}</small></div>
       <div class="chip-row">
         ${LEAVE_TYPES.map((t) => `<button type="button" class="chip ${e?.type === t ? 'on' : ''}" data-day-type="${t}">${TYPE_LABEL[t]}</button>`).join('')}
-        ${e?.type && e.type !== 'work' ? '<button type="button" class="chip off" data-day-type="work">✕ 해제</button>' : ''}
+        ${isLeave(e) ? '<button type="button" class="chip off" data-day-type="work">✕ 해제</button>' : ''}
       </div>
     </div>
     <div class="day-box">
@@ -2283,7 +2423,7 @@ function renderLogs() {
     : `<p class="empty">${q ? '검색 결과가 없어요.' : '아직 작성한 일지가 없어요.'}</p>`;
   viewEl.innerHTML = `
     ${subHead('업무일지')}
-    <div class="page-actions"><button class="btn btn-primary btn-block" data-action="write-today">✎ 오늘 일지 쓰기</button></div>
+    <div class="page-actions"><button class="btn btn-primary" data-action="write-today">✎ 오늘 일지 쓰기</button><button class="btn btn-ghost" data-go="report">🗒️ 보고서</button></div>
     <input class="search" type="search" placeholder="업무 내용, 현장명 검색" value="${escapeHTML(state.query)}" id="searchInput" />
     <div>${list}</div>`;
 }
@@ -2590,15 +2730,18 @@ function closeEditor() {
 }
 /** 그날 출퇴근 기록 (읽기 전용 · 출퇴근 달력에서 고침) */
 function entryTimesText(e, k) {
-  const bits = [];
-  if (e?.start) {
-    const live = !e.end && k === todayKey();
-    const over = e.ot ? liveOver(e, k) : 0;
-    bits.push(live ? `출근 ${e.start} · 지금 근무 중` : `출근 ${e.start} · 퇴근 ${e.end || '기록 없음'}`);
-    if (e.end || live) bits.push(`${live ? '' : '근무 '}${fmtLong(liveWorked(e, k))}${over ? ` (잔업 ${fmtLong(over)})` : ''}`);
-  }
-  if (e?.type && e.type !== 'work' && TYPE_LABEL[e.type]) bits.push(TYPE_LABEL[e.type]);
-  return bits.join(' · ');
+  const st = attStatus(e, k);
+  const over = e?.ot ? liveOver(e, k) : 0;
+  const ot = over ? ` (잔업 ${fmtLong(over)})` : '';
+  const base = {
+    working: `출근 ${st.start} · 지금 근무 중 · ${fmtLong(st.min)}${ot}`,
+    done: `출근 ${st.start} · 퇴근 ${st.end} · 근무 ${fmtLong(st.min)}${ot}`,
+    noEnd: `출근 ${st.start} · 퇴근 기록 없음`,
+    endOnly: `출근 기록 없음 · 퇴근 ${st.end}`,
+    leave: st.leave,
+    none: '',
+  }[st.kind];
+  return st.kind === 'leave' || st.kind === 'none' ? base : base + st.extra;
 }
 function renderEntryTimes() {
   const k = editingKey;
@@ -5112,6 +5255,7 @@ function autoClock(act, t, src, k = todayKey(), quiet = false) {
   }
   if (!quiet) navigator.vibrate?.(60);
 }
+seedKrHolidays();
 // 다른 스크립트(attend.js 등)까지 다 읽은 뒤에 실행
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', runLaunchAction); else runLaunchAction();
 

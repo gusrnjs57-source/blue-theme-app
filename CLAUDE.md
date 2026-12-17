@@ -1,0 +1,37 @@
+# 업무일지 PWA — 작업 규칙
+
+회사 업무용 개인 업무일지 앱. 사용자 한 명이 안드로이드(갤럭시 플립7, 크롬)에서 홈 화면에 설치해 씀.
+**사용자에게는 항상 한국어로, 쉬운 말로 답한다.** 앱 화면 문구도 쉬운 한국어(존댓말 '~요').
+
+## 구조
+- 빌드 없는 바닐라 JS PWA. 데이터는 전부 브라우저 localStorage (기기 한 대에만 저장).
+- 스크립트 순서: `app.js` → `attend.js` → `field.js` → `quote.js` (전역 공유). 첫 `render()`는 app.js 끝에서, 주소 실행(`runLaunchAction`)은 DOMContentLoaded 뒤.
+  - `app.js`: 상태·저장·홈·수리/생산·일지·캘린더·출퇴근 계산(`isLeave`, `leaveMinutes`, `liveWorked`, `workCap`, `attStatus`)·업무 보고서·자동 출퇴근(`autoClock`)
+  - `attend.js`: 출퇴근 달력·날짜 시트·플렉스 자동 출퇴근 안내·중계(ntfy.sh) 가져오기
+  - `field.js`: 현장(생산 납품 + 수리를 현장 하나로)
+  - `quote.js`: 견적서
+- **파일을 바꾸면 `sw.js`의 `CACHE` 버전을 꼭 올린다** (`worklog-vNN`). 새 JS 파일을 만들면 `sw.js` ASSETS와 `index.html`에도 추가.
+
+## 작업 흐름
+- 개발 브랜치 `claude/sweet-edison-y2wzts` → Playwright로 시험 → 커밋 → 브랜치 push → `main`을 fast-forward로 올림 (GitHub Pages로 바로 반영). 끝난 변경은 항상 main까지 올린다.
+- 시험: `python3 -m http.server 8765`로 띄우고 Playwright(크로미움 설치돼 있음)로 화면을 눌러 확인. 큰 변경 뒤에는 기존 시험을 전부 다시 돌린다.
+- 이 저장소는 **공개**. 개인 정보·비밀값을 커밋하지 않는다.
+
+## 정해진 것 (바꾸지 말 것)
+- **견적서 양식(템플릿) 데이터는 절대 커밋하지 않는다.** 견적서 파일 이름: `견적서 현장명_YY_MM_DD`.
+- 입사일 2026-10-12 (연차 계산 기준). 주간 근무 기준 40시간, 월~일.
+- 점검 = 수리 기록 + 메모에 "점검". 라우터 시리얼은 전체에서 하나뿐. 완료된 수리는 출고일이 항상 있음.
+- 현장명: **대소문자가 다르면 다른 현장**, 띄어쓰기만 다르면 같은 현장.
+- 생산 납품은 생산 완료일이 지나야 현장으로 들어감. NVR FEN은 설치 뒤에 현장에서 적을 수 있음.
+- 업무일지에는 **출퇴근 시간 칸이 없다.** 출퇴근은 버튼이나 플렉스 자동 출퇴근으로만 찍고, 일지에서는 읽기 전용으로만 보여 준다.
+- 잔업: 잔업 체크를 안 한 날은 하루 목표(기본 8시간, 연차 시간 빼고)까지만 근무로 계산. **지난 기록에도 적용.**
+- 플렉스 자동 출퇴근: MacroDroid가 플렉스 알림을 보면 HTTP 요청으로 `https://ntfy.sh/<비밀 주제>/publish?message=clock-in|clock-out`을 보내고, 앱이 열릴 때 가져와서 받은 시각으로 기록. 주소의 `src`는 `flex`만 받는다(보안). 예전 방식(`?action=clock-in&src=flex&t=…` 주소 열기)도 계속 동작.
+- 공휴일: 2026·2027 법정 공휴일은 처음 한 번 자동으로 넣음(`seedKrHolidays`, `krHolVer`). 사용자가 지운 건 다시 넣지 않는다.
+- 하지 않기로 한 것: 백업 알림 기능, 라우터 QR, 수리에 유심 칸, 기기 동기화·서버(나중에), 메모 라벨 변경.
+- "API 설계 구조는 유지". 현장 제품 추가의 개통일 안내 "모르면 비워 두세요"는 그대로.
+
+## 코드 습관
+- 저장은 `upsertEntry` / `saveEntries` / `saveSettings` / `saveSites`를 거친다 (다른 창에서 바뀐 기록 감지에 필요).
+- 시간 계산은 `toMin` / `fromMin` / `spanMin` / `addMinHM` / `dayTargetMin`, 오늘 근무 중 시간은 `liveWorked`, 출퇴근 상태 문구는 `attStatus`를 쓴다. 같은 계산을 새로 만들지 않는다.
+- 빈 기록 지우기는 `cleanupEntry`, 연차 여부는 `isLeave` (재택·출장은 근무).
+- 화면에 넣는 사용자 값은 `escapeHTML`. 주소로 들어오는 값은 정해진 값만 받는다.

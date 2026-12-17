@@ -1538,3 +1538,10 @@ dialog.qr.live .qr-frame { animation: qrPulse 1.4s ease-in-out infinite; }
 .home-set { overflow: visible; }
 .ac-relay { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 10px; }
 .ac-relay small { flex-basis: 100%; }
+
+/* 업무 보고서 */
+.rp-opts { display: flex; gap: 14px; flex-wrap: wrap; margin: 10px 0 4px; }
+.rp-sum { margin: 6px 0 10px; color: var(--muted); font-size: .88rem; }
+.rp-pre { white-space: pre-wrap; word-break: break-word; margin: 0; font: inherit; font-size: .9rem; line-height: 1.6; color: var(--ink); }
+.page-actions { display: flex; gap: 8px; } .page-actions .btn-primary { flex: 1; }
+.cal-day .tag.wt { color: #0369a1; }
