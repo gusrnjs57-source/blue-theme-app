@@ -20,6 +20,7 @@
 
 ## 안드로이드 앱 (Capacitor)
 - 같은 웹 파일을 앱으로 포장. `npm run build:www`가 웹 파일을 `www/`로 복사 → `npx cap sync android` (Capacitor CLI는 Node 24 이상).
+- 휴대폰 알림 예약은 `isExactNotification: false` (빼면 예약할 때마다 '알람 및 리마인더' 설정 화면이 튀어나옴).
 - 안드로이드 뒤로가기는 `@capacitor/app`의 backButton → `handleBack()` (빼면 뒤로가기에 앱이 그냥 꺼짐).
 - `android/`는 커밋함(권한·아이콘 등 직접 고침). 앱 ID `com.bluetheme.worklog`.
 - main에 올리면 GitHub Actions(`.github/workflows/android.yml`)가 APK를 만들어 Releases `app-latest`에 올림. 실패하면 Releases `app-build-log`에 기록(`build-log.txt`). 이 환경에서는 Actions API가 막혀 있어 Releases로 결과를 확인.

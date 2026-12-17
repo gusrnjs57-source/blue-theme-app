@@ -161,7 +161,8 @@ async function appReschedule() {
     const plan = appNotiPlan();
     if (plan.length) {
       await LN.schedule({ notifications: plan.map((n, i) => ({
-        id: 1000 + i, title: n.title, body: n.body, schedule: { at: n.at, allowWhileIdle: true },
+        // isExactNotification:false → '알람 및 리마인더' 권한 화면이 갑자기 뜨지 않게 (몇 분 늦어도 괜찮은 알림)
+        id: 1000 + i, title: n.title, body: n.body, schedule: { at: n.at, allowWhileIdle: true }, isExactNotification: false,
         smallIcon: 'ic_stat_notify', iconColor: '#3B9CFF', extra: { action: n.action },
       })) });
     }
