@@ -74,7 +74,7 @@ function nearSiteHTML() {
   const n = state.nearSite;
   if (!n || todayVisits().some((v) => v.key === n.key)) return '';
   return `<section class="card near-site">
-    <div class="ns-top"><span class="ns-pin">📍</span><div><b>${escapeHTML(n.name)}</b>에 계시네요<small>${n.dist}m 거리 · ${n.at} 확인</small></div></div>
+    <div class="ns-top"><span class="ns-pin">📍</span><div><b>${escapeHTML(n.name)}</b>에 계시네요<small>${n.dist == null ? `${n.at} 도착 알림` : `${n.dist}m 거리 · ${n.at} 확인`}</small></div></div>
     <div class="ns-btns"><button type="button" class="btn btn-primary" data-near-yes>✅ 방문 기록 (${n.at} 도착)</button><button type="button" class="btn btn-ghost" data-near-no>아니요</button></div>
   </section>`;
 }

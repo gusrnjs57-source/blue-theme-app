@@ -1634,3 +1634,4 @@ body.cover-home-on { padding-bottom: 0; }
 .fd-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .fd-state { font-size: .85rem; font-weight: 800; white-space: nowrap; }
 .flex-direct .ac-log b.neg { color: #e11d48; }
+.ok-line { color: #15803d; font-weight: 700; }

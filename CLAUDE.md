@@ -24,7 +24,7 @@
 - main에 올리면 GitHub Actions(`.github/workflows/android.yml`)가 APK를 만들어 Releases `app-latest`에 올림. 실패하면 Releases `app-build-log`에 기록(`build-log.txt`). 이 환경에서는 Actions API가 막혀 있어 Releases로 결과를 확인.
 - 서명 키 `android/app/release.keystore`는 비밀번호로 잠겨 커밋돼 있고, 비밀번호는 깃허브 Secrets `ANDROID_KEY_PASSWORD`에만. **키를 바꾸면 휴대폰에서 덮어 설치가 안 되니 절대 새로 만들지 않는다.**
 - 앱은 크롬과 저장 공간이 따로라 처음엔 백업 파일로 옮겨야 함. 웹(GitHub Pages)도 계속 유지.
-- 앱 단계: 1) 포장·파일·공유·휴대폰 알림 ✅ 2) 플렉스 알림 직접 읽기 ✅ (`FlexListener`·`FlexStore`·`FlexBridgePlugin` 자바 → `native.js` `flexPull`. 문구 "근무 기록을 시작"/"근무를 종료" + 앱 이름·패키지에 flex) 3) 꺼져 있을 때 현장 도착 알림 4) 홈 화면 위젯
+- 앱 단계: 1) 포장·파일·공유·휴대폰 알림 ✅ 2) 플렉스 알림 직접 읽기 ✅ (`FlexListener`·`FlexStore`·`FlexBridgePlugin` 자바 → `native.js` `flexPull`. 문구 "근무 기록을 시작"/"근무를 종료" + 앱 이름·패키지에 flex) 3) 꺼져 있을 때 현장 도착 알림 ✅ (`SiteFence` 지오펜스, play-services-location, 위치 '항상 허용' 필요) 4) 홈 화면 위젯 ✅ (`WorkWidget`, 퇴근은 5초 안에 두 번 누름). 자바 쪽은 모두 '휴대폰에 보관 → 앱 열 때 native.js가 가져와 기록' 방식 (웹 저장소는 앱이 켜져 있을 때만 쓸 수 있어서)
 
 ## 작업 흐름
 - 개발 브랜치 `claude/sweet-edison-y2wzts` → Playwright로 시험 → 커밋 → 브랜치 push → `main`을 fast-forward로 올림 (GitHub Pages로 바로 반영). 끝난 변경은 항상 main까지 올린다.

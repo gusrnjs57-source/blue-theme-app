@@ -100,7 +100,11 @@ const APP_NOTI = [
 let appNotiPerm = null; // granted | denied | prompt
 function appNotiOpt() { return { nolog: true, noEnd: true, wend: true, leave: true, ...(state.settings.appNoti || {}) }; }
 function appNotiCardHTML() {
-  if (!IS_APP || !NP.LocalNotifications) return '';
+  if (!IS_APP) return '';
+  return appNotiCardHTMLInner() + fenceCardHTML() + widgetCardHTML();
+}
+function appNotiCardHTMLInner() {
+  if (!NP.LocalNotifications) return '';
   const o = appNotiOpt();
   return `<section class="card" id="appNotiCard">
     <h3>📱 휴대폰 알림</h3>
@@ -143,7 +147,7 @@ function appNotiPlan(now = new Date()) {
   }
   return out.sort((a, b) => a.at - b.at).slice(0, 48);
 }
-let appNotiTimer = null, appNotiBusy = false;
+let appNotiTimer = null, appNotiBusy = false, widgetTimer = null;
 async function appReschedule() {
   if (!IS_APP || !NP.LocalNotifications || appNotiBusy) return;
   appNotiBusy = true;
@@ -227,6 +231,115 @@ function flexCardHTML() {
   </div>`;
 }
 
+/* ---------- 현장 도착 알림 (앱 3단계) ----------
+ * 위치를 저장한 현장을 안드로이드 지오펜스로 등록 → 앱이 꺼져 있어도 반경에 들어가면 "📍 ○○ 도착" 알림.
+ * 알림에서 '방문 기록'을 누른 건 앱을 열 때 일지에 넣고, 안 누른 오늘 도착은 홈에 "현장에 계시네요"로 보여 줌.
+ */
+let fenceState = { fine: null, background: null, fences: 0 };
+let fenceSig = '';
+async function fenceSync(force = false) {
+  if (!NP.SiteFence || typeof geoSites !== 'function') return;
+  const list = geoSites().map((x) => ({ key: x.k, name: x.name, lat: x.geo.lat, lng: x.geo.lng, r: Math.max(150, Math.min(300, (x.geo.acc || 0) + 150)) }));
+  const sig = JSON.stringify(list);
+  try {
+    if (force || sig !== fenceSig) { await NP.SiteFence.setFences({ fences: list }); fenceSig = sig; }
+    fenceState = await NP.SiteFence.status();
+  } catch (e) { console.warn('fence', e); }
+}
+async function fencePull() {
+  if (!NP.SiteFence) return;
+  try {
+    const visits = (await NP.SiteFence.pull()).visits || [];
+    if (!visits.length) return;
+    const today = todayKey();
+    let changed = false;
+    for (const v of visits) {
+      const d = new Date(Number(v.t));
+      if (v.confirmed && typeof recordVisit === 'function') { recordVisitOn(toKey(d), v.key, v.name, nowHM(d)); changed = true; }
+      else if (toKey(d) === today && !todayVisits().some((x) => x.key === v.key) && !geoDismissed(v.key)) { state.nearSite = { key: v.key, name: v.name, dist: null, at: nowHM(d) }; changed = true; }
+    }
+    await NP.SiteFence.ack({ ids: visits.map((v) => v.id) });
+    if (changed && !document.querySelector('dialog[open]')) render();
+  } catch (e) { console.warn('fence pull', e); }
+}
+/** 그날 일지에 방문 기록 (알림에서 누른 날이 오늘이 아닐 수도 있어서 날짜 지정) */
+function recordVisitOn(k, key, name, at) {
+  if (k === todayKey()) { recordVisit(key, name, at); return; }
+  const e = state.entries[k];
+  if ((e?.visits || []).some((v) => v.key === key)) return;
+  const line = visitLine({ site: name, at });
+  upsertEntry(k, { visits: [...(e?.visits || []), { key, site: name, at }], ...(doneHasLine(e?.done || '', line) ? {} : { done: e?.done?.trim() ? `${e.done.trimEnd()}\n- ${line}` : `- ${line}`, ...(entryHasText(e) ? {} : { wip: true }) }) });
+}
+function fenceCardHTML() {
+  if (!IS_APP || !NP.SiteFence) return '';
+  const n = typeof geoSites === 'function' ? geoSites().length : 0;
+  const bg = fenceState.background;
+  return `<section class="card" id="fenceCard">
+    <h3>📍 현장 도착 알림 <small class="muted">위치 저장한 현장 ${n}곳</small></h3>
+    <p class="hint" style="margin:0 0 8px">위치를 저장한 현장에 들어가면 앱이 꺼져 있어도 "📍 ○○ 도착" 알림이 와요. 알림의 <b>✅ 방문 기록</b>을 누르면 그날 일지에 들어가요. 현장 위치는 <b>현장 화면 › 📍 위치</b>에서 저장해요.</p>
+    ${bg ? '<p class="hint ok-line">✅ 위치 \'항상 허용\'이 켜져 있어요</p>'
+      : `<p class="hint">${fenceState.fine ? '지금은 앱을 열었을 때만 확인해요.' : '위치 권한이 아직 없어요.'} 앱이 꺼져 있어도 알려면 위치를 <b>항상 허용</b>으로 바꿔 주세요.</p>
+      <button type="button" class="btn btn-primary btn-block" data-fence-perm>위치 권한 설정 열기</button>
+      <p class="hint">열린 화면에서 <b>권한 › 위치 › 항상 허용</b>을 고르고 돌아오세요.</p>`}
+  </section>`;
+}
+
+/* ---------- 홈 화면 위젯 (앱 4단계) ----------
+ * 위젯 글자는 여기서 만들어 넘김. 위젯 버튼으로 찍은 출퇴근은 앱을 열 때 가져와서 기록.
+ */
+let widgetCount = 0;
+function widgetData() {
+  const k = todayKey(), e = state.entries[k], st = attStatus(e, k);
+  const d = { date: k, state: st.kind, start: e?.start || '', main: '출근 전', sub: '', week: '' };
+  if (st.kind === 'working') { const at = fullDayEndHM(e); d.main = `${e.start} 출근 · 근무 중`; d.sub = at ? `🏁 ${at}에 퇴근하면 ${fmtLong(workCap(e))}` : ''; }
+  else if (st.kind === 'done') { d.main = `${e.start} ~ ${e.end}`; d.sub = `${fmtLong(liveWorked(e, k))} 근무${e.ot ? ` · 잔업 ${fmtLong(liveOver(e, k))}` : ''}`; }
+  else if (st.kind === 'endOnly') { d.main = `${e.end} 퇴근`; d.sub = '출근 시간이 없어요 · 눌러서 넣기'; }
+  else if (st.kind === 'leave') { d.main = TYPE_LABEL[e.type] || '휴가'; d.sub = '출근하면 버튼을 눌러요'; }
+  else { const h = holidayOf(k); d.sub = h ? `🎌 ${h.name}` : ''; }
+  if (st.extra && st.kind !== 'leave') d.sub = [st.extra, d.sub].filter(Boolean).join(' · ');
+  const wk = weekCredit(k);
+  d.week = `이번 주 ${fmtShort(wk) || '0h'} / 40h`;
+  return d;
+}
+let widgetSig = '';
+async function widgetPush() {
+  if (!NP.WorkWidget) return;
+  try {
+    const d = widgetData();
+    const sig = JSON.stringify(d);
+    if (sig !== widgetSig) { await NP.WorkWidget.update({ data: d }); widgetSig = sig; }
+  } catch (e) { console.warn('widget', e); }
+}
+async function widgetPull() {
+  if (!NP.WorkWidget) return;
+  try {
+    const events = ((await NP.WorkWidget.pull()).events || []).sort((a, b) => a.t - b.t);
+    if (!events.length) return;
+    const seen = new Set(state.settings.widgetSeen || []);
+    for (const ev of events) {
+      if (seen.has(ev.id)) continue;
+      seen.add(ev.id);
+      const d = new Date(Number(ev.t)), k = toKey(d), t = nowHM(d), e = state.entries[k];
+      if (ev.act === 'clock-in' && !e?.start) clockIn(t, {}, k);
+      else if (ev.act === 'clock-out' && e?.start) clockOut(t, {}, k);
+    }
+    state.settings.widgetSeen = [...seen].slice(-40);
+    saveSettings();
+    await NP.WorkWidget.ack({ ids: events.map((e) => e.id) });
+    widgetSig = '';
+    widgetPush();
+  } catch (e) { console.warn('widget pull', e); }
+}
+function widgetCardHTML() {
+  if (!IS_APP || !NP.WorkWidget) return '';
+  return `<section class="card" id="widgetCard">
+    <h3>🧩 홈 화면 위젯 <small class="muted">${widgetCount ? `${widgetCount}개 있음` : '아직 없음'}</small></h3>
+    <p class="hint" style="margin:0 0 8px">홈 화면에 오늘 출퇴근 시간과 이번 주 근무를 보여 주고, <b>출근·퇴근 버튼</b>으로 앱을 안 열고 바로 찍어요. 퇴근은 실수로 눌리지 않게 <b>두 번</b> 눌러요.</p>
+    <button type="button" class="btn btn-primary btn-block" data-widget-pin>🧩 홈 화면에 위젯 추가</button>
+    <p class="hint">안 되면 홈 화면 빈 곳을 길게 누름 › <b>위젯</b> › <b>업무일지</b>를 끌어다 놓아요.</p>
+  </section>`;
+}
+
 /* ---------- 다른 스크립트를 다 읽은 뒤: 앱용으로 바꿔 끼우기 ---------- */
 if (IS_APP) {
   document.documentElement.classList.add('is-app');
@@ -235,6 +348,18 @@ if (IS_APP) {
       window.download = (name, content, type) => appSaveFile(content instanceof Blob ? content : new Blob([content], { type: type || 'application/octet-stream' }), name);
       window.saveBlob = (blob, name) => appSaveFile(blob, name);
     }
+    // 현장 도착 · 위젯
+    const syncAll = () => { fenceSync(); fencePull(); widgetPull().then(widgetPush); NP.WorkWidget?.count().then((r) => { widgetCount = r.count; }).catch(() => {}); };
+    setTimeout(syncAll, 1200);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncAll(); else widgetPush(); });
+    if (typeof saveField === 'function') { const sf = window.saveField; window.saveField = function (...a) { const out = sf.apply(this, a); setTimeout(() => fenceSync(), 300); return out; }; }
+    viewEl.addEventListener('click', async (ev) => {
+      if (ev.target.closest('[data-fence-perm]')) { await NP.SiteFence.openSettings(); return; }
+      if (ev.target.closest('[data-widget-pin]')) {
+        const r = await NP.WorkWidget.pin().catch(() => ({ ok: false }));
+        toast(r.ok ? '홈 화면에 놓을 자리를 고르세요' : '홈 화면 빈 곳을 길게 누름 › 위젯 › 업무일지를 끌어다 놓아 주세요', 4000);
+      }
+    });
     if (NP.FlexBridge) {
       NP.FlexBridge.addListener('flexEvent', () => flexPull().then(flexRefresh));
       flexRefresh().then(flexPull);
@@ -252,7 +377,7 @@ if (IS_APP) {
     if (!NP.LocalNotifications) return;
     // 화면이 바뀔 때(= 기록이 바뀌었을 수 있을 때)마다 알림 시각 다시 맞춤
     const r0 = window.render;
-    window.render = function (...a) { const out = r0.apply(this, a); appRescheduleSoon(); return out; };
+    window.render = function (...a) { const out = r0.apply(this, a); appRescheduleSoon(); clearTimeout(widgetTimer); widgetTimer = setTimeout(widgetPush, 800); return out; };
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') appReschedule(); else appRescheduleSoon(500); });
     NP.LocalNotifications.addListener('localNotificationActionPerformed', (ev) => runAppAction(ev?.notification?.extra?.action));
     NP.LocalNotifications.checkPermissions().then((p) => { appNotiPerm = p.display; if (state.view === 'settings') render(); }).catch(() => {});

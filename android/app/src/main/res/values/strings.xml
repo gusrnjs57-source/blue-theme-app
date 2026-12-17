@@ -4,4 +4,6 @@
     <string name="title_activity_main">업무일지</string>
     <string name="package_name">com.bluetheme.worklog</string>
     <string name="custom_url_scheme">com.bluetheme.worklog</string>
+    <string name="widget_desc">오늘 출퇴근 · 출근/퇴근 버튼</string>
+    <string name="widget_label">업무일지 출퇴근</string>
 </resources>

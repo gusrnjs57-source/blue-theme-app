@@ -35,6 +35,24 @@
             </intent-filter>
         </service>
 
+        <!-- 현장 도착 알림 (지오펜스) -->
+        <receiver android:name=".FenceReceiver" android:exported="false" />
+        <receiver android:name=".VisitActionReceiver" android:exported="false" />
+        <receiver android:name=".BootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- 홈 화면 위젯 -->
+        <receiver android:name=".WorkWidget" android:label="@string/widget_label" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_work_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -52,6 +70,9 @@
     <!-- 현장 도착 인식 (앱이 열려 있을 때) -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- 앱이 꺼져 있어도 현장 도착 알림 (설정에서 '항상 허용') -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <!-- 사진으로 시리얼 읽기 -->
     <uses-permission android:name="android.permission.CAMERA" />
