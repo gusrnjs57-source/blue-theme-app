@@ -404,10 +404,12 @@ function autoClockHTML() {
   const last = la ? `마지막 자동 기록: ${fmtMD(la.k)} ${la.t} ${la.act === 'clock-in' ? '출근' : '퇴근'} 알림${la.result ? ' → ' + la.result : ''}` : '아직 자동으로 기록된 적이 없어요';
   const step = (n, html) => `<li><b>${n}</b><div>${html}</div></li>`;
   const url = (act, label) => `<div class="ac-url"><code>${escapeHTML(autoClockURL(act))}</code><button type="button" class="btn btn-ghost" data-ac-copy="${act}">${label} 주소 복사</button></div>`;
+  // 안드로이드 앱: 앱이 플렉스 알림을 직접 읽으니 MacroDroid 안내는 접어서 '예전 방식'으로
+  const inApp = typeof IS_APP !== 'undefined' && IS_APP && typeof NP !== 'undefined' && NP.FlexBridge;
   return `<section class="card ac-auto">
     ${typeof flexCardHTML === 'function' ? flexCardHTML() : ''}
-    <details ${state.settings.autoGuideOpen ? 'open' : ''} data-ac-guide>
-      <summary><span>📲 플렉스 알림으로 자동 출퇴근</span><small class="${la ? 'ok' : 'muted'}">${last}</small></summary>
+    <details ${!inApp && state.settings.autoGuideOpen ? 'open' : ''} data-ac-guide>
+      <summary>${inApp ? '<span class="ac-old">예전 방식 · MacroDroid (앱에서는 안 써도 돼요)</span>' : `<span>📲 플렉스 알림으로 자동 출퇴근</span><small class="${la ? 'ok' : 'muted'}">${last}</small>`}</summary>
       ${(state.settings.autoLog || []).length ? `<div class="ac-log"><b>최근 자동 기록</b>${state.settings.autoLog.slice(0, 6).map((x) => `<span>${fmtMD(x.k)} ${x.t} ${x.act === 'clock-in' ? '출근' : '퇴근'} 알림 → ${escapeHTML(x.result || '')}</span>`).join('')}</div>` : ''}
       <p class="hint">플렉스 출근·퇴근 알림이 오면 <b>MacroDroid</b>(무료 앱)가 신호를 보내 두고, 업무일지를 열 때 그 시각으로 기록돼요. 폰이 잠겨 있어도 돼요. 처음에 한 번만 설정하면 돼요.</p>
       <ol class="ac-steps">
@@ -452,5 +454,6 @@ viewEl.addEventListener('click', async (ev) => {
 });
 viewEl.addEventListener('toggle', (ev) => {
   if (!ev.target.matches?.('[data-ac-guide]')) return;
+  if (typeof IS_APP !== 'undefined' && IS_APP && typeof NP !== 'undefined' && NP.FlexBridge) return; // 앱에서는 늘 접힌 채로 시작
   state.settings.autoGuideOpen = ev.target.open; saveSettings();
 }, true);

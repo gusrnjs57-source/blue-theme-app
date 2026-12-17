@@ -1635,3 +1635,5 @@ body.cover-home-on { padding-bottom: 0; }
 .fd-state { font-size: .85rem; font-weight: 800; white-space: nowrap; }
 .flex-direct .ac-log b.neg { color: #e11d48; }
 .ok-line { color: #15803d; font-weight: 700; }
+.ac-old { color: var(--muted, #64748b); font-size: .88rem; font-weight: 700; }
+.app-ver { text-align: center; margin: 4px 0 14px; }

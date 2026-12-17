@@ -99,9 +99,10 @@ const APP_NOTI = [
 ];
 let appNotiPerm = null; // granted | denied | prompt
 function appNotiOpt() { return { nolog: true, noEnd: true, wend: true, leave: true, ...(state.settings.appNoti || {}) }; }
+let appVersion = '';
 function appNotiCardHTML() {
   if (!IS_APP) return '';
-  return appNotiCardHTMLInner() + fenceCardHTML() + widgetCardHTML();
+  return appNotiCardHTMLInner() + fenceCardHTML() + widgetCardHTML() + `<p class="hint app-ver">📱 업무일지 앱 ${escapeHTML(appVersion || '')} · 새 버전은 깃허브 Releases에서 받아요</p>`;
 }
 function appNotiCardHTMLInner() {
   if (!NP.LocalNotifications) return '';
@@ -344,6 +345,7 @@ function widgetCardHTML() {
 if (IS_APP) {
   document.documentElement.classList.add('is-app');
   window.addEventListener('DOMContentLoaded', () => {
+    NP.App?.getInfo?.().then((i) => { appVersion = i?.version || ''; }).catch(() => {});
     // 안드로이드 뒤로가기: 웹과 똑같이 (창 닫기 → 이전 화면 → 홈에서 "종료할까요?" → 한 번 더 누르면 종료)
     if (NP.App) {
       NP.App.addListener('backButton', () => {

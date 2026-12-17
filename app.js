@@ -103,7 +103,9 @@ function storageUsage() {
 }
 /* 브라우저가 공간이 부족할 때 이 앱 데이터를 지우지 않도록 요청 */
 let storagePersisted = null;
-if (navigator.storage?.persisted) navigator.storage.persisted().then((p) => p || navigator.storage.persist()).then((p) => { storagePersisted = !!p; }).catch(() => {});
+// 안드로이드 앱은 앱 전용 저장 공간이라 브라우저가 지우지 않음 (앱을 지울 때만 지워짐)
+if (typeof IS_APP !== 'undefined' && IS_APP) storagePersisted = 'app';
+else if (navigator.storage?.persisted) navigator.storage.persisted().then((p) => p || navigator.storage.persist()).then((p) => { storagePersisted = !!p; }).catch(() => {});
 /* 마지막으로 이 화면이 읽거나 쓴 저장 내용 — 다른 창(크롬 탭 등)이 바꿨는지 알아보려고 */
 let lastEntriesRaw = localStorage.getItem(ENTRIES_KEY) || '';
 let lastSettingsRaw = localStorage.getItem(SETTINGS_KEY) || '';
@@ -2655,7 +2657,7 @@ function renderSettings() {
         <div class="storage-top"><span>📦 앱 저장 공간</span><b>${u.mb < 0.1 ? '0.1MB 미만' : u.mb.toFixed(1) + 'MB'} / 약 5MB (${u.pct}%)</b></div>
         <div class="storage-bar"><i style="width:${Math.max(2, u.pct)}%"></i></div>
         ${u.pct >= 70 ? '<small>⚠️ 거의 찼어요. 백업한 뒤 오래된 임시저장글을 정리해 주세요.</small>' : ''}
-        ${storagePersisted === true ? '<small>🔒 데이터 보호 켜짐 · 휴대폰 공간이 부족해도 브라우저가 이 앱 데이터를 지우지 않아요</small>' : storagePersisted === false ? '<small>🔓 데이터 보호 꺼짐 · 앱을 홈 화면에 설치해 두면 켜지는 경우가 많아요. 백업을 자주 해 주세요</small>' : ''}
+        ${storagePersisted === 'app' ? '<small>🔒 앱 안에 저장돼요 · 앱을 지우지 않는 한 그대로 남아요. 휴대폰을 바꿀 때는 백업 파일로 옮겨요</small>' : storagePersisted === true ? '<small>🔒 데이터 보호 켜짐 · 휴대폰 공간이 부족해도 브라우저가 이 앱 데이터를 지우지 않아요</small>' : storagePersisted === false ? '<small>🔓 데이터 보호 꺼짐 · 앱을 홈 화면에 설치해 두면 켜지는 경우가 많아요. 백업을 자주 해 주세요</small>' : ''}
       </div>`; })()}
     </section>
     <section class="card">
