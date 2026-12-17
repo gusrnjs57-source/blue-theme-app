@@ -5,7 +5,9 @@
   "android": {
     "allowMixedContent": false
   },
+  "backgroundColor": "#F5F9FF",
   "plugins": {
+    "SystemBars": { "style": "LIGHT" },
     "LocalNotifications": {
       "smallIcon": "ic_stat_notify",
       "iconColor": "#3B9CFF"

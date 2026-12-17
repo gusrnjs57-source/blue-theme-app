@@ -22,6 +22,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- 아이콘 길게 누르기 메뉴 (출근·퇴근·오늘 일지·입고) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="com.bluetheme.worklog" android:host="launch" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+
         </activity>
 
         <!-- 플렉스 출퇴근 알림 읽기 (설정 › 알림 접근에서 허용해야 동작) -->

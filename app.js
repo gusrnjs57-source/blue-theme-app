@@ -5461,8 +5461,8 @@ function launchTime(raw) {
   return { t: fromMin(best.c), k: best.c > now ? addDaysKey(todayKey(), -1) : todayKey() };
 }
 const AUTO_SRC = { flex: '플렉스' };
-function runLaunchAction() {
-  const q = LAUNCH_QS; // 맨 처음에 읽어 둔 주소 (주소창에서는 이미 지움)
+function runLaunchAction(q = LAUNCH_QS) {
+  if (!(q instanceof URLSearchParams)) q = LAUNCH_QS; // DOMContentLoaded에서 부를 때 (맨 처음에 읽어 둔 주소, 주소창에서는 이미 지움)
   const act = q.get('action');
   if (!act) return;
   const k = todayKey();

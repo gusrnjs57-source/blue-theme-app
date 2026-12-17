@@ -250,6 +250,16 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
     check('강제 종료 후 기록 남음', (await ev(() => state.sites.length)) === 3);
   });
 
+  // 아이콘 길게 누르기 메뉴 (오늘 일지 · 출근)
+  await step('바로가기 · 오늘 일지', async () => {
+    await ev(() => { document.querySelectorAll('dialog[open]').forEach((d) => d.close()); go('home'); });
+    await sh(`am start -a android.intent.action.VIEW -d "com.bluetheme.worklog://launch?action=write-today" ${PKG}`); await sleep(2000);
+    check('바로가기 · 오늘 일지', await ev(() => editor.open));
+    await dshot('60-shortcut-log');
+    await ev(() => editor.close());
+  });
+  await step('전체 화면 (상태 표시줄)', async () => { await ev(() => go('home')); await sleep(800); await dshot('61-device-home'); check('전체 화면 (상태 표시줄)', true); });
+
   check('화면 오류 없음', report.console.filter((t) => !/ntfy|ERR_|net::|Failed to load resource/.test(t)).length === 0, report.console.slice(0, 10));
   finish();
   await withTimeout(device.close(), 10000, '닫기').catch(() => {});

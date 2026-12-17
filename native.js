@@ -346,6 +346,15 @@ if (IS_APP) {
   document.documentElement.classList.add('is-app');
   window.addEventListener('DOMContentLoaded', () => {
     NP.App?.getInfo?.().then((i) => { appVersion = i?.version || ''; }).catch(() => {});
+    // 아이콘 길게 누르기 메뉴 (com.bluetheme.worklog://launch?action=…) — 정해진 동작만, 다른 값(src 등)은 버림
+    const runShortcut = (url) => {
+      try {
+        const act = new URL(url).searchParams.get('action');
+        if (['clock-in', 'clock-out', 'write-today', 'new-repair'].includes(act)) runLaunchAction(new URLSearchParams({ action: act }));
+      } catch { /* 잘못된 주소 */ }
+    };
+    NP.App?.getLaunchUrl?.().then((r) => { if (r?.url) setTimeout(() => runShortcut(r.url), 300); }).catch(() => {});
+    NP.App?.addListener?.('appUrlOpen', (ev) => runShortcut(ev?.url));
     // 안드로이드 뒤로가기: 웹과 똑같이 (창 닫기 → 이전 화면 → 홈에서 "종료할까요?" → 한 번 더 누르면 종료)
     if (NP.App) {
       NP.App.addListener('backButton', () => {

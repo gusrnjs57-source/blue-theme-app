@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 앱 아이콘을 길게 누르면 나오는 메뉴 -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="clock_in" android:enabled="true" android:icon="@drawable/sc_clock_in"
+        android:shortcutShortLabel="@string/sc_clock_in" android:shortcutLongLabel="@string/sc_clock_in_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.bluetheme.worklog"
+            android:targetClass="com.bluetheme.worklog.MainActivity" android:data="com.bluetheme.worklog://launch?action=clock-in" />
+    </shortcut>
+    <shortcut android:shortcutId="clock_out" android:enabled="true" android:icon="@drawable/sc_clock_out"
+        android:shortcutShortLabel="@string/sc_clock_out" android:shortcutLongLabel="@string/sc_clock_out_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.bluetheme.worklog"
+            android:targetClass="com.bluetheme.worklog.MainActivity" android:data="com.bluetheme.worklog://launch?action=clock-out" />
+    </shortcut>
+    <shortcut android:shortcutId="write_today" android:enabled="true" android:icon="@drawable/sc_log"
+        android:shortcutShortLabel="@string/sc_log" android:shortcutLongLabel="@string/sc_log_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.bluetheme.worklog"
+            android:targetClass="com.bluetheme.worklog.MainActivity" android:data="com.bluetheme.worklog://launch?action=write-today" />
+    </shortcut>
+    <shortcut android:shortcutId="new_repair" android:enabled="true" android:icon="@drawable/sc_repair"
+        android:shortcutShortLabel="@string/sc_repair" android:shortcutLongLabel="@string/sc_repair_long">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="com.bluetheme.worklog"
+            android:targetClass="com.bluetheme.worklog.MainActivity" android:data="com.bluetheme.worklog://launch?action=new-repair" />
+    </shortcut>
+</shortcuts>
