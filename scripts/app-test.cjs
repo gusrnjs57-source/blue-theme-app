@@ -32,8 +32,9 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
   const sh = async (cmd) => String(await device.shell(cmd)).trim();
   const running = async () => (await sh(`pidof ${PKG}`)).length > 0;
   let page;
-  const shot = async (name) => { try { await page.screenshot({ path: `${OUT}/${name}.png` }); } catch { /* */ } };
-  const dshot = async (name) => { try { fs.writeFileSync(`${OUT}/${name}.png`, await device.screenshot()); } catch { /* */ } };
+  // 화면 사진: 웹뷰 사진 기능(page.screenshot)은 에뮬레이터에서 멈춰서, 휴대폰 화면 전체를 찍음 (상태 표시줄까지 보임)
+  const dshot = async (name) => { try { fs.writeFileSync(`${OUT}/${name}.png`, await withTimeout(device.screenshot(), 15000, '사진')); } catch { /* */ } };
+  const shot = dshot;
   const launch = async () => {
     await sh(`am start -W -n ${PKG}/.MainActivity`);
     const wv = await withTimeout(device.webView({ pkg: PKG }), 60000, '웹뷰 연결');
