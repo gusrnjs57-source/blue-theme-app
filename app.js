@@ -2641,6 +2641,7 @@ function renderSettings() {
       <button class="btn btn-primary btn-block" data-action="export-xlsx">📗 전체 엑셀로 저장</button>
     </section>
     ${typeof quoteSettingsCardHTML === 'function' ? quoteSettingsCardHTML() : ''}
+    ${typeof appNotiCardHTML === 'function' ? appNotiCardHTML() : ''}
     <section class="card" id="snapCard">${snapCardHTML()}</section>
     <section class="card backup-card">
       <h3>💾 백업 파일 저장</h3>
@@ -5527,7 +5528,8 @@ if (document.readyState === 'loading') document.addEventListener('DOMContentLoad
 
 /* ---------- service worker ---------- */
 // 새 버전이 올라오면 자동으로 받아서 새로고침 (앱을 껐다 켤 필요 없음)
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+// 안드로이드 앱(IS_APP)은 파일이 앱 안에 들어 있어서 service worker를 쓰지 않음
+if ('serviceWorker' in navigator && location.protocol !== 'file:' && !(typeof IS_APP !== 'undefined' && IS_APP)) {
   let swReg = null;
   let reloadPending = false;
   const hadController = !!navigator.serviceWorker.controller;

@@ -5,7 +5,7 @@
 
 ## 구조
 - 빌드 없는 바닐라 JS PWA. 데이터는 전부 브라우저 localStorage (기기 한 대에만 저장).
-- 스크립트 순서: `app.js` → `attend.js` → `field.js` → `quote.js` → `snap.js` → `export.js` → `ship.js` → `visit.js` → `voice.js` (전역 공유). 첫 `render()`는 app.js 끝에서, 주소 실행(`runLaunchAction`)은 DOMContentLoaded 뒤.
+- 스크립트 순서: `native.js` → `app.js` → `attend.js` → `field.js` → `quote.js` → `snap.js` → `export.js` → `ship.js` → `visit.js` → `voice.js` (전역 공유). 첫 `render()`는 app.js 끝에서, 주소 실행(`runLaunchAction`)은 DOMContentLoaded 뒤.
   - `app.js`: 상태·저장·홈·수리/생산·일지·캘린더·출퇴근 계산(`isLeave`, `leaveMinutes`, `liveWorked`, `workCap`, `attStatus`)·업무 보고서·자동 출퇴근(`autoClock`)
   - `attend.js`: 출퇴근 달력·날짜 시트·플렉스 자동 출퇴근 안내·중계(ntfy.sh) 가져오기
   - `field.js`: 현장(생산 납품 + 수리를 현장 하나로)
@@ -15,7 +15,16 @@
   - `ship.js`: 출고 안내(문구 + 견적서 PDF 공유, `rec.shipNotice`), 고객용 장비 보고서 PDF(여러 쪽), 무상기간 끝나는 제품(`warrantyEnding`: 제품 30일·수리 보증 7일 전)
   - `visit.js`: 현장 도착 인식(GPS). 위치는 `state.field.meta[현장].geo`, 방문은 일지 `entry.visits`. 위치 권한을 이미 허락했을 때만, 앱이 열려 있을 때만 확인
   - `voice.js`: 말로 일지 쓰기(크롬 음성 인식). "내일" 뒤는 내일 할 일로(`splitVoice`)
-- **파일을 바꾸면 `sw.js`의 `CACHE` 버전을 꼭 올린다** (`worklog-vNN`). 새 JS 파일을 만들면 `sw.js` ASSETS와 `index.html`에도 추가.
+  - `native.js`: 안드로이드 앱에서만 동작(`IS_APP`). 파일 저장(문서/업무일지)·공유 창·음성 인식·휴대폰 알림(`appNotiPlan`). 웹에서는 아무것도 안 함
+- **파일을 바꾸면 `sw.js`의 `CACHE` 버전을 꼭 올린다** (`worklog-vNN`). 새 JS 파일을 만들면 `sw.js` ASSETS, `index.html`, `scripts/build-www.mjs`(FILES)에도 추가.
+
+## 안드로이드 앱 (Capacitor)
+- 같은 웹 파일을 앱으로 포장. `npm run build:www`가 웹 파일을 `www/`로 복사 → `npx cap sync android` (Capacitor CLI는 Node 24 이상).
+- `android/`는 커밋함(권한·아이콘 등 직접 고침). 앱 ID `com.bluetheme.worklog`.
+- main에 올리면 GitHub Actions(`.github/workflows/android.yml`)가 APK를 만들어 Releases `app-latest`에 올림. 실패하면 Releases `app-build-log`에 기록(`build-log.txt`). 이 환경에서는 Actions API가 막혀 있어 Releases로 결과를 확인.
+- 서명 키 `android/app/release.keystore`는 비밀번호로 잠겨 커밋돼 있고, 비밀번호는 깃허브 Secrets `ANDROID_KEY_PASSWORD`에만. **키를 바꾸면 휴대폰에서 덮어 설치가 안 되니 절대 새로 만들지 않는다.**
+- 앱은 크롬과 저장 공간이 따로라 처음엔 백업 파일로 옮겨야 함. 웹(GitHub Pages)도 계속 유지.
+- 앱 단계: 1) 포장·파일·공유·휴대폰 알림 ✅ 2) 플렉스 알림 직접 읽기 3) 꺼져 있을 때 현장 도착 알림 4) 홈 화면 위젯
 
 ## 작업 흐름
 - 개발 브랜치 `claude/sweet-edison-y2wzts` → Playwright로 시험 → 커밋 → 브랜치 push → `main`을 fast-forward로 올림 (GitHub Pages로 바로 반영). 끝난 변경은 항상 main까지 올린다.

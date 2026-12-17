@@ -302,7 +302,8 @@ async function reportExport(how) {
 /* ---------- 무상기간 끝나는 제품 (현장에 나가 있는 제품) ---------- */
 const WEND_PRODUCT_DAYS = 30; // 제품 무상: 30일 전부터
 const WEND_REPAIR_DAYS = 7;   // 수리 보증: 7일 전부터
-function warrantyEnding(today = todayKey()) {
+/** 현장에 나가 있는 제품 중 오늘 무상인 것 전부 (끝나는 날 포함) */
+function warrantyFreeUnits(today = todayKey()) {
   if (typeof fieldUnits !== 'function') return [];
   const sites = allSites();
   const out = [];
@@ -311,10 +312,13 @@ function warrantyEnding(today = todayKey()) {
     const { l, d: dv } = unitDev(u);
     const w = warrantyInfo(dv, today);
     if (w.state !== 'free' || !w.end) continue;
-    const d = daysBetween(today, w.end);
-    if (d >= 0 && d <= (w.why === 'repair' ? WEND_REPAIR_DAYS : WEND_PRODUCT_DAYS)) out.push({ key: u.key, site: sites.get(u.loc)?.name || u.loc, siteKey: u.loc, l, w, d });
+    out.push({ key: u.key, site: sites.get(u.loc)?.name || u.loc, siteKey: u.loc, l, w, d: daysBetween(today, w.end), notifyFrom: addDaysKey(w.end, -(w.why === 'repair' ? WEND_REPAIR_DAYS : WEND_PRODUCT_DAYS)) });
   }
-  return out.sort((a, b) => a.d - b.d || a.site.localeCompare(b.site, 'ko'));
+  return out;
+}
+function warrantyEnding(today = todayKey()) {
+  return warrantyFreeUnits(today).filter((x) => x.d >= 0 && x.notifyFrom <= today)
+    .sort((a, b) => a.d - b.d || a.site.localeCompare(b.site, 'ko'));
 }
 function openWarrantyEnding() {
   shipMode = 'wend';
