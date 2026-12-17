@@ -344,6 +344,21 @@ function widgetCardHTML() {
 if (IS_APP) {
   document.documentElement.classList.add('is-app');
   window.addEventListener('DOMContentLoaded', () => {
+    // 안드로이드 뒤로가기: 웹과 똑같이 (창 닫기 → 이전 화면 → 홈에서 "종료할까요?" → 한 번 더 누르면 종료)
+    if (NP.App) {
+      NP.App.addListener('backButton', () => {
+        if (!exitAsk.hidden) { NP.App.exitApp(); return; }
+        if (handleBack()) return;
+        exitAsk.hidden = false;
+      });
+      // 종료 확인 창의 '종료' 버튼 (앱에서는 window.close가 안 돼서)
+      exitAsk.addEventListener('click', (ev) => {
+        if (!ev.target.closest('[data-exit-yes]')) return;
+        ev.stopImmediatePropagation();
+        hideExitAsk();
+        NP.App.exitApp();
+      }, true);
+    }
     if (NP.Filesystem) {
       window.download = (name, content, type) => appSaveFile(content instanceof Blob ? content : new Blob([content], { type: type || 'application/octet-stream' }), name);
       window.saveBlob = (blob, name) => appSaveFile(blob, name);
