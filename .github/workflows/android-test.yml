@@ -1,0 +1,72 @@
+# 안드로이드 에뮬레이터(가상 휴대폰)에서 실제 앱을 켜서 기능을 자동으로 눌러 보는 시험
+# 결과는 Releases의 "app-test"(summary.txt · report.json · screens.zip · logcat.txt)
+name: 앱 자동 시험 (에뮬레이터)
+
+on:
+  push:
+    branches: [claude/sweet-edison-y2wzts]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-test
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: 시험용 앱 만들기 (debug)
+        run: |
+          npm ci --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund playwright-core@1.66
+          npm run build:www
+          npx cap sync android
+          cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+
+      - name: KVM 켜기
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: 에뮬레이터에서 시험
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash scripts/run-app-test.sh
+
+      - name: 결과 올리기
+        if: always()
+        run: |
+          mkdir -p out
+          [ -f out/summary.txt ] || echo "시험이 끝나지 않았어요 (report.json·logcat 확인)" > out/summary.txt
+          (cd out && zip -q -r ../screens.zip . -i '*.png') || true
+          gh release view app-test >/dev/null 2>&1 || gh release create app-test --prerelease --title "앱 자동 시험 결과" --notes "에뮬레이터 시험 결과" --target "$GITHUB_SHA"
+          for a in $(gh release view app-test --json assets -q '.assets[].name'); do gh release delete-asset app-test "$a" -y; done
+          FILES="out/summary.txt"
+          for f in out/report.json out/logcat.txt screens.zip; do [ -f "$f" ] && FILES="$FILES $f"; done
+          gh release upload app-test $FILES --clobber
+          gh release edit app-test --notes "시험: ${GITHUB_SHA::7} · $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M') · $(head -1 out/summary.txt)"

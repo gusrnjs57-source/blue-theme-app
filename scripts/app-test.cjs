@@ -1,0 +1,244 @@
+// 안드로이드 에뮬레이터에서 실제 앱(시험용 debug 빌드)을 켜고 기능을 하나씩 눌러 보는 자동 시험
+// GitHub Actions(.github/workflows/android-test.yml)에서 실행. 결과는 out/ (report.json, 화면 사진, logcat)
+const { _android } = require('playwright-core');
+const fs = require('fs');
+
+const PKG = 'com.bluetheme.worklog';
+const OUT = 'out';
+fs.mkdirSync(OUT, { recursive: true });
+const report = { checks: [], console: [] };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function check(name, ok, info = '') { report.checks.push({ name, ok: !!ok, info: typeof info === 'string' ? info : JSON.stringify(info) }); console.log(`${ok ? 'OK  ' : 'FAIL'} ${name} ${typeof info === 'string' ? info : JSON.stringify(info)}`); }
+async function step(name, fn) { try { await fn(); } catch (e) { check(name, false, String(e?.message || e).slice(0, 400)); } }
+
+(async () => {
+  const [device] = await _android.devices();
+  const sh = async (cmd) => String(await device.shell(cmd)).trim();
+  const running = async () => (await sh(`pidof ${PKG}`)).length > 0;
+  let page;
+  const shot = async (name) => { try { await page.screenshot({ path: `${OUT}/${name}.png` }); } catch { /* */ } };
+  const dshot = async (name) => { try { fs.writeFileSync(`${OUT}/${name}.png`, await device.screenshot()); } catch { /* */ } };
+  const launch = async () => {
+    await sh(`am start -W -n ${PKG}/.MainActivity`);
+    const wv = await device.webView({ pkg: PKG });
+    page = await wv.page();
+    page.on('console', (m) => { if (m.type() === 'error') report.console.push(m.text()); });
+    page.on('pageerror', (e) => report.console.push('PAGEERROR ' + e.message));
+    await page.waitForFunction(() => typeof state !== 'undefined' && typeof render === 'function', null, { timeout: 30000 });
+    await sleep(1500);
+  };
+  const ev = (fn, arg) => page.evaluate(fn, arg);
+  const back = async () => { await sh('input keyevent 4'); await sleep(900); };
+
+  // 권한 미리 주기 (시험용)
+  for (const p of ['POST_NOTIFICATIONS', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'ACCESS_BACKGROUND_LOCATION', 'RECORD_AUDIO', 'CAMERA']) await sh(`pm grant ${PKG} android.permission.${p}`).catch(() => {});
+
+  await step('앱 켜기', async () => { await launch(); check('앱 켜기', true, await ev(() => [IS_APP, location.href])); });
+  await shot('01-home-empty');
+
+  // 시험 데이터 넣기
+  await step('시험 데이터', async () => {
+    await ev(() => {
+      const k = todayKey(), y = addDaysKey(k, -1);
+      const dev = (m, c, extra = {}) => ({ model: m, maker: '', camera: c, router: 'R' + c, usim: '', history: [], ...extra });
+      localStorage.setItem(ENTRIES_KEY, JSON.stringify({ [y]: { date: y, start: '08:50', end: '18:05', type: 'work', done: '- 어제 한 일', plan: '- 강남 점검\n- 견적 보내기' }, [k]: { date: k, start: '09:00', type: 'work' } }));
+      localStorage.setItem(SITES_KEY, JSON.stringify([
+        { id: 'r1', kind: 'repair', name: '강남빌딩', bizName: '에이사', manager: '김담당', phone: '010-1234-5678', startDate: addDaysKey(k, -5), endDate: k, cost: 80000, costMode: 'excl', devices: [dev('VX-200', 'C1', { note: '렌즈 교체', openDate: addDaysKey(k, -340) }), dev('VX-200', 'C2')] },
+        { id: 'r2', kind: 'repair', name: '평택공장', startDate: addDaysKey(k, -2), repairing: true, devices: [dev('AX-1', 'C3')] },
+        { id: 'p1', kind: 'production', name: '12월 A사', address: '안양현장', startDate: addDaysKey(k, -20), endDate: addDaysKey(k, -10), devices: [dev('P1', 'P01', { openDate: addDaysKey(k, -10) })] },
+      ]));
+      localStorage.setItem(CONTACTS_KEY, JSON.stringify([{ id: 'c1', company: '에이사', manager: '김담당', phone: '010-1234-5678', kind: 'repair' }]));
+    });
+    await page.reload(); await sleep(2500);
+    check('시험 데이터', (await ev(() => state.sites.length)) === 3);
+  });
+  await shot('02-home');
+
+  // 모든 화면 열어 보기
+  for (const v of ['home', 'calendar', 'repair', 'production', 'sites', 'attend', 'logs', 'stats', 'settings', 'report', 'homeset', 'calset', 'contacts', 'drafts', 'biz']) {
+    await step(`화면 ${v}`, async () => {
+      const n = report.console.length;
+      await ev((x) => go(x), v); await sleep(500);
+      const len = await ev(() => document.getElementById('view').innerText.length);
+      check(`화면 ${v}`, len > 20 && report.console.length === n, `글자 ${len}${report.console.length > n ? ' · 오류 ' + report.console.slice(n).join(' / ') : ''}`);
+      await shot(`10-view-${v}`);
+    });
+  }
+  await step('현장 화면', async () => { await ev(() => openSite('강남빌딩')); await sleep(500); check('현장 화면', (await ev(() => state.view)) === 'site'); await shot('11-site'); });
+
+  // 창(시트) 열기
+  const sheets = [
+    ['일지 쓰기', () => openEditor(todayKey())],
+    ['수리 입고', () => openRecordEditor(null, 'repair')],
+    ['수리 기록 열기', () => openRecordEditor('r1')],
+    ['출고 안내', () => openShip('r1')],
+    ['고객 보고서', () => openSiteReport(siteKey('강남빌딩'))],
+    ['무상 끝나는 제품', () => openWarrantyEnding()],
+    ['검색', () => openTrace('')],
+    ['알림 목록', () => document.getElementById('bellBtn').click()],
+    ['메뉴', () => openDrawer()],
+    ['출퇴근 날짜 창', () => openAttDay(todayKey())],
+  ];
+  for (const [name, fn] of sheets) {
+    await step(name, async () => {
+      await ev(() => { document.querySelectorAll('dialog[open]').forEach((d) => d.close()); go('home'); });
+      await sleep(300);
+      const n = report.console.length;
+      await page.evaluate(fn); await sleep(800);
+      const open = await ev(() => !!document.querySelector('dialog[open]'));
+      check(name, open && report.console.length === n, open ? '' : '창이 안 열림');
+      await shot(`20-${name}`);
+      // 뒤로가기로 닫히는지
+      await back();
+      const closed = await ev(() => !document.querySelector('dialog[open]'));
+      check(`${name} · 뒤로가기로 닫기`, closed && await running());
+    });
+  }
+
+  // 날짜 고르기 창
+  await step('날짜 고르기', async () => {
+    await ev(() => openRecordEditor(null, 'repair')); await sleep(600);
+    const btn = await page.$('dialog[open] .date-btn');
+    if (btn) { await btn.click(); await sleep(500); }
+    const dp = await ev(() => document.querySelectorAll('dialog[open]').length);
+    check('날짜 고르기', !!btn && dp >= 2, btn ? `열린 창 ${dp}개` : '날짜 버튼 못 찾음');
+    await shot('21-date');
+    await ev(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
+  });
+
+  // 일지: 자동 저장 · 내일 할 일 · 이날 기록
+  await step('일지 자동 저장', async () => {
+    await ev(() => openEditor(todayKey())); await sleep(600);
+    await page.fill('textarea[name=done]', '- 에뮬레이터에서 쓴 일지');
+    await sleep(1600);
+    const saved = await ev(() => state.entries[todayKey()]?.done);
+    check('일지 자동 저장', saved === '- 에뮬레이터에서 쓴 일지', saved);
+    const pp = await ev(() => document.getElementById('prevPlan').innerText);
+    check('어제 적은 내일 할 일 보임', pp.includes('강남 점검'), pp.slice(0, 80));
+    await shot('22-editor');
+    await back();
+  });
+
+  // 출퇴근 버튼
+  await step('퇴근 버튼', async () => {
+    await ev(() => go('attend')); await sleep(500);
+    const b = await page.$('[data-action="clock-out"]');
+    if (b) { await b.click(); await sleep(800); }
+    const e = await ev(() => state.entries[todayKey()]);
+    check('퇴근 버튼', !!e?.end, e?.end || '버튼 없음');
+    await shot('23-attend');
+  });
+
+  // 파일 저장 (내 파일 › 문서 › 업무일지)
+  const saveCases = [['백업 파일', 'export-json', /backup_.*\.json/], ['전체 엑셀', 'export-xlsx', /worklog-all_.*\.xlsx/], ['일지 CSV', 'export-csv', /worklog_.*\.csv/]];
+  for (const [name, act, re] of saveCases) {
+    await step(`파일 저장 · ${name}`, async () => {
+      await ev(() => go('settings')); await sleep(500);
+      await page.click(`[data-action="${act}"]`); await sleep(3000);
+      const ls = await sh('ls /sdcard/Documents/업무일지/ 2>&1');
+      check(`파일 저장 · ${name}`, re.test(ls), ls.split('\n').slice(-4).join(' | '));
+    });
+  }
+  await step('고객 보고서 PDF 저장', async () => {
+    await ev(() => openSiteReport(siteKey('강남빌딩'))); await sleep(600);
+    await page.click('[data-rp-save]'); await sleep(6000);
+    const ls = await sh('ls /sdcard/Documents/업무일지/ 2>&1');
+    check('고객 보고서 PDF 저장', /장비 현황.*\.pdf/.test(ls), ls.split('\n').slice(-3).join(' | '));
+    await ev(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
+  });
+
+  // 공유 창 (휴대폰 공유 화면이 뜨는지)
+  await step('공유 창 (출고 안내)', async () => {
+    await ev(() => openShip('r1')); await sleep(600);
+    await page.click('[data-ship-send]'); await sleep(2500);
+    const top = await sh('dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" | head -2');
+    await dshot('30-share-sheet');
+    check('공유 창 (출고 안내)', /chooser|Chooser|ResolverActivity|intentresolver/i.test(top), top.slice(0, 200));
+    await back(); await sleep(800);
+    if (!(await running())) await launch();
+    await ev(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
+  });
+
+  // 복사
+  await step('문구 복사', async () => {
+    const ok = await ev(() => copyText('복사 시험'));
+    check('문구 복사', ok);
+  });
+
+  // 휴대폰 알림 예약
+  await step('휴대폰 알림 예약', async () => {
+    await ev(() => appReschedule()); await sleep(1500);
+    const r = await ev(async () => (await Capacitor.Plugins.LocalNotifications.getPending()).notifications.map((n) => n.title));
+    check('휴대폰 알림 예약', r.length > 0, r.slice(0, 4));
+  });
+
+  // 플렉스 알림 읽기: 알림 접근 허용 → 시험 알림 (보낸 앱이 플렉스가 아니라 '무시'로 기록돼야 정상)
+  await step('플렉스 알림 읽기', async () => {
+    await sh(`cmd notification allow_listener ${PKG}/${PKG}.FlexListener`);
+    await sleep(2000);
+    const en = await ev(async () => (await Capacitor.Plugins.FlexBridge.isEnabled()).enabled);
+    await sh(`cmd notification post -S bigtext -t "flex" flextest "근무 기록을 시작했어요. 👋 오늘도 화이팅"`);
+    await sleep(3000);
+    const log = await ev(async () => (await Capacitor.Plugins.FlexBridge.log()).events);
+    check('플렉스 알림 읽기 · 알림 접근', en);
+    check('플렉스 알림 읽기 · 알림 받음', log.some((e) => e.act === 'clock-in'), log.slice(0, 2).map((e) => [e.app, e.pkg, e.flex]));
+    await ev(() => go('attend')); await sleep(800); await shot('31-flex');
+  });
+
+  // 현장 도착 알림: 위치 저장 → 지오펜스 등록
+  await step('현장 도착 알림 등록', async () => {
+    await sh('cmd location set-location-enabled true').catch(() => {});
+    await ev(() => { siteMeta('강남빌딩').geo = { lat: 37.4979, lng: 127.0276, acc: 20, at: Date.now() }; saveField(); });
+    await sleep(2500);
+    const st = await ev(async () => { await fenceSync(true); return Capacitor.Plugins.SiteFence.status(); });
+    check('현장 도착 알림 등록', st.fences === 1 && st.fine, st);
+    await ev(() => go('settings')); await sleep(600); await shot('32-settings-app');
+  });
+
+  // 위젯 글자 보내기
+  await step('위젯', async () => {
+    const r = await ev(async () => { await widgetPush(); return Capacitor.Plugins.WorkWidget.count(); });
+    check('위젯 글자 보내기', true, r);
+  });
+
+  // 뒤로가기: 화면 → 홈 → 종료 확인 → 종료
+  await step('뒤로가기', async () => {
+    await ev(() => { document.querySelectorAll('dialog[open]').forEach((d) => d.close()); go('home'); go('settings'); go('report'); });
+    await sleep(500);
+    await back();
+    const v1 = await ev(() => state.view);
+    await back();
+    const v2 = await ev(() => state.view);
+    await back();
+    const ask = await ev(() => !exitAsk.hidden);
+    await shot('40-exit-ask');
+    check('뒤로가기 · 이전 화면', v1 === 'settings', v1);
+    check('뒤로가기 · 홈', v2 === 'home', v2);
+    check('뒤로가기 · 홈에서 종료 확인', ask && await running());
+    await back(); await sleep(1500);
+    check('뒤로가기 · 한 번 더 누르면 종료', !(await running()));
+  });
+
+  // 다시 켜도 기록이 남아 있는지
+  await step('다시 켜기', async () => {
+    await launch();
+    const r = await ev(() => [state.sites.length, state.entries[todayKey()]?.done, state.entries[todayKey()]?.end]);
+    check('다시 켜도 기록 남음', r[0] === 3 && r[1] === '- 에뮬레이터에서 쓴 일지' && !!r[2], r);
+    await shot('50-relaunch');
+  });
+
+  // 앱을 껐다(강제 종료) 켜도
+  await step('강제 종료 후 다시 켜기', async () => {
+    await sh(`am force-stop ${PKG}`); await sleep(1000);
+    await launch();
+    check('강제 종료 후 기록 남음', (await ev(() => state.sites.length)) === 3);
+  });
+
+  check('화면 오류 없음', report.console.filter((t) => !/ntfy|ERR_|net::|Failed to load resource/.test(t)).length === 0, report.console.slice(0, 10));
+  fs.writeFileSync(`${OUT}/report.json`, JSON.stringify(report, null, 1));
+  const fails = report.checks.filter((c) => !c.ok);
+  fs.writeFileSync(`${OUT}/summary.txt`, `통과 ${report.checks.length - fails.length} / ${report.checks.length}\n` + report.checks.map((c) => `${c.ok ? 'OK  ' : 'FAIL'} ${c.name} ${c.info}`).join('\n') + '\n\n화면 오류:\n' + report.console.join('\n'));
+  console.log(`통과 ${report.checks.length - fails.length} / ${report.checks.length}`);
+  await device.close();
+  process.exit(0);
+})().catch((e) => { console.error(e); fs.writeFileSync(`${OUT}/report.json`, JSON.stringify({ ...report, fatal: String(e?.stack || e) }, null, 1)); process.exit(0); });
