@@ -292,8 +292,14 @@ function leaveInfo(ref = todayKey()) {
     total = Math.min(25, 15 + Math.floor((y - 1) / 2));
     rule = y < 3 ? '1년 이상 · 15일' : `${y + 1}년차 · 15일 + 근속 가산 ${total - 15}일`;
   }
+  // 입사 1년 미만에 생긴 연차(최대 11일)는 없어지지 않고 다음 해로 넘어감
+  let carry = 0;
+  if (y === 1) {
+    carry = Math.max(0, round3(11 - leaveDaysBetween(h, addDaysKey(start, -1))));
+    if (carry) { total = round3(total + carry); rule += ` + 1년 미만에 남은 ${carry}일`; }
+  }
   const used = leaveDaysBetween(start, end);
-  return { years: y, start, end, total, used, left: round3(total - used), next, rule, nextYear: Math.min(25, 15 + Math.floor(y / 2)) };
+  return { years: y, start, end, total, used, carry, left: round3(total - used), next, rule, nextYear: Math.min(25, 15 + Math.floor(y / 2)) };
 }
 function leaveSummaryHTML() {
   const li = leaveInfo();
@@ -332,12 +338,54 @@ function summarize(entries) {
   const total = worked.reduce((a, e) => a + workedMinutes(e), 0);
   return { total, days: worked.length, avg: worked.length ? Math.round(total / worked.length) : 0 };
 }
-function weekMinutes() {
-  const now = new Date();
-  const ws = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7)); // 월요일부터
-  let total = 0;
-  for (let i = 0; i < 7; i++) { const d = new Date(ws); d.setDate(ws.getDate() + i); total += workedMinutes(state.entries[toKey(d)]); }
-  return total;
+const WEEK_TARGET_MIN = 40 * 60; // 주 40시간 기준
+const WEEK_LIMIT_MIN = 52 * 60;  // 주 52시간 (법정 최대)
+/** 그 주 월~일 날짜 */
+function weekKeys(k = todayKey()) {
+  const mon = addDaysKey(k, -((fromKey(k).getDay() + 6) % 7));
+  return Array.from({ length: 7 }, (_, i) => addDaysKey(mon, i));
+}
+/** 이번 주 근무 (오늘 근무 중이면 지금까지 포함) */
+function weekMinutes(k = todayKey()) { return weekKeys(k).reduce((a, x) => a + liveWorked(state.entries[x], x), 0); }
+/** 이번 주 근무 + 연차·반차로 인정된 시간 (40시간 채우기 계산용) */
+function weekCredit(k = todayKey()) { return weekKeys(k).reduce((a, x) => a + dayCredit(state.entries[x], x), 0); }
+/** 잔업 체크한 날의 잔업 합계 */
+function otMinutesOf(keys) { return keys.reduce((a, x) => { const e = state.entries[x]; return a + (e?.ot ? liveOver(e, x) : 0); }, 0); }
+function monthKeys(k = todayKey()) {
+  const d = fromKey(k), n = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  return Array.from({ length: n }, (_, i) => `${k.slice(0, 8)}${pad(i + 1)}`);
+}
+/** 하루 목표(연차 시간 빼고)를 채우는 퇴근 시각 */
+function fullDayEndHM(e) {
+  if (!e?.start) return '';
+  const cap = workCap(e);
+  for (let m = cap; m <= 1440; m++) { const end = addMinHM(e.start, m); if (rawWorkedMinutes({ ...e, end }) >= cap) return end; }
+  return '';
+}
+/** 예상 잔업수당 (시급 × 1.5, 시급을 적었을 때만) */
+function otPay(min) { const w = Number(state.settings.hourlyWage) || 0; return w ? Math.round((min / 60) * w * 1.5) : 0; }
+/** 홈·출퇴근 카드 아래: 퇴근 가능 시각 · 이번 주 남은 시간 · 52시간 경고 */
+function todayExtraHTML(k = todayKey()) {
+  const e = state.entries[k];
+  const st = attStatus(e, k);
+  const lines = [];
+  if (st.kind === 'working') {
+    const cap = workCap(e), now = liveWorked(e, k);
+    const at = fullDayEndHM(e);
+    if (cap && raw(e, k) < cap && at) lines.push(`🏁 <b>${at}</b>에 퇴근하면 ${fmtLong(cap)} 채워요`);
+    else if (cap) lines.push(`✅ 오늘 ${fmtLong(cap)} 다 채웠어요${e.ot ? ` · 잔업 ${fmtLong(liveOver(e, k))}` : ''}`);
+    else if (now) lines.push(`오늘 ${fmtLong(now)} 근무 중`);
+  }
+  const credit = weekCredit(k), worked = weekMinutes(k);
+  const left = WEEK_TARGET_MIN - credit;
+  lines.push(left > 0 ? `📅 이번 주 ${fmtShort(credit)} · 40시간까지 <b>${fmtLong(left)}</b> 남음` : `📅 이번 주 ${fmtShort(credit)} · 40시간 다 채웠어요`);
+  const wot = otMinutesOf(weekKeys(k));
+  if (wot) lines.push(`⏱️ 이번 주 잔업 ${fmtLong(wot)}${otPay(wot) ? ` · 약 ${won(otPay(wot))}` : ''}`);
+  let warn = '';
+  if (worked >= WEEK_LIMIT_MIN) warn = `⚠️ 이번 주 근무 ${fmtShort(worked)} · 주 52시간을 넘었어요`;
+  else if (worked >= WEEK_LIMIT_MIN - 4 * 60) warn = `⚠️ 이번 주 근무 ${fmtShort(worked)} · 52시간까지 ${fmtLong(WEEK_LIMIT_MIN - worked)} 남았어요`;
+  return `<div class="today-extra">${lines.map((l) => `<div>${l}</div>`).join('')}${warn ? `<div class="warn52">${warn}</div>` : ''}</div>`;
+  function raw(x, kk) { return rawWorkedMinutes(liveEntry(x, kk)); }
 }
 
 /* =========================================================
@@ -661,6 +709,7 @@ function render() {
     home: renderHome, calendar: renderCalendar, repair: () => renderRecords('repair'), production: () => renderRecords('production'),
     attend: renderAttend, logs: renderLogs, stats: renderStats, settings: renderSettings, contacts: renderContacts, drafts: renderDrafts, calset: renderCalSettings, biz: renderBiz, site: () => renderSite(), sites: () => renderSites(), homeset: renderHomeSet, report: renderReport,
   })[state.view]();
+  document.body.classList.toggle('cover-home-on', !!viewEl.querySelector('.cover-home'));
   if (animate) {
     viewEl.classList.remove('enter');
     void viewEl.offsetWidth; // 애니메이션 재시작
@@ -749,6 +798,13 @@ function notifications() {
     const ssig = cs.map((x) => `${x.s.key}:${x.n}`).sort().join(',');
     if (cs.length && ssig !== ns.closedSeen) out.push({ id: 'closed', icon: '🏁', title: `종료한 현장에 남은 제품 ${cs.reduce((a, x) => a + x.n, 0)}대`, sub: cs.slice(0, 3).map((x) => `${x.s.name} ${x.n}대`).join(' · ') + ' · 이동이나 폐기로 정리해 주세요', action: `site:${cs[0].s.name}`, btn: '보기', dismiss: 'closed', sig: ssig });
   }
+  // 연차 사라지는 날 (입사 1년 이후 · 연차 기간 끝나기 60일 전부터)
+  const li = leaveInfo();
+  if (li && li.years >= 1 && li.left > 0) {
+    const dl = daysBetween(todayKey(), li.end);
+    const lsig = `${li.end}:${li.left}`;
+    if (dl <= 60 && lsig !== ns.leaveSeen) out.push({ id: 'leaveexp', icon: '🌴', title: `연차 ${li.left}일이 ${fmtMD(li.end)}에 없어져요`, sub: `D-${dl} · 없어지기 전에 써 주세요`, go: 'calset', btn: '보기', dismiss: 'leave', sig: lsig });
+  }
   // 백업
   const has = state.sites.length || Object.keys(state.entries).length;
   const last = Number(localStorage.getItem(LAST_BACKUP_KEY) || 0);
@@ -807,6 +863,7 @@ notiSheet.addEventListener('click', (ev) => {
     else if (dm.dataset.notiDismiss === 'cost') ns.costSeen = dm.dataset.sig;
     else if (dm.dataset.notiDismiss === 'closed') ns.closedSeen = dm.dataset.sig;
     else if (dm.dataset.notiDismiss === 'nolog') ns.nologSeen = dm.dataset.sig;
+    else if (dm.dataset.notiDismiss === 'leave') ns.leaveSeen = dm.dataset.sig;
     else ns.waitSeen = dm.dataset.sig;
     saveNotiState(ns);
     renderNoti(); updateBell();
@@ -994,6 +1051,7 @@ function todayStatusHTML() {
         </div>
         <span class="today-go">⏰ 출퇴근 ›</span>
       </div>
+      ${todayExtraHTML(k)}
       ${y?.start && !y?.end ? `<div class="today-notice">어제(${fmtMD(y.date)}) 퇴근 기록이 없어요</div>` : ''}
     </section>`;
 }
@@ -1022,6 +1080,7 @@ function todayCardHTML() {
         </div>
         ${btn}
       </div>
+      ${todayExtraHTML(k)}
       ${yNotice}
     </section>`;
 }
@@ -1146,7 +1205,32 @@ function timeAgo(ts) {
   return `${Math.round(m / 1440)}일 전 저장`;
 }
 
+/* 플립 바깥 화면(작고 네모난 화면)에서는 출퇴근·일지만 크게 */
+function isCoverScreen() { return window.innerWidth <= 480 && window.innerHeight <= 560; }
+let wasCover = isCoverScreen();
+document.body.classList.toggle('cover', wasCover);
+window.addEventListener('resize', () => {
+  const c = isCoverScreen();
+  if (c === wasCover) return;
+  wasCover = c;
+  document.body.classList.toggle('cover', c);
+  if (!c) state.coverFull = false;
+  if (state.view === 'home' && !anyDialogOpen()) render();
+});
+function renderCoverHome() {
+  viewEl.innerHTML = `
+    <div class="cover-home">
+      ${todayCardHTML()}
+      <button type="button" class="btn btn-primary btn-block cover-log" data-cover-log>📒 오늘 일지 쓰기</button>
+      <button type="button" class="link-btn cover-full" data-cover-full>전체 홈 보기 ›</button>
+    </div>`;
+}
+viewEl.addEventListener('click', (ev) => {
+  if (ev.target.closest('[data-cover-log]')) { openEditor(todayKey()); return; }
+  if (ev.target.closest('[data-cover-full]')) { state.coverFull = true; render(); }
+});
 function renderHome() {
+  if (isCoverScreen() && !state.coverFull) { renderCoverHome(); return; }
   const reps = sitesOfKind('repair');
   const repActive = reps.filter((s) => siteStatus(s) === 'active');
   const repWaiting = reps.filter((s) => siteStatus(s) === 'waiting');
@@ -1158,7 +1242,7 @@ function renderHome() {
   const outThisMonth = reps.filter((s) => siteStatus(s) === 'done' && s.endDate.startsWith(mPrefix));
   const inThisMonth = reps.filter((s) => s.startDate.startsWith(mPrefix) && s.startDate <= today);
   const weekMin = weekMinutes();
-  const WEEK_MIN = 40 * 60; // 주 40시간 기준
+  const WEEK_MIN = WEEK_TARGET_MIN;
   const weekPct = Math.min(100, Math.round((weekMin / WEEK_MIN) * 100));
   // 회사에 있는 수리: 수리 중(오래된 순) → 대기 → 보류
   const inHouse = [...repActive.sort((a, b) => siteDays(b) - siteDays(a)), ...repWaiting.sort((a, b) => siteDays(b) - siteDays(a)), ...repHold];
@@ -1728,7 +1812,8 @@ function leaveCardHTML() {
       </div>
       <p class="hint">${li.rule}<br>이번 연차 기간: <b>${fmtYMD(li.start)} ~ ${fmtYMD(li.end)}</b> (입사일 기준)
       ${li.next ? `<br>다음 연차 +1일: <b>${fmtYMD(li.next)}</b>` : ''}
-      <br>${fmtYMD(addDaysKey(li.end, 1))}부터: <b>${li.nextYear}일</b>${li.years === 0 ? ' (1년 미만에 생긴 연차는 입사 1년이 되면 없어져요)' : ''}</p>`
+      <br>${fmtYMD(addDaysKey(li.end, 1))}부터: <b>${li.nextYear}일</b>${li.years === 0 ? ` + 지금까지 남은 연차 (1년 미만에 생긴 연차는 없어지지 않고 다음 해로 넘어가요)` : ''}
+      ${li.years >= 1 && li.left > 0 ? `<br>⏳ 남은 ${li.left}일은 <b>${fmtYMD(li.end)}</b>까지 쓰지 않으면 없어져요` : ''}</p>`
       : `<p class="hint">입사일을 넣으면 남은 연차를 자동으로 계산해요. 연차·반차는 캘린더에서 날짜를 눌러 등록해요 (반차 0.5일).</p>`}
     </section>`;
 }
@@ -2038,6 +2123,7 @@ traceSheet.addEventListener('click', (ev) => {
   if (ed) {
     const e = state.field.events.find((x) => x.id === ed.dataset.traceEvdel);
     if (!e || !confirm(`현장에서 적은 이 기록을 지울까요?\n${{ add: '📌 현장에서 확인', move: '🚚 현장 이동', dispose: '🗑 폐기' }[e.type]} · ${e.type === 'move' ? `${e.from || '(모름)'} → ${e.to}` : e.site}`)) return;
+    snapBefore('현장 기록 지우기 전');
     state.field.events = state.field.events.filter((x) => x !== e);
     saveField(); renderTrace(); render(); toast('기록을 지웠어요');
     return;
@@ -2384,6 +2470,7 @@ contactForm.addEventListener('click', (ev) => {
   if (ev.target.closest('[data-ct-delete]')) {
     const c = state.contacts.find((x) => x.id === editingContactId);
     if (!c || !confirm(`'${c.company}' 거래처를 삭제할까요?\n(수리·생산 기록은 그대로 남아요)`)) return;
+    snapBefore(`거래처 '${c.company}' 삭제 전`);
     state.contacts = state.contacts.filter((x) => x.id !== c.id);
     saveContacts();
     contactSheet.close();
@@ -2506,7 +2593,12 @@ function renderStats() {
             <span>${DOW[x.d.getDay()]}</span>
           </div>`).join('')}
       </div>
-      <p class="hint">주 40시간 기준 남은 시간: ${fmtLong(Math.max(0, 40 * 60 - weekTotal))}</p>
+      <p class="hint">주 40시간 기준 남은 시간: ${fmtLong(Math.max(0, WEEK_TARGET_MIN - weekCredit()))} <span class="muted">(연차 포함)</span></p>
+      ${(() => { const w = otMinutesOf(weekKeys()), m = otMinutesOf(monthKeys()); return `<div class="summary ot-sum">
+        <div class="stat"><b>${fmtShort(w) || '0'}</b><span>이번 주 잔업</span></div>
+        <div class="stat"><b>${fmtShort(m) || '0'}</b><span>이번 달 잔업</span></div>
+        <div class="stat"><b>${state.settings.hourlyWage ? won(otPay(m)) : '-'}</b><span>${state.settings.hourlyWage ? '이번 달 예상 잔업수당' : '시급을 적으면 잔업수당'}</span></div>
+      </div>`; })()}
     </section>
     <section class="card">
       <h3>최근 6개월 근무</h3>
@@ -2528,7 +2620,13 @@ function renderSettings() {
   viewEl.innerHTML = `
     ${subHead('설정 · 백업')}
     <button type="button" class="card setting-link" data-go="homeset"><span><b>🏠 홈 화면 편집</b><small>홈에 보일 칸 고르기 · 순서 바꾸기</small></span><i>›</i></button>
+    <section class="card">
+      <h3>📒 업무일지</h3>
+      <label class="check-row switch-row"><input type="checkbox" data-plan-checklist ${st.planChecklist ? 'checked' : ''} /> <span>어제 적은 '내일 할 일'을 체크리스트로 보기</span></label>
+      <p class="hint" style="margin:6px 0 0">켜면 다음 일지에서 할 일이 한 줄씩 체크 칸으로 나와요. 체크하면 '오늘 한 일'로 들어가고, 못 한 건 버튼 하나로 다시 '내일 할 일'로 넘겨요.</p>
+    </section>
     ${typeof quoteSettingsCardHTML === 'function' ? quoteSettingsCardHTML() : ''}
+    <section class="card" id="snapCard">${snapCardHTML()}</section>
     <section class="card backup-card">
       <h3>💾 백업 파일 저장</h3>
       <p class="hint" style="margin:0 0 12px">일지·수리·생산 기록 전체를 파일 하나로 저장해요. 파일 이름에 저장한 날짜와 시간이 들어가요.<br>예) <b>backup_${fileStamp()}.json</b> → ${fileStamp().replace(/^(\d+)-(\d+)-(\d+)_(\d+)-(\d+)$/, '$1년 $2월 $3일 $4시 $5분')}</p>
@@ -2583,6 +2681,10 @@ function renderSettings() {
           <label class="field"><span>휴게시간 (분)</span><input type="number" name="breakMin" min="0" step="5" value="${st.breakMin}" /></label>
           <label class="field"><span>하루 목표 (시간)</span><input type="number" name="dailyTarget" min="1" max="24" step="0.5" value="${st.dailyTarget}" /></label>
         </div>
+        <div class="setting-row">
+          <label class="field"><span>시급 (원, 잔업수당 계산용 · 비워도 돼요)</span><input type="text" inputmode="numeric" name="hourlyWage" placeholder="예) 12000" value="${st.hourlyWage ? Number(st.hourlyWage).toLocaleString('ko-KR') : ''}" /></label>
+        </div>
+        <p class="hint" style="margin:0 0 12px">시급을 적으면 잔업 시간 × 시급 × 1.5로 예상 잔업수당을 보여 줘요 (대략이에요).</p>
         <button class="btn btn-primary btn-block" type="submit">설정 저장</button>
       </form>
     </section>
@@ -2669,16 +2771,94 @@ function prevPlanOf(k) {
   }
   return null;
 }
+/** '내일 할 일'을 한 줄씩 (앞의 -, •, 1. 같은 표시는 뺌) */
+function planLines(plan) {
+  return String(plan || '').split('\n').map((l) => l.replace(/^\s*(?:[-•*·▪︎]|\d+[.)])\s*/, '').trim()).filter(Boolean);
+}
+/** 오늘 한 일 칸에 이 줄이 들어 있는지 (앞 표시·띄어쓰기 무시) */
+function doneHasLine(done, line) {
+  const n = (v) => v.replace(/\s+/g, '');
+  return planLines(done).some((l) => n(l) === n(line));
+}
+function appendLines(field, lines) {
+  const cur = field.value.trimEnd();
+  const add = lines.map((l) => `- ${l}`).join('\n');
+  field.value = cur ? `${cur}\n${add}` : add;
+}
 function renderPrevPlan() {
   const box = document.getElementById('prevPlan');
   const k = form.date.value || editingKey;
   const p = k ? prevPlanOf(k) : null;
-  if (!p) { box.innerHTML = ''; return; }
+  const act = k ? dayActivity(k) : [];
+  const actNew = act.filter((a) => !doneHasLine(form.done.value, a.text));
+  const actHTML = act.length ? `<div class="day-act">
+    <div class="pp-head"><b>📥 이날 앱에 남은 기록 ${act.length}건</b>
+      <button type="button" class="chip ${actNew.length ? '' : 'on'}" data-day-act ${actNew.length ? '' : 'disabled'}>${actNew.length ? (actNew.length < act.length ? `남은 ${actNew.length}건 넣기` : '오늘 한 일로 넣기') : '✓ 넣었어요'}</button></div>
+    <ul>${act.map((a) => `<li class="${doneHasLine(form.done.value, a.text) ? 'got' : ''}">${escapeHTML(a.text)}</li>`).join('')}</ul></div>` : '';
+  if (!p) { box.innerHTML = actHTML; return; }
+  if (state.settings.planChecklist) {
+    const lines = planLines(p.plan);
+    const left = lines.filter((l) => !doneHasLine(form.done.value, l));
+    const curPlan = planLines(form.plan.value);
+    const carried = left.length && left.every((l) => curPlan.some((c) => c.replace(/\s+/g, '') === l.replace(/\s+/g, '')));
+    box.innerHTML = `<div class="prev-plan">
+      <div class="pp-head"><b>📌 ${prevPlanLabel(p, k)} 적은 내일 할 일</b><small class="muted">${lines.length - left.length}/${lines.length} 끝냄</small></div>
+      <div class="pp-list">${lines.map((l, i) => { const on = !left.includes(l); return `<label class="pp-item ${on ? 'on' : ''}"><input type="checkbox" data-plan-check="${i}" ${on ? 'checked' : ''} /><span>${escapeHTML(l)}</span></label>`; }).join('')}</div>
+      ${left.length ? `<button type="button" class="chip ${carried ? 'on' : ''}" data-plan-carry ${carried ? 'disabled' : ''}>${carried ? '✓ 내일 할 일로 넘겼어요' : `못 한 ${left.length}개 내일 할 일로 넘기기`}</button>` : '<p class="pp-all">🎉 다 끝냈어요</p>'}
+    </div>${actHTML}`;
+    return;
+  }
   const got = form.done.value.includes(p.plan);
   box.innerHTML = `<div class="prev-plan">
     <div class="pp-head"><b>📌 ${prevPlanLabel(p, k)} 적은 내일 할 일</b>
       <button type="button" class="chip ${got ? 'on' : ''}" data-prev-plan ${got ? 'disabled' : ''}>${got ? '✓ 가져왔어요' : '오늘 한 일로 가져오기'}</button></div>
-    <p>${escapeHTML(p.plan)}</p></div>`;
+    <p>${escapeHTML(p.plan)}</p></div>${actHTML}`;
+}
+/**
+ * 그날 앱에 남은 업무 기록 → '오늘 한 일' 줄 목록
+ * 수리 입고·수리 시작·보류·부품 교체·수리 불가·출고, 견적서, 생산 시작·완료, 현장 제품 등록·이동·폐기
+ */
+function dayActivity(k) {
+  const out = [];
+  const add = (text, siteId) => { if (!out.some((x) => x.text === text)) out.push({ text, siteId }); };
+  const cnt = (s) => { const n = siteDeviceCount(s); return n ? ` ${n}대` : ''; };
+  [...state.sites].sort((a, b) => a.startDate.localeCompare(b.startDate) || (a.createdAt || 0) - (b.createdAt || 0)).forEach((s) => {
+    const name = s.name || '(이름 없음)';
+    if ((s.kind || 'repair') === 'production') {
+      const to = prodSite(s);
+      if (s.startDate === k && s.endDate !== k) add(`${name} 생산 시작${cnt(s)}`, s.id);
+      if (s.endDate === k) add(`${name} 생산 완료${cnt(s)}${to ? ` · ${to} 납품` : ''}`, s.id);
+      return;
+    }
+    if (s.startDate === k) add(`${name} 입고${cnt(s)}`, s.id);
+    (s.stageLog || []).filter((x) => x.date === k).forEach((x) => {
+      const t = { start: '수리 시작', hold: '수리 보류', unhold: '보류 해제' }[x.action];
+      if (t) add(`${name} ${t}`, s.id);
+    });
+    (s.devices || []).forEach((d) => {
+      const label = d.model || '제품';
+      (d.history || []).filter((h) => h.date === k).forEach((h) => add(`${name} ${label} ${PART_LABEL[h.part] || '부품'} 교체${h.reason ? ` (${h.reason})` : ''}`, s.id));
+      if (d.failed && d.failDate === k) add(`${name} ${label} 수리 불가 판정${d.failReason ? ` (${d.failReason})` : ''}`, s.id);
+    });
+    if (s.endDate === k) {
+      const fail = (s.devices || []).filter((d) => deviceFilled(d) && d.failed).length;
+      add(`${name} 수리 완료 · 출고${cnt(s)}${fail ? ` (수리 불가 ${fail}대)` : ''}`, s.id);
+    }
+    if (s.quote?.date === k) add(`${name} 견적서 작성 (${s.quote.no})`, s.id);
+  });
+  // 현장 관리에서 적은 기록: 같은 종류·같은 현장끼리 묶어서
+  const groups = new Map();
+  (state.field?.events || []).filter((e) => (e.date || keyDate(e.createdAt)) === k).forEach((e) => {
+    const g = e.type === 'move' ? `move|${e.from}|${e.to}` : `${e.type}|${e.site}`;
+    groups.set(g, [...(groups.get(g) || []), e]);
+  });
+  groups.forEach((list) => {
+    const e = list[0];
+    if (e.type === 'add') add(`${e.site} 현장 제품 확인·등록 ${list.length}대`);
+    if (e.type === 'move') add(`${e.from || '(모름)'} → ${e.to} 제품 ${list.length}대 이동`);
+    if (e.type === 'dispose') add(`${e.site} 제품 ${list.length}대 폐기`);
+  });
+  return out;
 }
 function renderSitePicks() {
   const k = form.date.value || editingKey;
@@ -2751,7 +2931,7 @@ function renderEntryTimes() {
 }
 
 form.addEventListener('input', (ev) => {
-  if (ev.target.name === 'done') renderPrevPlan();
+  if (ev.target.name === 'done' || ev.target.name === 'plan') renderPrevPlan();
   if (ev.target.name === 'date' && form.date.value) {
     document.getElementById('editorTitle').textContent = fmtDateKo(form.date.value);
     renderSitePicks();
@@ -2765,6 +2945,43 @@ form.addEventListener('click', (ev) => {
     const k = editingKey;
     saveEntryDraft(); editor.close(); render();
     openAttDay(k);
+    return;
+  }
+  if (ev.target.closest('[data-day-act]')) {
+    const k = form.date.value || editingKey;
+    const list = dayActivity(k).filter((a) => !doneHasLine(form.done.value, a.text));
+    if (!list.length) return;
+    appendLines(form.done, list.map((a) => a.text));
+    list.forEach((a) => { if (a.siteId && siteById(a.siteId) && !pickedSiteIds.includes(a.siteId)) pickedSiteIds.push(a.siteId); });
+    renderSitePicks(); renderPrevPlan();
+    saveEntryDraft();
+    toast(`오늘 한 일 칸에 ${list.length}줄 넣었어요 · 고쳐 써도 돼요`, 2500);
+    return;
+  }
+  const chk = ev.target.closest('[data-plan-check]');
+  if (chk) {
+    const p = prevPlanOf(form.date.value || editingKey);
+    const line = p && planLines(p.plan)[Number(chk.dataset.planCheck)];
+    if (!line) return;
+    if (chk.checked) { if (!doneHasLine(form.done.value, line)) appendLines(form.done, [line]); }
+    else {
+      const n = (v) => v.replace(/\s+/g, '');
+      form.done.value = form.done.value.split('\n').filter((l) => n(planLines(l)[0] || '') !== n(line)).join('\n');
+    }
+    renderPrevPlan();
+    saveEntryDraft();
+    return;
+  }
+  if (ev.target.closest('[data-plan-carry]')) {
+    const p = prevPlanOf(form.date.value || editingKey);
+    if (!p) return;
+    const cur = planLines(form.plan.value).map((l) => l.replace(/\s+/g, ''));
+    const left = planLines(p.plan).filter((l) => !doneHasLine(form.done.value, l) && !cur.includes(l.replace(/\s+/g, '')));
+    if (!left.length) return;
+    appendLines(form.plan, left);
+    renderPrevPlan();
+    saveEntryDraft();
+    toast(`못 한 ${left.length}개를 내일 할 일에 넣었어요`, 2500);
     return;
   }
   if (ev.target.closest('[data-prev-plan]')) {
@@ -2832,6 +3049,7 @@ function clearEntryText(k) {
 document.getElementById('editorDelete').addEventListener('click', () => {
   if (!state.entries[editingKey]) return;
   if (!confirm(`${fmtDateKo(editingKey)} 일지 내용을 지울까요?\n출퇴근 기록은 그대로 남아요.`)) return;
+  snapBefore(`${fmtDateKo(editingKey)} 일지 삭제 전`);
   clearTimeout(entryAutoTimer);
   clearEntryText(editingKey);
   editor.close();
@@ -4105,6 +4323,7 @@ siteForm.addEventListener('click', (ev) => {
   if (t.closest('[data-site-delete]')) {
     const k = KIND[siteDraft.kind];
     if (!confirm(`'${siteDraft.name}' ${k.label} 기록을 삭제할까요?\n제품·시리얼 정보도 함께 삭제돼요.`)) return;
+    snapBefore(`${k.label} '${siteDraft.name}' 삭제 전`);
     state.sites = state.sites.filter((s) => s.id !== siteDraft.id);
     Object.values(state.entries).forEach((e) => { if (e.siteIds) e.siteIds = e.siteIds.filter((x) => x !== siteDraft.id); });
     saveSites(); saveEntries();
@@ -4233,10 +4452,14 @@ function toCSV(rows) {
   const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   return '﻿' + rows.map((r) => r.map(q).join(',')).join('\r\n'); // BOM: 엑셀 한글 깨짐 방지
 }
-function backupPayload() {
-  const data = { app: 'worklog', version: 4, exportedAt: new Date().toISOString(), settings: state.settings, entries: state.entries, sites: state.sites, contacts: state.contacts, field: state.field };
-  return { name: `${FILE_PREFIX.backup}_${fileStamp()}.json`, text: JSON.stringify(data, null, 2) };
+function backupData() {
+  return { app: 'worklog', version: 4, exportedAt: new Date().toISOString(), settings: state.settings, entries: state.entries, sites: state.sites, contacts: state.contacts, field: state.field };
 }
+function backupPayload() {
+  return { name: `${FILE_PREFIX.backup}_${fileStamp()}.json`, text: JSON.stringify(backupData(), null, 2) };
+}
+/** 지우거나 바꾸기 직전 상태를 앱 안 복사본으로 남김 (snap.js) */
+function snapBefore(label) { if (typeof snapTake === 'function') snapTake('before', label); }
 function markBackedUp() { safeSet(LAST_BACKUP_KEY, String(Date.now())); }
 function exportJSON() {
   const { name, text } = backupPayload();
@@ -4316,19 +4539,23 @@ function openBackupPreview(file) {
       alert('업무일지 백업 파일이 아니에요.\n"backup_날짜_시간.json" 파일을 선택해 주세요.');
       return;
     }
-    const sites = (Array.isArray(data.sites) ? data.sites : [])
-      .filter((s) => s && s.id && s.name && s.startDate)
-      .map((s) => ({ ...s, kind: s.kind || 'repair' }));
-    const entries = Object.fromEntries(Object.entries(data.entries)
-      .filter(([k, e]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && e && typeof e === 'object')
-      .map(([k, e]) => [k, { ...e, date: k }]));
-    const contacts = (Array.isArray(data.contacts) ? data.contacts : []).filter((c) => c && c.id && (c.company || c.manager));
-    const field = data.field && typeof data.field === 'object' ? { meta: data.field.meta || {}, events: Array.isArray(data.field.events) ? data.field.events : [] } : null;
-    pendingBackup = { fileName: file.name, exportedAt: data.exportedAt, settings: data.settings, entries, sites, contacts, field };
-    renderBackupPreview();
-    backupSheet.showModal();
+    previewBackupData(data, file.name);
   };
   reader.readAsText(file);
+}
+/** 백업 내용(파일 또는 앱 안 복사본) 미리보기 → 합치기 / 바꾸기 */
+function previewBackupData(data, fileName, snap = null) {
+  const sites = (Array.isArray(data.sites) ? data.sites : [])
+    .filter((s) => s && s.id && s.name && s.startDate)
+    .map((s) => ({ ...s, kind: s.kind || 'repair' }));
+  const entries = Object.fromEntries(Object.entries(data.entries)
+    .filter(([k, e]) => /^\d{4}-\d{2}-\d{2}$/.test(k) && e && typeof e === 'object')
+    .map(([k, e]) => [k, { ...e, date: k }]));
+  const contacts = (Array.isArray(data.contacts) ? data.contacts : []).filter((c) => c && c.id && (c.company || c.manager));
+  const field = data.field && typeof data.field === 'object' ? { meta: data.field.meta || {}, events: Array.isArray(data.field.events) ? data.field.events : [] } : null;
+  pendingBackup = { fileName, exportedAt: data.exportedAt, settings: data.settings, entries, sites, contacts, field, snap };
+  renderBackupPreview();
+  backupSheet.showModal();
 }
 
 function fmtDateTime(d) {
@@ -4359,10 +4586,10 @@ function renderBackupPreview() {
 
   document.getElementById('backupBody').innerHTML = `
     <div class="sheet-head">
-      <h2>📂 백업 파일 내용</h2>
+      <h2>${b.snap ? "🕘 복사본 내용" : "📂 백업 파일 내용"}</h2>
       <button type="button" class="icon-btn" data-bk-close aria-label="닫기">✕</button>
     </div>
-    <div class="bk-file"><b>${escapeHTML(b.fileName)}</b><span>백업한 날짜: ${expText}</span></div>
+    <div class="bk-file"><b>${escapeHTML(b.fileName)}</b><span>${b.snap ? '남긴 때' : '백업한 날짜'}: ${expText}</span></div>
     <div class="summary">
       <div class="stat"><b>${dates.length}개</b><span>업무일지</span></div>
       <div class="stat"><b>${rep.length}건</b><span>수리 · ${devs(rep)}대</span></div>
@@ -4378,8 +4605,8 @@ function renderBackupPreview() {
     ${section('📒 업무일지', dates.slice().reverse().map((k) => b.entries[k]), entryRow)}
     <div class="bk-compare">지금 이 기기: 일지 ${Object.keys(state.entries).length}개 · 수리 ${sitesOfKind('repair').length}건 · 생산 ${sitesOfKind('production').length}건 · 거래처 ${state.contacts.length}곳</div>
     <div class="bk-actions">
-      <button type="button" class="btn btn-primary btn-block" data-bk-apply="merge">합치기<small>지금 기록은 그대로 두고 백업 내용을 더해요</small></button>
-      <button type="button" class="btn btn-danger btn-block" data-bk-apply="replace">백업으로 바꾸기<small>지금 기록을 지우고 백업 내용만 남겨요</small></button>
+      <button type="button" class="btn btn-primary btn-block" data-bk-apply="merge">${b.snap ? '지운 것만 되살리기<small>지금 기록은 그대로 두고, 이 복사본에만 있는 기록을 다시 넣어요</small>' : '합치기<small>지금 기록은 그대로 두고 백업 내용을 더해요</small>'}</button>
+      <button type="button" class="btn btn-danger btn-block" data-bk-apply="replace">${b.snap ? '이 때로 통째로 되돌리기<small>지금 기록을 이 복사본 내용으로 바꿔요 · 그 뒤에 쓴 건 빠져요</small>' : '백업으로 바꾸기<small>지금 기록을 지우고 백업 내용만 남겨요</small>'}</button>
       <button type="button" class="btn btn-ghost btn-block" data-bk-close>그냥 보기만 하고 닫기</button>
     </div>`;
 }
@@ -4388,7 +4615,10 @@ function applyBackup(mode) {
   const b = pendingBackup;
   if (!b) return;
   if (mode === 'replace') {
-    if (!confirm('지금 이 기기에 있는 기록을 모두 지우고 백업 내용으로 바꿀까요?\n되돌릴 수 없으니, 필요하면 먼저 지금 기록을 백업하세요.')) return;
+    if (!confirm(b.snap ? '지금 기록을 이 복사본 내용으로 바꿀까요?\n바꾸기 직전 상태도 복사본으로 남겨 둬서 다시 되돌릴 수 있어요.' : '지금 이 기기에 있는 기록을 모두 지우고 백업 내용으로 바꿀까요?\n바꾸기 직전 상태는 설정 › 자동 복사본에 남아요.')) return;
+  }
+  snapBefore(b.snap ? '되돌리기 전' : '백업 불러오기 전');
+  if (mode === 'replace') {
     state.entries = { ...b.entries };
     state.sites = [...b.sites]; migrateProdBiz();
     state.contacts = [...b.contacts];
@@ -4412,6 +4642,10 @@ function applyBackup(mode) {
     for (const [k, e] of Object.entries(b.entries)) {
       const cur = state.entries[k];
       if (!cur || (e.updatedAt || 0) >= (cur.updatedAt || 0)) state.entries[k] = e;
+      else if (b.snap && !entryHasText(cur) && entryHasText(e)) {
+        // 복사본 되살리기: 출퇴근은 지금 것, 지워진 일지 내용만 다시 넣음
+        state.entries[k] = { ...cur, done: e.done || '', plan: e.plan || '', note: e.note || '', siteIds: cur.siteIds?.length ? cur.siteIds : (e.siteIds || []), wip: !!e.wip };
+      }
     }
     const byId = new Map(state.sites.map((s) => [s.id, s]));
     b.sites.forEach((s) => {
@@ -4432,7 +4666,7 @@ function applyBackup(mode) {
   pendingBackup = null;
   backupSheet.close();
   render();
-  toast(mode === 'replace' ? '백업 내용으로 바꿨어요' : '백업 내용을 합쳤어요');
+  toast(b.snap ? (mode === 'replace' ? '복사본 때로 되돌렸어요' : '지운 기록을 되살렸어요') : mode === 'replace' ? '백업 내용으로 바꿨어요' : '백업 내용을 합쳤어요');
 }
 backupSheet.addEventListener('click', (ev) => {
   if (ev.target === backupSheet || ev.target.closest('[data-bk-close]')) { backupSheet.close(); return; }
@@ -4633,7 +4867,8 @@ viewEl.addEventListener('click', (ev) => {
     case 'export-csv': exportCSV(); break;
     case 'export-records-csv': exportRecordsCSV(a.dataset.kind); break;
     case 'wipe':
-      if (confirm('모든 일지, 수리·생산 기록, 거래처를 삭제할까요? 되돌릴 수 없어요.')) {
+      if (confirm('모든 일지, 수리·생산 기록, 거래처를 삭제할까요?\n지우기 직전 상태는 설정 › 자동 복사본에 남아요.')) {
+        snapBefore('전체 삭제 전');
         state.entries = {}; state.sites = []; state.contacts = []; saveEntries(); saveSites(); saveContacts();
         if (state.field) { state.field = { meta: {}, events: [] }; saveField(); }
         render(); toast('모두 삭제했어요');
@@ -4651,6 +4886,13 @@ viewEl.addEventListener('input', (ev) => {
   if (pv) pv.style.color = ev.target.value;
 });
 viewEl.addEventListener('change', (ev) => { if (ev.target.dataset?.calcolorInput) render(); });
+viewEl.addEventListener('change', (ev) => {
+  if (!ev.target.matches('[data-plan-checklist]')) return;
+  ev.stopImmediatePropagation();
+  state.settings.planChecklist = ev.target.checked;
+  saveSettings();
+  toast(ev.target.checked ? "'내일 할 일'을 체크리스트로 보여 줘요" : "'내일 할 일'을 글로 보여 줘요");
+}, true);
 viewEl.addEventListener('change', (ev) => {
   if (!ev.target.matches('[data-topclock]')) return;
   ev.stopImmediatePropagation();
@@ -4715,6 +4957,7 @@ viewEl.addEventListener('submit', (ev) => {
     breakMin: Number(f.breakMin.value) || 0,
     breakStart: f.breakStart.value,
     dailyTarget: Number(f.dailyTarget.value) || DEFAULT_SETTINGS.dailyTarget,
+    hourlyWage: parseWon(f.hourlyWage.value) || 0,
     warrantyMonths: Math.max(1, Number(f.warrantyMonths.value) || DEFAULT_SETTINGS.warrantyMonths),
     repairWarrantyMonths: Math.max(1, Number(f.repairWarrantyMonths.value) || DEFAULT_SETTINGS.repairWarrantyMonths),
   };

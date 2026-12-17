@@ -500,6 +500,7 @@ viewEl.addEventListener('click', (ev) => {
   if (ed) {
     const e = state.field.events.find((x) => x.id === ed.dataset.evDel);
     if (!e || !confirm(e.type === 'add' ? '직접 등록한 이 제품을 지울까요?' : '이 기록을 지우고 되돌릴까요?')) return;
+    snapBefore('현장 기록 지우기 전');
     state.field.events = state.field.events.filter((x) => x !== e);
     done(); return;
   }
@@ -587,6 +588,7 @@ function removeSiteFlow(s) {
   const n = r.events.length;
   const mv = r.events.filter((e) => e.type === 'move' && siteKey(e.to) === s.key).length;
   if (!confirm(`'${s.name}' 현장을 지울까요?${n ? `\n\n현장에서 적은 기록 ${n}건(직접 등록·이동·폐기)도 같이 지워져요.` : ''}${mv ? `\n이 현장으로 옮긴 기록 ${mv}건이 지워지면 그 제품은 원래 현장에 있는 걸로 돌아가요.` : ''}`)) return;
+  snapBefore(`현장 '${s.name}' 삭제 전`);
   const ids = new Set(r.events.map((e) => e.id));
   state.field.events = state.field.events.filter((e) => !ids.has(e.id));
   delete state.field.meta[s.key];
