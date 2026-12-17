@@ -45,6 +45,14 @@ jobs:
 
       - name: APK 만들기
         run: |
+          # 붙여넣을 때 같이 들어간 빈칸·줄바꿈은 빼고 씀 (비밀번호 자체는 기록에 남기지 않음)
+          ANDROID_KEY_PASSWORD="$(printf '%s' "$ANDROID_KEY_PASSWORD" | tr -d '[:space:]')"
+          export ANDROID_KEY_PASSWORD
+          [ -n "$ANDROID_KEY_PASSWORD" ] && echo "서명 비밀번호 글자 수: ${#ANDROID_KEY_PASSWORD}자 (맞으면 28자)" | tee -a build.log
+          if [ -n "$ANDROID_KEY_PASSWORD" ] && ! keytool -list -keystore android/app/release.keystore -storepass "$ANDROID_KEY_PASSWORD" >/dev/null 2>&1; then
+            echo "서명 비밀번호가 맞지 않아요. 깃허브 Secrets의 ANDROID_KEY_PASSWORD를 다시 넣어 주세요." | tee -a build.log
+            exit 1
+          fi
           cd android
           chmod +x gradlew
           if [ -z "$ANDROID_KEY_PASSWORD" ]; then
