@@ -15,7 +15,7 @@
   - `ship.js`: 출고 안내(문구 + 견적서 PDF 공유, `rec.shipNotice`), 고객용 장비 보고서 PDF(여러 쪽), 무상기간 끝나는 제품(`warrantyEnding`: 제품 30일·수리 보증 7일 전)
   - `visit.js`: 현장 도착 인식(GPS). 위치는 `state.field.meta[현장].geo`, 방문은 일지 `entry.visits`. 위치 권한을 이미 허락했을 때만, 앱이 열려 있을 때만 확인
   - `voice.js`: 말로 일지 쓰기(크롬 음성 인식). "내일" 뒤는 내일 할 일로(`splitVoice`)
-  - `native.js`: 안드로이드 앱에서만 동작(`IS_APP`). 파일 저장(문서/업무일지)·공유 창·음성 인식·휴대폰 알림(`appNotiPlan`). 웹에서는 아무것도 안 함
+  - `native.js`: 안드로이드 앱에서만 동작(`IS_APP`). 파일 저장(다운로드/업무일지, `SaveFilePlugin`)·공유 창·음성 인식·휴대폰 알림(`appNotiPlan`). 웹에서는 아무것도 안 함
 - **파일을 바꾸면 `sw.js`의 `CACHE` 버전을 꼭 올린다** (`worklog-vNN`). 새 JS 파일을 만들면 `sw.js` ASSETS, `index.html`, `scripts/build-www.mjs`(FILES)에도 추가.
 
 ## 안드로이드 앱 (Capacitor)

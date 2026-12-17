@@ -2,7 +2,7 @@
 /* =========================================================
  * 안드로이드 앱(Capacitor)에서만 쓰는 연결 — 웹(크롬)에서는 아무것도 안 함
  * 맨 먼저 읽힘 (app.js보다 앞). 앱 함수 바꿔 끼우기는 다른 스크립트를 다 읽은 뒤(DOMContentLoaded)
- *  - 파일 저장: 내 파일 › 문서(Documents) › 업무일지 폴더
+ *  - 파일 저장: 내 파일 › 다운로드 › 업무일지 폴더
  *  - 공유: 휴대폰 공유 창 (견적서 PDF·출고 안내·보고서·백업)
  *  - 말로 쓰기: 안드로이드 음성 인식
  *  - 휴대폰 알림: 앱이 꺼져 있어도 정해진 시각에 (일지·퇴근·무상기간·연차)
@@ -77,8 +77,9 @@ async function appShareFiles(files = [], { text, title } = {}) {
 async function appSaveFile(blob, name) {
   const file = appFileName(name);
   try {
-    await NP.Filesystem.writeFile({ path: `업무일지/${file}`, data: await blobToB64(blob), directory: 'DOCUMENTS', recursive: true });
-    toast(`📥 저장했어요 · 내 파일 › 문서 › 업무일지 › ${file}`, 4000);
+    // 내 파일 › 다운로드 › 업무일지 (SaveFilePlugin, 안드로이드 표준 저장 방식)
+    const r = await NP.SaveFile.save({ name: file, data: await blobToB64(blob), mime: blob.type || 'application/octet-stream' });
+    toast(`📥 저장했어요 · 내 파일 › 다운로드 › 업무일지 › ${r?.name || file}`, 4000);
   } catch (e) {
     console.warn('save', e);
     // 저장이 안 되면 공유 창으로 (드라이브·내 파일에 저장 고르기)

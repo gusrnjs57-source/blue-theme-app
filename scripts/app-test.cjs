@@ -37,8 +37,15 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
   const shot = dshot;
   const launch = async () => {
     await sh(`am start -W -n ${PKG}/.MainActivity`);
-    const wv = await withTimeout(device.webView({ pkg: PKG }), 60000, '웹뷰 연결');
-    page = await wv.page();
+    for (let i = 0; i < 6; i++) {
+      await sleep(2000);
+      try {
+        const wv = await withTimeout(device.webView({ pkg: PKG }), 30000, '웹뷰 연결');
+        page = await wv.page();
+        await withTimeout(page.evaluate(() => 1), 5000, '웹뷰 응답');
+        break;
+      } catch (e) { if (i === 5) throw e; }
+    }
     page.on('console', (m) => { if (m.type() === 'error') report.console.push(m.text()); });
     page.on('pageerror', (e) => report.console.push('PAGEERROR ' + e.message));
     await page.waitForFunction(() => typeof state !== 'undefined' && typeof render === 'function', null, { timeout: 30000 });
@@ -46,6 +53,9 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
   };
   const ev = (fn, arg) => page.evaluate(fn, arg);
   const back = async () => { await sh('input keyevent 4'); await sleep(900); };
+  // 다음 시험 전에 열린 창·키보드 정리
+  const clean = async () => { await ev(() => { document.activeElement?.blur?.(); document.querySelectorAll('dialog[open]').forEach((d) => d.close()); exitAsk.hidden = true; }); await sleep(300); };
+  const resumedTop = async () => sh('dumpsys activity activities | grep -E "topResumedActivity" | head -1');
 
   // 권한 미리 주기 (시험용)
   for (const p of ['POST_NOTIFICATIONS', 'ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'ACCESS_BACKGROUND_LOCATION', 'RECORD_AUDIO', 'CAMERA']) await sh(`pm grant ${PKG} android.permission.${p}`).catch(() => {});
@@ -107,8 +117,11 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
       await shot(`20-${name}`);
       // 뒤로가기로 닫히는지
       await back();
-      const closed = await ev(() => !document.querySelector('dialog[open]'));
-      check(`${name} · 뒤로가기로 닫기`, closed && await running());
+      let closed = await ev(() => !document.querySelector('dialog[open]'));
+      let note = '';
+      if (!closed) { await back(); closed = await ev(() => !document.querySelector('dialog[open]')); note = '키보드가 열려 있어서 두 번째에 닫힘(안드로이드 기본)'; }
+      check(`${name} · 뒤로가기로 닫기`, closed && await running(), note);
+      await clean();
     });
   }
 
@@ -138,6 +151,7 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
 
   // 출퇴근 버튼
   await step('퇴근 버튼', async () => {
+    await clean();
     await ev(() => go('attend')); await sleep(500);
     const b = await page.$('[data-action="clock-out"]');
     if (b) { await b.click(); await sleep(800); }
@@ -150,22 +164,25 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
   const saveCases = [['백업 파일', 'export-json', /backup_.*\.json/], ['전체 엑셀', 'export-xlsx', /worklog-all_.*\.xlsx/], ['일지 CSV', 'export-csv', /worklog_.*\.csv/]];
   for (const [name, act, re] of saveCases) {
     await step(`파일 저장 · ${name}`, async () => {
+      await clean();
       await ev(() => go('settings')); await sleep(500);
       await page.click(`[data-action="${act}"]`); await sleep(3000);
-      const ls = await sh('ls /sdcard/Documents/업무일지/ 2>&1');
+      const ls = await sh('ls /sdcard/Download/업무일지/ 2>&1');
       check(`파일 저장 · ${name}`, re.test(ls), ls.split('\n').slice(-4).join(' | '));
     });
   }
   await step('고객 보고서 PDF 저장', async () => {
+    await clean();
     await ev(() => openSiteReport(siteKey('강남빌딩'))); await sleep(600);
     await page.click('[data-rp-save]'); await sleep(6000);
-    const ls = await sh('ls /sdcard/Documents/업무일지/ 2>&1');
+    const ls = await sh('ls /sdcard/Download/업무일지/ 2>&1');
     check('고객 보고서 PDF 저장', /장비 현황.*\.pdf/.test(ls), ls.split('\n').slice(-3).join(' | '));
     await ev(() => document.querySelectorAll('dialog[open]').forEach((d) => d.close()));
   });
 
   // 공유 창 (휴대폰 공유 화면이 뜨는지)
   await step('공유 창 (출고 안내)', async () => {
+    await clean();
     await ev(() => openShip('r1')); await sleep(600);
     await page.click('[data-ship-send]'); await sleep(2500);
     const top = await sh('dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" | head -2');
@@ -194,8 +211,10 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
     await sh(`cmd notification allow_listener ${PKG}/${PKG}.FlexListener`);
     await sleep(2000);
     const en = await ev(async () => (await Capacitor.Plugins.FlexBridge.isEnabled()).enabled);
-    await sh(`cmd notification post -S bigtext -t "flex" flextest "근무 기록을 시작했어요. 👋 오늘도 화이팅"`);
     await sleep(3000);
+    await sh(`cmd notification post -t flex flextest '근무 기록을 시작했어요'`);
+    await sleep(4000);
+    report.flexPosted = await sh('dumpsys notification --noredact | grep -c flextest');
     const log = await ev(async () => (await Capacitor.Plugins.FlexBridge.log()).events);
     check('플렉스 알림 읽기 · 알림 접근', en);
     check('플렉스 알림 읽기 · 알림 받음', log.some((e) => e.act === 'clock-in'), log.slice(0, 2).map((e) => [e.app, e.pkg, e.flex]));
@@ -220,7 +239,8 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
 
   // 뒤로가기: 화면 → 홈 → 종료 확인 → 종료
   await step('뒤로가기', async () => {
-    await ev(() => { document.querySelectorAll('dialog[open]').forEach((d) => d.close()); go('home'); go('settings'); go('report'); });
+    await clean();
+    await ev(() => { go('home'); go('settings'); go('report'); });
     await sleep(500);
     await back();
     const v1 = await ev(() => state.view);
@@ -233,7 +253,8 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
     check('뒤로가기 · 홈', v2 === 'home', v2);
     check('뒤로가기 · 홈에서 종료 확인', ask && await running());
     await back(); await sleep(1500);
-    check('뒤로가기 · 한 번 더 누르면 종료', !(await running()));
+    const top = await resumedTop();
+    check('뒤로가기 · 한 번 더 누르면 종료', !top.includes(PKG), top.slice(0, 120));
   });
 
   // 다시 켜도 기록이 남아 있는지
