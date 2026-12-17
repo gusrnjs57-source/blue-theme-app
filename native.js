@@ -106,6 +106,7 @@ function appNotiCardHTML() {
     <h3>📱 휴대폰 알림</h3>
     <p class="hint" style="margin:0 0 10px">앱이 꺼져 있어도 정해진 시각에 휴대폰 알림으로 알려 드려요. 앱을 열 때마다 알림 시각을 다시 맞춰요.</p>
     ${appNotiPerm === 'granted' ? '' : `<button type="button" class="btn btn-primary btn-block" data-app-noti-perm>🔔 알림 허용하기</button><p class="hint">${appNotiPerm === 'denied' ? '알림이 꺼져 있어요. 휴대폰 설정 › 애플리케이션 › 업무일지 › 알림에서 켜 주세요.' : '처음 한 번 허용해 주세요.'}</p>`}
+    ${NP.FlexBridge ? `<button type="button" class="card setting-link" data-go="attend" style="margin:0 0 10px"><span><b>📲 플렉스 자동 출퇴근</b><small>${flexState.enabled ? '✅ 앱이 플렉스 알림을 직접 읽고 있어요' : '앱이 플렉스 알림을 직접 읽게 하기 (MacroDroid 필요 없음)'}</small></span><i>›</i></button>` : ''}
     ${APP_NOTI.map((n) => `<label class="check-row switch-row"><input type="checkbox" data-app-noti="${n.id}" ${o[n.id] ? 'checked' : ''} /> <span>${n.label} <small class="muted">${n.sub}</small></span></label>`).join('')}
   </section>`;
 }
@@ -125,7 +126,7 @@ function appNotiPlan(now = new Date()) {
   }
   if (o.noEnd) {
     const e = state.entries[today];
-    if (e?.start && !e.end) add(atTime(today, '21:00'), '⏰ 퇴근 기록이 없어요', `오늘 ${e.start} 출근 · 퇴근 시간을 넣어 주세요`, 'attend');
+    if (e?.start && !e.end && !(flexState.enabled && e.startBy === 'flex')) add(atTime(today, '21:00'), '⏰ 퇴근 기록이 없어요', `오늘 ${e.start} 출근 · 퇴근 시간을 넣어 주세요`, 'attend');
   }
   if (o.wend && typeof warrantyFreeUnits === 'function') {
     const byDay = new Map();
@@ -169,6 +170,63 @@ function runAppAction(a) {
   else go(a);
 }
 
+/* ---------- 플렉스 알림 직접 읽기 (앱 2단계) ----------
+ * 안드로이드가 플렉스 출근·퇴근 알림을 받으면 FlexListener(자바)가 휴대폰에 보관하고 "✅ 출근 기록했어요" 알림을 띄움.
+ * 앱을 열 때(또는 켜 둔 동안 바로) 여기서 가져와 그 알림 시각으로 기록 → 다 반영하면 보관함에서 지움.
+ */
+let flexState = { enabled: null, log: [] };
+let flexBusy = false;
+async function flexRefresh() {
+  if (!NP.FlexBridge) return;
+  try {
+    const was = flexState.enabled;
+    flexState.enabled = !!(await NP.FlexBridge.isEnabled()).enabled;
+    flexState.log = (await NP.FlexBridge.log()).events || [];
+    if (was !== flexState.enabled && state.view === 'attend') render();
+  } catch (e) { console.warn('flex', e); }
+}
+async function flexPull() {
+  if (!NP.FlexBridge || flexBusy) return 0;
+  flexBusy = true;
+  try {
+    const events = ((await NP.FlexBridge.pull()).events || []).sort((a, b) => a.t - b.t);
+    if (!events.length) return 0;
+    const seen = new Set(state.settings.flexSeen || []);
+    let n = 0;
+    for (const ev of events) {
+      if (seen.has(ev.id)) continue;
+      seen.add(ev.id);
+      if (ev.act !== 'clock-in' && ev.act !== 'clock-out') continue;
+      const d = new Date(Number(ev.t));
+      autoClock(ev.act, nowHM(d), 'flex', toKey(d), true);
+      n++;
+    }
+    state.settings.flexSeen = [...seen].slice(-80);
+    saveSettings();
+    await NP.FlexBridge.ack({ ids: events.map((e) => e.id) });
+    if (n && !document.querySelector('dialog[open]')) render();
+    return n;
+  } catch (e) { console.warn('flex pull', e); return -1; } finally { flexBusy = false; }
+}
+/** 출퇴근 화면의 '플렉스 자동 출퇴근' 칸 맨 위 (앱에서만) */
+function flexCardHTML() {
+  if (!IS_APP || !NP.FlexBridge) return '';
+  const on = flexState.enabled;
+  const fmt = (ev) => { const d = new Date(Number(ev.t)); return `${fmtMD(toKey(d))} ${nowHM(d)} ${ev.act === 'clock-in' ? '출근' : '퇴근'} 알림 · ${escapeHTML(ev.app || ev.pkg || '')}${ev.flex ? '' : ' <b class="neg">(플렉스가 아니라서 무시)</b>'}`; };
+  return `<div class="flex-direct ${on ? 'on' : ''}">
+    <div class="fd-head"><b>📲 앱이 플렉스 알림을 직접 읽기</b><span class="fd-state">${on == null ? '확인 중…' : on ? '✅ 켜짐' : '⚪ 꺼짐'}</span></div>
+    ${on ? `<p class="hint" style="margin:6px 0">플렉스 출근·퇴근 알림이 오면 앱이 <b>꺼져 있어도</b> 휴대폰이 바로 받아 두고 "⏰ 09:02 출근 기록했어요" 알림을 띄워요. 업무일지를 열면 그 시각으로 들어가요.<br>이제 <b>MacroDroid 매크로는 꺼도 돼요</b> (켜 둬도 두 번 찍히지는 않아요).</p>
+      <div class="setting-row"><button type="button" class="btn btn-ghost" data-flex-pull>🔄 지금 가져오기</button><button type="button" class="btn btn-ghost" data-flex-appinfo>🔋 배터리 설정</button></div>`
+    : `<p class="hint" style="margin:6px 0">한 번만 허용하면 MacroDroid 없이 앱이 플렉스 알림을 직접 읽어요. 알림 내용은 휴대폰 밖으로 나가지 않아요.</p>
+      <ol class="ac-steps">
+        <li><b>1</b><div><button type="button" class="btn btn-primary" data-flex-settings>알림 접근 허용하러 가기</button><br>열린 화면에서 <b>업무일지</b>를 켜고 <b>허용</b>을 누른 뒤 뒤로 오세요.</div></li>
+        <li><b>2</b><div>스위치가 회색이라 안 켜지면 (직접 설치한 앱이라 막혀 있어요)<br><button type="button" class="btn btn-ghost" data-flex-appinfo>앱 정보 열기</button> → 오른쪽 위 <b>⋮</b> → <b>제한된 설정 허용</b> → 다시 1번</div></li>
+        <li><b>3</b><div>앱 정보 › <b>배터리</b> › <b>제한 없음</b> (삼성 휴대폰이 앱을 재워서 알림을 놓치지 않게)</div></li>
+      </ol>`}
+    ${flexState.log.length ? `<div class="ac-log"><b>최근 읽은 출퇴근 알림</b>${flexState.log.slice(0, 6).map((ev) => `<span>${fmt(ev)}</span>`).join('')}</div>` : on ? '<p class="hint" style="margin:6px 0 0">아직 읽은 플렉스 알림이 없어요. 다음 출근 때 확인해 보세요.</p>' : ''}
+  </div>`;
+}
+
 /* ---------- 다른 스크립트를 다 읽은 뒤: 앱용으로 바꿔 끼우기 ---------- */
 if (IS_APP) {
   document.documentElement.classList.add('is-app');
@@ -176,6 +234,20 @@ if (IS_APP) {
     if (NP.Filesystem) {
       window.download = (name, content, type) => appSaveFile(content instanceof Blob ? content : new Blob([content], { type: type || 'application/octet-stream' }), name);
       window.saveBlob = (blob, name) => appSaveFile(blob, name);
+    }
+    if (NP.FlexBridge) {
+      NP.FlexBridge.addListener('flexEvent', () => flexPull().then(flexRefresh));
+      flexRefresh().then(flexPull);
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') flexRefresh().then(flexPull); });
+      viewEl.addEventListener('click', async (ev) => {
+        if (ev.target.closest('[data-flex-settings]')) { await NP.FlexBridge.openSettings(); return; }
+        if (ev.target.closest('[data-flex-appinfo]')) { await NP.FlexBridge.openAppInfo(); return; }
+        if (ev.target.closest('[data-flex-pull]')) {
+          const n = await flexPull(); await flexRefresh();
+          toast(n < 0 ? '가져오지 못했어요' : n ? `${n}건 기록했어요` : '새로 받은 플렉스 알림이 없어요');
+          render();
+        }
+      });
     }
     if (!NP.LocalNotifications) return;
     // 화면이 바뀔 때(= 기록이 바뀌었을 수 있을 때)마다 알림 시각 다시 맞춤

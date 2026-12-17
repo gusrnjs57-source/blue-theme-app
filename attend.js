@@ -405,6 +405,7 @@ function autoClockHTML() {
   const step = (n, html) => `<li><b>${n}</b><div>${html}</div></li>`;
   const url = (act, label) => `<div class="ac-url"><code>${escapeHTML(autoClockURL(act))}</code><button type="button" class="btn btn-ghost" data-ac-copy="${act}">${label} 주소 복사</button></div>`;
   return `<section class="card ac-auto">
+    ${typeof flexCardHTML === 'function' ? flexCardHTML() : ''}
     <details ${state.settings.autoGuideOpen ? 'open' : ''} data-ac-guide>
       <summary><span>📲 플렉스 알림으로 자동 출퇴근</span><small class="${la ? 'ok' : 'muted'}">${last}</small></summary>
       ${(state.settings.autoLog || []).length ? `<div class="ac-log"><b>최근 자동 기록</b>${state.settings.autoLog.slice(0, 6).map((x) => `<span>${fmtMD(x.k)} ${x.t} ${x.act === 'clock-in' ? '출근' : '퇴근'} 알림 → ${escapeHTML(x.result || '')}</span>`).join('')}</div>` : ''}

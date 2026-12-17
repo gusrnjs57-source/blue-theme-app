@@ -24,6 +24,17 @@
 
         </activity>
 
+        <!-- 플렉스 출퇴근 알림 읽기 (설정 › 알림 접근에서 허용해야 동작) -->
+        <service
+            android:name=".FlexListener"
+            android:label="업무일지 · 플렉스 자동 출퇴근"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

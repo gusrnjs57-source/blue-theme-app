@@ -1628,3 +1628,9 @@ body.cover-home-on { padding-bottom: 0; }
 .voice-row.on .voice-btn { background: #e11d48; animation: pulse 1.6s ease-in-out infinite; }
 .voice-hint { font-size: .82rem; color: var(--muted, #64748b); line-height: 1.4; }
 .voice-row.on .voice-hint { color: #9f1239; font-weight: 600; }
+/* 앱: 플렉스 알림 직접 읽기 */
+.flex-direct { border: 1px solid #c7d7f5; background: #f5f8ff; border-radius: 14px; padding: 12px; margin-bottom: 12px; }
+.flex-direct.on { border-color: #a7f3d0; background: #ecfdf5; }
+.fd-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.fd-state { font-size: .85rem; font-weight: 800; white-space: nowrap; }
+.flex-direct .ac-log b.neg { color: #e11d48; }
