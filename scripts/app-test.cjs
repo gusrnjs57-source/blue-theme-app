@@ -84,6 +84,19 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
   });
   await shot('02-home');
 
+  // 다이어리 모양 단계별 확인 (에뮬레이터가 멈추면 어디서 멈췄는지 progress.txt에 남게)
+  const diag = async (name, fn) => step(name, async () => {
+    await ev(fn); await sleep(1500);
+    const len = await ev(() => document.getElementById('view').innerText.length);
+    check(name, len > 20, `글자 ${len}`);
+  }, 30000);
+  await diag('다이어리 끈 일지 목록', () => { state.settings.diaryLook = false; go('logs'); });
+  await diag('손글씨 글꼴만 불러오기', async () => { go('home'); const sp = document.createElement('span'); sp.id = 'fontProbe'; sp.style.cssText = 'font-family:Gaegu;font-size:20px'; sp.textContent = '손글씨 시험 가나다 123'; document.body.append(sp); await document.fonts.load('20px Gaegu', '가'); });
+  await diag('굵은 손글씨 글꼴', async () => { document.getElementById('fontProbe').style.fontWeight = '700'; await document.fonts.load('bold 20px Gaegu', '가'); });
+  await diag('다이어리 일지 목록 (글꼴 없이)', () => { document.getElementById('fontProbe').remove(); const st = document.createElement('style'); st.id = 'noHand'; st.textContent = 'body.diary{--hand:sans-serif !important}'; document.head.append(st); state.settings.diaryLook = true; go('logs'); });
+  await diag('다이어리 일지 목록 (전체)', () => { document.getElementById('noHand').remove(); go('logs'); });
+  await ev(() => go('home'));
+
   // 모든 화면 열어 보기
   for (const v of ['home', 'calendar', 'repair', 'production', 'sites', 'attend', 'logs', 'stats', 'settings', 'report', 'homeset', 'calset', 'contacts', 'drafts', 'biz']) {
     await step(`화면 ${v}`, async () => {
