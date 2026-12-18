@@ -63,14 +63,15 @@ public final class FlexStore {
         for (int i = 0; i < log.length() && i < 14; i++) log2.put(log.opt(i));
 
         SharedPreferences.Editor ed = p.edit().putString("seen", seen2.toString()).putString("log", log2.toString());
-        if (isFlex) {
+        boolean other = "other".equals(act);
+        if (isFlex && !other) {
             JSONArray q = arr(p, "queue");
             q.put(ev);
             ed.putString("queue", q.toString());
         }
         ed.apply();
 
-        if (isFlex) {
+        if (isFlex && !other) {
             notifyDone(c, act, t);
             FlexBridgePlugin pl = plugin;
             if (pl != null) pl.emit(ev);

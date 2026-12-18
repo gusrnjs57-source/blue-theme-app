@@ -50,7 +50,12 @@ public class FlexListener extends NotificationListenerService {
         String act = null;
         if (flat.contains("근무기록을시작")) act = "clock-in";
         else if (flat.contains("근무를종료")) act = "clock-out";
-        if (act == null) return;
+        // 문구가 안 맞아도 플렉스 앱 알림이면 '기타'로 기록만 해 둠 (퇴근 문구가 달라졌는지 확인용 · 기록은 안 함)
+        if (act == null) {
+            String pl = pkg.toLowerCase();
+            if (!pl.contains("flex") || text.isEmpty()) return;
+            act = "other";
+        }
 
         String label = pkg;
         try {

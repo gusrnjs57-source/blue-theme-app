@@ -394,10 +394,10 @@ async function pullRelay() {
     return n;
   } catch { return -1; } finally { relayBusy = false; }
 }
-// 앱을 열 때 · 화면으로 돌아올 때 · 켜 둔 동안 5분마다
+// 앱을 열 때 · 화면으로 돌아올 때 · 켜 둔 동안 1분마다 (화면을 보고 있을 때도 곧 들어오게)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) pullRelay(); });
 window.addEventListener('online', () => pullRelay());
-setInterval(() => { if (!document.hidden) pullRelay(); }, 5 * 60000);
+setInterval(() => { if (!document.hidden && state.settings.relayTopic) pullRelay(); }, 60000);
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => pullRelay()); else pullRelay();
 function autoClockHTML() {
   const la = state.settings.lastAuto;

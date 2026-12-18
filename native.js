@@ -234,7 +234,11 @@ async function flexPull() {
 function flexCardHTML() {
   if (!IS_APP || !NP.FlexBridge) return '';
   const on = flexState.enabled;
-  const fmt = (ev) => { const d = new Date(Number(ev.t)); return `${fmtMD(toKey(d))} ${nowHM(d)} ${ev.act === 'clock-in' ? '출근' : '퇴근'} 알림 · ${escapeHTML(ev.app || ev.pkg || '')}${ev.flex ? '' : ' <b class="neg">(플렉스가 아니라서 무시)</b>'}`; };
+  const fmt = (ev) => {
+    const d = new Date(Number(ev.t)), when = `${fmtMD(toKey(d))} ${nowHM(d)}`;
+    if (ev.act === 'other') return `${when} 기타 알림 · ${escapeHTML(ev.app || ev.pkg || '')} <small class="muted">“${escapeHTML(ev.text || '')}” (출퇴근 문구가 아니라서 기록 안 함)</small>`;
+    return `${when} ${ev.act === 'clock-in' ? '출근' : '퇴근'} 알림 · ${escapeHTML(ev.app || ev.pkg || '')}${ev.flex ? '' : ' <b class="neg">(플렉스가 아니라서 무시)</b>'}`;
+  };
   return `<div class="flex-direct ${on ? 'on' : ''}">
     <div class="fd-head"><b>📲 앱이 플렉스 알림을 직접 읽기</b><span class="fd-state">${on == null ? '확인 중…' : on ? '✅ 켜짐' : '⚪ 꺼짐'}</span></div>
     ${on ? `<p class="hint" style="margin:6px 0">플렉스 출근·퇴근 알림이 오면 앱이 <b>꺼져 있어도</b> 휴대폰이 바로 받아 두고 "⏰ 09:02 출근 기록했어요" 알림을 띄워요. 업무일지를 열면 그 시각으로 들어가요.<br>이제 <b>MacroDroid 매크로는 꺼도 돼요</b> (켜 둬도 두 번 찍히지는 않아요).</p>
@@ -245,7 +249,7 @@ function flexCardHTML() {
         <li><b>2</b><div>스위치가 회색이라 안 켜지면 (직접 설치한 앱이라 막혀 있어요)<br><button type="button" class="btn btn-ghost" data-flex-appinfo>앱 정보 열기</button> → 오른쪽 위 <b>⋮</b> → <b>제한된 설정 허용</b> → 다시 1번</div></li>
         <li><b>3</b><div>앱 정보 › <b>배터리</b> › <b>제한 없음</b> (삼성 휴대폰이 앱을 재워서 알림을 놓치지 않게)</div></li>
       </ol>`}
-    ${flexState.log.length ? `<div class="ac-log"><b>최근 읽은 출퇴근 알림</b>${flexState.log.slice(0, 6).map((ev) => `<span>${fmt(ev)}</span>`).join('')}</div>` : on ? '<p class="hint" style="margin:6px 0 0">아직 읽은 플렉스 알림이 없어요. 다음 출근 때 확인해 보세요.</p>' : ''}
+    ${flexState.log.length ? `<div class="ac-log"><b>최근 읽은 출퇴근 알림</b>${flexState.log.slice(0, 10).map((ev) => `<span>${fmt(ev)}</span>`).join('')}</div>` : on ? '<p class="hint" style="margin:6px 0 0">아직 읽은 플렉스 알림이 없어요. 다음 출근 때 확인해 보세요.</p>' : ''}
   </div>`;
 }
 
