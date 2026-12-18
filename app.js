@@ -322,6 +322,22 @@ function setDayType(k, type) {
   upsertEntry(k, { type, leaveStart: '', leaveEnd: '' });
   cleanupEntry(k);
 }
+/** 색 코드 정리: 'f66' · '#FF6666' · 'ff6666' → '#ff6666' (아니면 '') */
+function normHex(v) {
+  let h = String(v || '').trim().replace(/^#/, '').toLowerCase();
+  if (/^[0-9a-f]{3}$/.test(h)) h = h.split('').map((x) => x + x).join('');
+  return /^[0-9a-f]{6}$/.test(h) ? '#' + h : '';
+}
+let calColorOpen = null; // 색 코드 칸을 연 줄 (weekday|sat|sun|holiday)
+function calColorRecent() { return (state.settings.calColorRecent || []).filter((v) => normHex(v)); }
+function setCalColor(key, v) {
+  const hex = normHex(v);
+  if (!hex || !DEFAULT_CAL_COLORS[key]) return false;
+  state.settings.calColors = { ...calColors(), [key]: hex };
+  if (!CAL_COLOR_PRESETS.includes(hex)) state.settings.calColorRecent = [hex, ...calColorRecent().filter((x) => x !== hex)].slice(0, 8);
+  saveSettings(); applyCalColors();
+  return true;
+}
 function calColors() { return { ...DEFAULT_CAL_COLORS, ...(state.settings.calColors || {}) }; }
 function applyCalColors() {
   const c = calColors();
@@ -700,7 +716,21 @@ const TITLE_OF = { attend: '출퇴근', home: '업무일지', calendar: '캘린�
 let lastView = null;
 let enterTimer;
 
+/** 📔 일지를 다이어리처럼 보기 (설정 · 기본 켬) — 보기만 바뀌고 기능은 그대로 */
+const DIARY_PAPERS = [
+  { id: 'cream', label: '줄노트', pv: 'repeating-linear-gradient(#fffdf5 0 9px, #cfe0f5 9px 10px)' },
+  { id: 'grid', label: '모눈', pv: 'linear-gradient(90deg, #dbe7f6 1px, transparent 1px) 0 0 / 8px 8px, linear-gradient(#dbe7f6 1px, #fff 1px) 0 0 / 8px 8px' },
+  { id: 'kraft', label: '크라프트', pv: 'repeating-linear-gradient(#f2e3c6 0 9px, #d8bf93 9px 10px)' },
+  { id: 'pink', label: '벚꽃', pv: 'repeating-linear-gradient(#fff5f7 0 9px, #f7cdd8 9px 10px)' },
+  { id: 'night', label: '밤하늘', pv: 'repeating-linear-gradient(#1f2940 0 9px, #34446a 9px 10px)' },
+];
+function diaryPaper() { const v = state.settings.diaryPaper; return DIARY_PAPERS.some((p) => p.id === v) ? v : 'cream'; }
+function applyDiaryLook() {
+  document.body.classList.toggle('diary', state.settings.diaryLook !== false);
+  document.body.dataset.paper = diaryPaper();
+}
 function render() {
+  applyDiaryLook();
   const animate = state.view !== lastView;
   lastView = state.view;
   document.querySelectorAll('.tab[data-view]').forEach((t) => t.classList.toggle('active', t.dataset.view === TAB_OF[state.view]));
@@ -814,12 +844,10 @@ function notifications() {
     const lsig = `${li.end}:${li.left}`;
     if (dl <= 60 && lsig !== ns.leaveSeen) out.push({ id: 'leaveexp', icon: '🌴', title: `연차 ${li.left}일이 ${fmtMD(li.end)}에 없어져요`, sub: `D-${dl} · 없어지기 전에 써 주세요`, go: 'calset', btn: '보기', dismiss: 'leave', sig: lsig });
   }
-  // 백업
-  const has = state.sites.length || Object.keys(state.entries).length;
-  const last = Number(localStorage.getItem(LAST_BACKUP_KEY) || 0);
-  const days = last ? Math.floor((Date.now() - last) / 86400000) : null;
-  if (has && (days === null || days >= 7) && !(ns.backupSnooze && Date.now() < ns.backupSnooze)) {
-    out.push({ id: 'backup', icon: '💾', title: days === null ? '아직 백업한 적이 없어요' : `백업한 지 ${days}일 지났어요`, sub: '휴대폰을 바꾸거나 데이터가 지워져도 백업 파일로 되살릴 수 있어요.', action: 'go-backup', btn: '백업하기', dismiss: 'backup' });
+  // 백업 (설정에서 고른 기간마다)
+  const bd = backupDue();
+  if (bd && !(ns.backupSnooze && Date.now() < ns.backupSnooze)) {
+    out.push({ id: 'backup', icon: '💾', title: bd.days === null ? '아직 백업한 적이 없어요' : `백업한 지 ${bd.days}일 지났어요`, sub: '휴대폰을 바꾸거나 데이터가 지워져도 백업 파일로 되살릴 수 있어요.', action: 'go-backup', btn: '백업하기', dismiss: 'backup' });
   }
   return out;
 }
@@ -854,7 +882,7 @@ function renderNoti() {
       <div class="noti-item">
         <span class="noti-icon">${x.icon}</span>
         <div class="noti-main"><b>${escapeHTML(x.title)}</b><small>${escapeHTML(x.sub)}</small>
-          ${x.dismiss ? `<button type="button" class="link-btn" data-noti-dismiss="${x.dismiss}" data-sig="${escapeHTML(x.sig || '')}">${x.dismiss === 'backup' ? '7일 동안 숨기기' : '확인함'}</button>` : ''}
+          ${x.dismiss ? `<button type="button" class="link-btn" data-noti-dismiss="${x.dismiss}" data-sig="${escapeHTML(x.sig || '')}">${x.dismiss === 'backup' ? `${backupRemindDays()}일 동안 숨기기` : '확인함'}</button>` : ''}
         </div>
         <button type="button" class="btn btn-primary" ${x.draft ? `data-noti-draft="${x.draft}"` : x.go ? `data-noti-go="${x.go}"` : `data-noti-action="${x.action}"`}>${x.btn}</button>
       </div>`).join('') : '<p class="noti-empty">새 알림이 없어요 ✨</p>'}
@@ -867,7 +895,7 @@ notiSheet.addEventListener('click', (ev) => {
   const dm = t.closest('[data-noti-dismiss]');
   if (dm) {
     const ns = notiState();
-    if (dm.dataset.notiDismiss === 'backup') ns.backupSnooze = Date.now() + 7 * 86400000;
+    if (dm.dataset.notiDismiss === 'backup') ns.backupSnooze = Date.now() + backupRemindDays() * 86400000;
     else if (dm.dataset.notiDismiss === 'usim') ns.usimSeen = dm.dataset.sig;
     else if (dm.dataset.notiDismiss === 'cost') ns.costSeen = dm.dataset.sig;
     else if (dm.dataset.notiDismiss === 'closed') ns.closedSeen = dm.dataset.sig;
@@ -876,6 +904,7 @@ notiSheet.addEventListener('click', (ev) => {
     else if (dm.dataset.notiDismiss === 'wend') ns.wendSeen = dm.dataset.sig;
     else ns.waitSeen = dm.dataset.sig;
     saveNotiState(ns);
+    if (dm.dataset.notiDismiss === 'backup' && typeof appRescheduleSoon === 'function') appRescheduleSoon();
     renderNoti(); updateBell();
     return;
   }
@@ -1197,13 +1226,10 @@ function renderDrafts() {
     ${recs.length > 1 ? '<button class="btn btn-danger btn-block" data-action="drafts-clear">수리·생산 임시저장글 모두 삭제</button>' : ''}`;
 }
 function backupReminderHTML() {
-  const has = state.sites.length || Object.keys(state.entries).length;
-  if (!has) return '';
-  const last = Number(localStorage.getItem(LAST_BACKUP_KEY) || 0);
-  const days = last ? Math.floor((Date.now() - last) / 86400000) : null;
-  if (days !== null && days < 7) return '';
+  const bd = backupDue();
+  if (!bd) return '';
   return `<section class="card backup-remind">
-    <div><b>💾 ${days === null ? '아직 백업한 적이 없어요' : `백업한 지 ${days}일 지났어요`}</b><span>휴대폰을 바꾸거나 데이터가 지워져도 백업 파일로 되살릴 수 있어요.</span></div>
+    <div><b>💾 ${bd.days === null ? '아직 백업한 적이 없어요' : `백업한 지 ${bd.days}일 지났어요`}</b><span>휴대폰을 바꾸거나 데이터가 지워져도 백업 파일로 되살릴 수 있어요.</span></div>
     <button class="btn btn-primary" data-action="go-backup">백업하기</button>
   </section>`;
 }
@@ -1831,14 +1857,28 @@ function leaveCardHTML() {
 }
 function renderCalSettings() {
   const c = calColors();
-  const row = (key, label) => `
+  const recent = calColorRecent().filter((v) => !CAL_COLOR_PRESETS.includes(v));
+  const row = (key, label) => {
+    const cur = c[key].toLowerCase();
+    const extra = [...new Set([...(CAL_COLOR_PRESETS.includes(cur) ? [] : [cur]), ...recent])];
+    const sw = (v) => `<button type="button" class="swatch ${cur === v ? 'on' : ''}" style="background:${v}" data-calcolor="${key}" data-v="${v}" aria-label="${v}"></button>`;
+    const open = calColorOpen === key;
+    return `
     <div class="color-set">
-      <div class="color-set-head"><b>${label}</b><span class="color-preview" style="color:${c[key]}">12</span></div>
+      <div class="color-set-head"><b>${label}</b><span class="color-preview" style="color:${cur}">12</span></div>
       <div class="swatches">
-        ${CAL_COLOR_PRESETS.map((v) => `<button type="button" class="swatch ${c[key].toLowerCase() === v ? 'on' : ''}" style="background:${v}" data-calcolor="${key}" data-v="${v}" aria-label="${v}"></button>`).join('')}
-        <label class="swatch custom" title="직접 고르기"><input type="color" value="${c[key]}" data-calcolor-input="${key}" />🎨</label>
+        ${CAL_COLOR_PRESETS.map(sw).join('')}${extra.map(sw).join('')}
+        <button type="button" class="swatch custom ${open ? 'on' : ''}" data-calcolor-open="${key}" aria-label="색 코드로 고르기">🎨</button>
       </div>
+      ${open ? `<div class="hex-box">
+        <span class="hex-pv" style="background:${cur}"></span>
+        <input type="text" class="hex-in" data-hex-input="${key}" value="${cur.toUpperCase()}" maxlength="7" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="#3B9CFF" aria-label="${label} 색 코드" />
+        <label class="btn btn-ghost hex-pick" title="색판에서 고르기">🌈<input type="color" value="${cur}" data-calcolor-input="${key}" /></label>
+        <button type="button" class="btn btn-primary" data-hex-apply="${key}">적용</button>
+      </div>
+      <p class="hint hex-hint">색 코드를 넣고 <b>적용</b>을 눌러요. 예) <b>#FF6B6B</b> · 3자리 <b>#F66</b>도 돼요. 🌈는 색판에서 고르기. 써 본 색은 위에 남아요.</p>` : ''}
     </div>`;
+  };
   const hols = [...holidayList()].sort((a, b) => (a.yearly ? '0000' + a.date.slice(4) : a.date).localeCompare(b.yearly ? '0000' + b.date.slice(4) : b.date));
   viewEl.innerHTML = `
     <div class="sub-head"><button type="button" class="icon-btn" data-go="calendar" aria-label="캘린더로">‹</button><h2>연차 · 캘린더 설정</h2></div>
@@ -2636,6 +2676,9 @@ function renderSettings() {
       <h3>📒 업무일지</h3>
       <label class="check-row switch-row"><input type="checkbox" data-plan-checklist ${st.planChecklist ? 'checked' : ''} /> <span>어제 적은 '내일 할 일'을 체크리스트로 보기</span></label>
       <p class="hint" style="margin:6px 0 0">켜면 다음 일지에서 할 일이 한 줄씩 체크 칸으로 나와요. 체크하면 '오늘 한 일'로 들어가고, 못 한 건 버튼 하나로 다시 '내일 할 일'로 넘겨요.</p>
+      <label class="check-row switch-row" style="margin-top:10px"><input type="checkbox" data-diary-look ${st.diaryLook !== false ? 'checked' : ''} /> <span>📔 일지를 다이어리처럼 보기</span></label>
+      <p class="hint" style="margin:6px 0 0">종이 공책에 손글씨로 쓰는 느낌이에요. 보기만 바뀌고 기록과 기능은 그대로예요.</p>
+      ${st.diaryLook !== false ? `<div class="paper-picks">${DIARY_PAPERS.map((p) => `<button type="button" class="paper-pick ${diaryPaper() === p.id ? 'on' : ''}" data-paper-pick="${p.id}" aria-label="${p.label}"><i style="background:${p.pv}"></i>${p.label}</button>`).join('')}</div>` : ''}
     </section>
     <section class="card">
       <h3>📗 전체 엑셀 파일</h3>
@@ -2653,6 +2696,9 @@ function renderSettings() {
         ${canShareFiles() ? '<button class="btn btn-primary alt" data-action="share-json">📤 카톡·메일로 보내기</button>' : ''}
       </div>
       <p class="hint">마지막 백업: <b>${last ? fmtDateTime(new Date(last)) : '아직 없음'}</b></p>
+      <label class="backup-every">🔔 백업 안 했다고 알려 주기
+        <select data-backup-remind>${BACKUP_REMIND_OPTS.map((n) => `<option value="${n}" ${backupRemindDays() === n ? 'selected' : ''}>${n ? `${n}일 지나면` : '알리지 않기'}</option>`).join('')}</select>
+      </label>
       ${(() => { const u = storageUsage(); return `<div class="storage-box ${u.pct >= 70 ? 'warn' : ''}">
         <div class="storage-top"><span>📦 앱 저장 공간</span><b>${u.mb < 0.1 ? '0.1MB 미만' : u.mb.toFixed(1) + 'MB'} / 약 5MB (${u.pct}%)</b></div>
         <div class="storage-bar"><i style="width:${Math.max(2, u.pct)}%"></i></div>
@@ -4479,7 +4525,18 @@ function backupPayload() {
 }
 /** 지우거나 바꾸기 직전 상태를 앱 안 복사본으로 남김 (snap.js) */
 function snapBefore(label) { if (typeof snapTake === 'function') snapTake('before', label); }
-function markBackedUp() { safeSet(LAST_BACKUP_KEY, String(Date.now())); }
+function markBackedUp() { safeSet(LAST_BACKUP_KEY, String(Date.now())); if (typeof appRescheduleSoon === 'function') appRescheduleSoon(); }
+/** 백업 알림 기간 (설정 · 0이면 끔) */
+const BACKUP_REMIND_OPTS = [0, 3, 7, 14, 30];
+function backupRemindDays() { const n = state.settings.backupRemindDays; return BACKUP_REMIND_OPTS.includes(n) ? n : 7; }
+/** 백업 알림을 보여 줄 때면 { days }(null = 한 번도 안 함), 아니면 null */
+function backupDue() {
+  const every = backupRemindDays();
+  if (!every || !(state.sites.length || Object.keys(state.entries).length)) return null;
+  const last = Number(localStorage.getItem(LAST_BACKUP_KEY) || 0);
+  const days = last ? Math.floor((Date.now() - last) / 86400000) : null;
+  return days === null || days >= every ? { days } : null;
+}
 function exportJSON() {
   const { name, text } = backupPayload();
   download(name, text, 'application/json');
@@ -4763,7 +4820,23 @@ viewEl.addEventListener('click', (ev) => {
   const dop = ev.target.closest('[data-draft-open]');
   if (dop) { const x = recDraftById(dop.dataset.draftOpen); if (x) openRecordEditor(null, null, null, x.did); else render(); return; }
   const cc = ev.target.closest('[data-calcolor]');
-  if (cc) { state.settings.calColors = { ...calColors(), [cc.dataset.calcolor]: cc.dataset.v }; saveSettings(); applyCalColors(); render(); return; }
+  if (cc) { setCalColor(cc.dataset.calcolor, cc.dataset.v); render(); return; }
+  const ppk = ev.target.closest('[data-paper-pick]');
+  if (ppk) {
+    state.settings.diaryPaper = ppk.dataset.paperPick; saveSettings(); render();
+    toast(`📔 ${DIARY_PAPERS.find((p) => p.id === diaryPaper()).label}로 바꿨어요`);
+    return;
+  }
+  const cco = ev.target.closest('[data-calcolor-open]');
+  if (cco) {
+    calColorOpen = calColorOpen === cco.dataset.calcolorOpen ? null : cco.dataset.calcolorOpen;
+    render();
+    const hi = calColorOpen && viewEl.querySelector(`[data-hex-input="${calColorOpen}"]`);
+    if (hi) { hi.focus(); hi.select(); }
+    return;
+  }
+  const hap = ev.target.closest('[data-hex-apply]');
+  if (hap) { applyHexInput(hap.dataset.hexApply); return; }
   const hdel = ev.target.closest('[data-hol-del]');
   if (hdel) { if (confirm('이 공휴일을 삭제할까요?')) { removeHoliday(hdel.dataset.holDel); render(); toast('삭제했어요'); } return; }
   const ddel = ev.target.closest('[data-draft-del]');
@@ -4903,6 +4976,27 @@ viewEl.addEventListener('click', (ev) => {
   }
 });
 
+function applyHexInput(key) {
+  const inp = viewEl.querySelector(`[data-hex-input="${key}"]`);
+  if (!inp) return;
+  if (!setCalColor(key, inp.value)) { toast('색 코드를 확인해 주세요 · 예) #FF6B6B'); inp.focus(); return; }
+  calColorOpen = null;
+  render();
+  toast(`${normHex(inp.value).toUpperCase()} 색으로 바꿨어요`);
+}
+viewEl.addEventListener('input', (ev) => {
+  const hk = ev.target.dataset?.hexInput;
+  if (hk) {
+    const hex = normHex(ev.target.value);
+    ev.target.classList.toggle('bad', !!ev.target.value.trim() && !hex);
+    const box = ev.target.closest('.color-set');
+    if (hex && box) { box.querySelector('.hex-pv').style.background = hex; box.querySelector('.color-preview').style.color = hex; }
+  }
+});
+viewEl.addEventListener('keydown', (ev) => {
+  const hk = ev.target.dataset?.hexInput;
+  if (hk && ev.key === 'Enter') { ev.preventDefault(); applyHexInput(hk); }
+});
 viewEl.addEventListener('input', (ev) => {
   const key = ev.target.dataset?.calcolorInput;
   if (!key) return;
@@ -4911,7 +5005,24 @@ viewEl.addEventListener('input', (ev) => {
   const pv = ev.target.closest('.color-set')?.querySelector('.color-preview');
   if (pv) pv.style.color = ev.target.value;
 });
-viewEl.addEventListener('change', (ev) => { if (ev.target.dataset?.calcolorInput) render(); });
+viewEl.addEventListener('change', (ev) => { const k = ev.target.dataset?.calcolorInput; if (k) { setCalColor(k, ev.target.value); render(); } });
+viewEl.addEventListener('change', (ev) => {
+  if (!ev.target.matches('[data-backup-remind]')) return;
+  ev.stopImmediatePropagation();
+  state.settings.backupRemindDays = Number(ev.target.value);
+  const ns = notiState(); delete ns.backupSnooze; saveNotiState(ns);
+  saveSettings();
+  toast(state.settings.backupRemindDays ? `백업한 지 ${state.settings.backupRemindDays}일 지나면 알려 드려요` : '백업 알림을 껐어요');
+  render();
+}, true);
+viewEl.addEventListener('change', (ev) => {
+  if (!ev.target.matches('[data-diary-look]')) return;
+  ev.stopImmediatePropagation();
+  state.settings.diaryLook = ev.target.checked;
+  saveSettings(); applyDiaryLook();
+  toast(ev.target.checked ? '📔 일지를 다이어리처럼 보여 줘요' : '일지를 기본 모양으로 보여 줘요');
+  render();
+}, true);
 viewEl.addEventListener('change', (ev) => {
   if (!ev.target.matches('[data-plan-checklist]')) return;
   ev.stopImmediatePropagation();

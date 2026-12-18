@@ -209,6 +209,27 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
     check('휴대폰 알림 예약', r.length > 0, r.slice(0, 4));
   });
 
+  // 백업 알림 기간 (설정) → 휴대폰 알림에 백업 알림이 들어가는지
+  await step('백업 알림 기간', async () => {
+    await ev(() => { localStorage.setItem('worklog.lastBackup', String(Date.now() - 10 * 86400000)); state.settings.backupRemindDays = 3; saveSettings(); });
+    await ev(() => appReschedule()); await sleep(1500);
+    const r = await ev(async () => (await Capacitor.Plugins.LocalNotifications.getPending()).notifications.map((n) => n.title).filter((t) => t.includes('백업')));
+    check('백업 알림 기간 · 휴대폰 알림', r.length > 0, r.slice(0, 2));
+    await ev(() => { state.settings.backupRemindDays = 0; saveSettings(); });
+    await ev(() => appReschedule()); await sleep(1500);
+    const r2 = await ev(async () => (await Capacitor.Plugins.LocalNotifications.getPending()).notifications.filter((n) => n.title.includes('백업')).length);
+    check('백업 알림 끄기', r2 === 0, String(r2));
+  });
+
+  // 다이어리처럼 보기: 손글씨 글꼴이 앱 안에서 불러와지는지
+  await step('다이어리처럼 보기', async () => {
+    await ev(() => openEditor(todayKey())); await sleep(1200);
+    const r = await ev(async () => { await document.fonts.ready; return [document.body.classList.contains('diary'), document.fonts.check('20px Gaegu', '가'), getComputedStyle(document.querySelector('#editorForm textarea')).fontFamily]; });
+    await dshot('25-diary-editor');
+    check('다이어리처럼 보기', r[0] && r[1] && /Gaegu/.test(r[2]), r);
+    await ev(() => editor.close());
+  });
+
   // 플렉스 알림 읽기: 알림 접근 허용 → 시험 알림 (보낸 앱이 플렉스가 아니라 '무시'로 기록돼야 정상)
   await step('플렉스 알림 읽기', async () => {
     await sh(`cmd notification allow_listener ${PKG}/${PKG}.FlexListener`);

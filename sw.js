@@ -1,5 +1,5 @@
 // 앱 파일을 바꾼 뒤에는 이 버전을 올려야 사용자 기기에 새 버전이 반영됩니다.
-const CACHE = 'worklog-v99';
+const CACHE = 'worklog-v100';
 const ASSETS = [
   './',
   'index.html',
@@ -27,6 +27,8 @@ const ASSETS = [
   'icons/sc-clock-out.png',
   'icons/sc-repair.png',
   'icons/sc-log.png',
+  'fonts/Gaegu-Regular.woff2',
+  'fonts/Gaegu-Bold.woff2',
 ];
 
 self.addEventListener('install', (event) => {

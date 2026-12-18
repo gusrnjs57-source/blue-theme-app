@@ -16,7 +16,7 @@
   - `visit.js`: 현장 도착 인식(GPS). 위치는 `state.field.meta[현장].geo`, 방문은 일지 `entry.visits`. 위치 권한을 이미 허락했을 때만, 앱이 열려 있을 때만 확인
   - `voice.js`: 말로 일지 쓰기(크롬 음성 인식). "내일" 뒤는 내일 할 일로(`splitVoice`)
   - `native.js`: 안드로이드 앱에서만 동작(`IS_APP`). 파일 저장(다운로드/업무일지, `SaveFilePlugin`)·공유 창·음성 인식·휴대폰 알림(`appNotiPlan`). 웹에서는 아무것도 안 함
-- **파일을 바꾸면 `sw.js`의 `CACHE` 버전을 꼭 올린다** (`worklog-vNN`). 새 JS 파일을 만들면 `sw.js` ASSETS, `index.html`, `scripts/build-www.mjs`(FILES)에도 추가.
+- **파일을 바꾸면 `sw.js`의 `CACHE` 버전을 꼭 올린다** (`worklog-vNN`). 새 JS 파일을 만들면 `sw.js` ASSETS, `index.html`, `scripts/build-www.mjs`(FILES)에도 추가. 새 폴더(예: `fonts/`)는 build-www.mjs DIRS에.
 
 ## 안드로이드 앱 (Capacitor)
 - 같은 웹 파일을 앱으로 포장. `npm run build:www`가 웹 파일을 `www/`로 복사 → `npx cap sync android` (Capacitor CLI는 Node 24 이상).
@@ -26,7 +26,7 @@
 - main에 올리면 GitHub Actions(`.github/workflows/android.yml`)가 APK를 만들어 Releases `app-latest`에 올림. 실패하면 Releases `app-build-log`에 기록(`build-log.txt`). 이 환경에서는 Actions API가 막혀 있어 Releases로 결과를 확인.
 - 서명 키 `android/app/release.keystore`는 비밀번호로 잠겨 커밋돼 있고, 비밀번호는 깃허브 Secrets `ANDROID_KEY_PASSWORD`에만. **키를 바꾸면 휴대폰에서 덮어 설치가 안 되니 절대 새로 만들지 않는다.**
 - 앱은 크롬과 저장 공간이 따로라 처음엔 백업 파일로 옮겨야 함. 웹(GitHub Pages)도 계속 유지.
-- 앱 자동 시험: 개발 브랜치에 올리면 `.github/workflows/android-test.yml`이 에뮬레이터에 시험용 앱을 깔고 `scripts/app-test.cjs`로 62가지를 눌러 봄. 결과는 Releases `app-test`(summary.txt, screens.zip). 앱 기능을 바꾸면 여기에도 시험을 더한다.
+- 앱 자동 시험: 개발 브랜치에 올리면 `.github/workflows/android-test.yml`이 에뮬레이터에 시험용 앱을 깔고 `scripts/app-test.cjs`로 65가지를 눌러 봄. 결과는 Releases `app-test`(summary.txt, screens.zip). 앱 기능을 바꾸면 여기에도 시험을 더한다.
 - 앱 단계: 1) 포장·파일·공유·휴대폰 알림 ✅ 2) 플렉스 알림 직접 읽기 ✅ (`FlexListener`·`FlexStore`·`FlexBridgePlugin` 자바 → `native.js` `flexPull`. 문구 "근무 기록을 시작"/"근무를 종료" + 앱 이름·패키지에 flex) 3) 꺼져 있을 때 현장 도착 알림 ✅ (`SiteFence` 지오펜스, play-services-location, 위치 '항상 허용' 필요) 4) 홈 화면 위젯 ✅ (`WorkWidget`, 퇴근은 5초 안에 두 번 누름). 자바 쪽은 모두 '휴대폰에 보관 → 앱 열 때 native.js가 가져와 기록' 방식 (웹 저장소는 앱이 켜져 있을 때만 쓸 수 있어서)
 
 ## 작업 흐름
@@ -47,7 +47,10 @@
 - 연차: 입사 1년 미만에 생긴 연차(최대 11일)는 **없어지지 않고 다음 해로 넘어감** (`leaveInfo`의 `carry`).
 - 잔업수당은 시급 × 1.5 (대략). 주 52시간 경고는 실제 근무(잔업 체크 안 한 날은 8시간) 기준.
 - 무언가를 지우는 기능을 새로 만들면 지우기 직전에 `snapBefore('…삭제 전')`을 부른다.
-- 하지 않기로 한 것: 백업 알림 기능, 라우터 QR, 현장 QR 스티커(보류), ntfy 휴대폰 알림, 예비 부품 재고 관리, 수리에 유심 칸, 기기 동기화·서버(나중에), 메모 라벨 변경, 일지 자주 쓰는 문구 버튼, 현장 점검 주기 알림. 수리 사진 첨부는 나중에.
+- 백업 알림: 설정 › 백업 파일 저장에서 기간을 고름(`backupRemindDays`: 끔·3·7·14·30일, 기본 7). 알림창·앱 휴대폰 알림(12:30) 모두 이 기간을 따름.
+- 일지 모양: 기본은 📔 다이어리처럼 보기(`body.diary`, 설정에서 끌 수 있음). 종이 5가지(`diaryPaper`: cream·grid·kraft·pink·night → `body[data-paper]`, CSS 변수로 색). 손글씨 글꼴 Gaegu는 `fonts/`에 자주 쓰는 한글 2350자만 잘라 넣음(OFL). 보기만 바뀌고 기능은 그대로.
+- 달력 숫자 색: 🎨를 누르면 색 코드(#RRGGBB·#RGB) 입력 칸이 열림. 써 본 색은 `calColorRecent`(최대 8개)로 남음.
+- 하지 않기로 한 것: 라우터 QR, 현장 QR 스티커(보류), ntfy 휴대폰 알림, 예비 부품 재고 관리, 수리에 유심 칸, 기기 동기화·서버(나중에), 메모 라벨 변경, 일지 자주 쓰는 문구 버튼, 현장 점검 주기 알림. 수리 사진 첨부는 나중에.
 - "API 설계 구조는 유지". 현장 제품 추가의 개통일 안내 "모르면 비워 두세요"는 그대로.
 
 ## 코드 습관

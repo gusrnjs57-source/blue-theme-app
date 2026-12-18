@@ -97,9 +97,10 @@ const APP_NOTI = [
   { id: 'noEnd', label: '⏰ 퇴근 기록 없음', sub: '21:00 · 출근만 있고 퇴근이 없으면' },
   { id: 'wend', label: '🛡️ 무상기간 끝나는 제품', sub: '09:00 · 제품 30일 · 수리 보증 7일 전' },
   { id: 'leave', label: '🌴 연차 없어지는 날', sub: '09:00 · 60일 · 30일 · 7일 전' },
+  { id: 'backup', label: '💾 백업 안 한 지 오래됨', sub: '12:30 · 아래 백업 칸에서 고른 기간이 지나면' },
 ];
 let appNotiPerm = null; // granted | denied | prompt
-function appNotiOpt() { return { nolog: true, noEnd: true, wend: true, leave: true, ...(state.settings.appNoti || {}) }; }
+function appNotiOpt() { return { nolog: true, noEnd: true, wend: true, leave: true, backup: true, ...(state.settings.appNoti || {}) }; }
 let appVersion = '';
 function appNotiCardHTML() {
   if (!IS_APP) return '';
@@ -146,6 +147,20 @@ function appNotiPlan(now = new Date()) {
   if (o.leave) {
     const li = leaveInfo();
     if (li && li.years >= 1 && li.left > 0) [60, 30, 7].forEach((n) => add(atTime(addDaysKey(li.end, -n), '09:00'), `🌴 연차 ${li.left}일이 ${n}일 뒤에 없어져요`, `${fmtYMD(li.end)}까지 써 주세요`, 'calset'));
+  }
+  if (o.backup && typeof backupRemindDays === 'function' && backupRemindDays() && (state.sites.length || Object.keys(state.entries).length)) {
+    // 기간이 지나는 날부터 하루 한 번 (백업하면 앱이 알림을 다시 맞춰서 멈춤) · 알림창에서 숨기면 그 뒤부터
+    const every = backupRemindDays();
+    const last = Number(localStorage.getItem(LAST_BACKUP_KEY) || 0);
+    const snooze = Number(notiState().backupSnooze || 0);
+    let from = last ? addDaysKey(toKey(new Date(last)), every) : today;
+    if (snooze > now.getTime() && toKey(new Date(snooze)) > from) from = toKey(new Date(snooze));
+    if (from < today) from = today;
+    for (let i = 0; i < 7; i++) {
+      const k = addDaysKey(from, i);
+      const d = last ? daysBetween(toKey(new Date(last)), k) : null;
+      add(atTime(k, '12:30'), d === null ? '💾 아직 백업한 적이 없어요' : `💾 백업한 지 ${d}일 지났어요`, '설정 › 백업 파일 저장에서 한 번 저장해 두세요', 'settings');
+    }
   }
   return out.sort((a, b) => a.at - b.at).slice(0, 48);
 }

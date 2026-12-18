@@ -1,7 +1,7 @@
 // 앱(www/)에 넣을 웹 파일만 복사 — 저장소 맨 위의 웹 파일이 원본 (GitHub Pages와 같은 파일)
 import { cpSync, mkdirSync, rmSync, readFileSync } from 'node:fs';
 const FILES = ['index.html', 'styles.css', 'manifest.webmanifest', 'native.js', 'app.js', 'attend.js', 'field.js', 'quote.js', 'snap.js', 'export.js', 'ship.js', 'visit.js', 'voice.js'];
-const DIRS = ['icons', 'vendor'];
+const DIRS = ['icons', 'vendor', 'fonts'];
 rmSync('www', { recursive: true, force: true });
 mkdirSync('www');
 FILES.forEach((f) => cpSync(f, `www/${f}`));
