@@ -718,11 +718,11 @@ let enterTimer;
 
 /** 📔 일지를 다이어리처럼 보기 (설정 · 기본 켬) — 보기만 바뀌고 기능은 그대로 */
 const DIARY_PAPERS = [
-  { id: 'cream', label: '줄노트', pv: 'repeating-linear-gradient(#fffdf5 0 9px, #cfe0f5 9px 10px)' },
-  { id: 'grid', label: '모눈', pv: 'linear-gradient(90deg, #dbe7f6 1px, transparent 1px) 0 0 / 8px 8px, linear-gradient(#dbe7f6 1px, #fff 1px) 0 0 / 8px 8px' },
-  { id: 'kraft', label: '크라프트', pv: 'repeating-linear-gradient(#f2e3c6 0 9px, #d8bf93 9px 10px)' },
-  { id: 'pink', label: '벚꽃', pv: 'repeating-linear-gradient(#fff5f7 0 9px, #f7cdd8 9px 10px)' },
-  { id: 'night', label: '밤하늘', pv: 'repeating-linear-gradient(#1f2940 0 9px, #34446a 9px 10px)' },
+  { id: 'cream', label: '줄노트' },
+  { id: 'grid', label: '모눈' },
+  { id: 'kraft', label: '크라프트' },
+  { id: 'pink', label: '벚꽃' },
+  { id: 'night', label: '밤하늘' },
 ];
 function diaryPaper() { const v = state.settings.diaryPaper; return DIARY_PAPERS.some((p) => p.id === v) ? v : 'cream'; }
 function applyDiaryLook() {
@@ -2678,7 +2678,7 @@ function renderSettings() {
       <p class="hint" style="margin:6px 0 0">켜면 다음 일지에서 할 일이 한 줄씩 체크 칸으로 나와요. 체크하면 '오늘 한 일'로 들어가고, 못 한 건 버튼 하나로 다시 '내일 할 일'로 넘겨요.</p>
       <label class="check-row switch-row" style="margin-top:10px"><input type="checkbox" data-diary-look ${st.diaryLook !== false ? 'checked' : ''} /> <span>📔 일지를 다이어리처럼 보기</span></label>
       <p class="hint" style="margin:6px 0 0">종이 공책에 손글씨로 쓰는 느낌이에요. 보기만 바뀌고 기록과 기능은 그대로예요.</p>
-      ${st.diaryLook !== false ? `<div class="paper-picks">${DIARY_PAPERS.map((p) => `<button type="button" class="paper-pick ${diaryPaper() === p.id ? 'on' : ''}" data-paper-pick="${p.id}" aria-label="${p.label}"><i style="background:${p.pv}"></i>${p.label}</button>`).join('')}</div>` : ''}
+      ${st.diaryLook !== false ? `<div class="paper-picks">${DIARY_PAPERS.map((p) => `<button type="button" class="paper-pick ${diaryPaper() === p.id ? 'on' : ''}" data-paper-pick="${p.id}" aria-label="${p.label}"><i data-paper="${p.id}"></i>${p.label}</button>`).join('')}</div>` : ''}
     </section>
     <section class="card">
       <h3>📗 전체 엑셀 파일</h3>

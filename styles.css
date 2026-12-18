@@ -1648,63 +1648,62 @@ body.cover-home-on { padding-bottom: 0; }
 .hex-box .btn-primary { flex: none; }
 .hex-hint { margin: 6px 0 0; }
 
-/* ---------- 📔 다이어리처럼 보기 (body.diary · 일지 작성 창 + 일지 목록) ---------- */
+/* ---------- 📔 다이어리처럼 보기 (body.diary · 일지 작성 창 + 일지 목록) ----------
+ * 그라데이션 줄무늬 대신 작은 SVG 그림 반복 + 테두리로 그림 (에뮬레이터 그래픽이 줄무늬 그라데이션에서 멈춘 적 있음) */
 @font-face { font-family: 'Gaegu'; src: url('fonts/Gaegu-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap; }
 @font-face { font-family: 'Gaegu'; src: url('fonts/Gaegu-Bold.woff2') format('woff2'); font-weight: 700; font-display: swap; }
-body.diary { --paper: #fffdf5; --paper-line: #cfe0f5; --paper-margin: #f6b8c4; --pen: #24345c; --hi: #fff1a8; --ring: #d9cfb8; --ph: #a9b6cc; --grid: none; --hand: 'Gaegu', 'Nanum Pen Script', cursive; }
-/* 종이 5가지 (설정 › 업무일지) */
-body.diary[data-paper="grid"] { --paper: #ffffff; --paper-line: #dbe7f6; --paper-margin: transparent; --pen: #1f3a68; --hi: #d6ecff; --ring: #c8d3e3;
-  --grid: linear-gradient(90deg, #e6eef9 1px, transparent 1px) 0 0 / 16px 16px, linear-gradient(#e6eef9 1px, transparent 1px) 0 0 / 16px 16px; }
-body.diary[data-paper="kraft"] { --paper: #f2e3c6; --paper-line: #d8bf93; --paper-margin: #c98f6b; --pen: #4a3523; --hi: #ffe08a; --ring: #b99c6c; --ph: #a68b66; }
-body.diary[data-paper="pink"] { --paper: #fff5f7; --paper-line: #f7cdd8; --paper-margin: #f39ab0; --pen: #6b2a43; --hi: #ffd6e2; --ring: #efc0cc; --ph: #d39aab; }
-body.diary[data-paper="night"] { --paper: #1f2940; --paper-line: #34446a; --paper-margin: #b07ad9; --pen: #eef3ff; --hi: rgba(176, 122, 217, 0.45); --ring: #3d4c72; --ph: #7c8bb0; }
+[data-paper] { --hand: 'Gaegu', 'Nanum Pen Script', cursive; }
+[data-paper] { --paper: #fffdf5; --paper-line: #cfe0f5; --paper-margin: #f6b8c4; --pen: #24345c; --hi: #fff1a8; --ph: #a9b6cc;
+  --rule: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='32'><rect y='31' width='8' height='1' fill='%23cfe0f5'/></svg>");
+  --ring: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='26' height='18'><circle cx='13' cy='9' r='4' fill='%23d9cfb8'/></svg>");
+  --grid: none; }
+[data-paper="grid"] { --paper: #ffffff; --paper-line: #dbe7f6; --paper-margin: transparent; --pen: #1f3a68; --hi: #d6ecff; --ph: #a9b6cc;
+  --rule: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='32'><rect y='31' width='8' height='1' fill='%23dbe7f6'/></svg>");
+  --ring: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='26' height='18'><circle cx='13' cy='9' r='4' fill='%23c8d3e3'/></svg>");
+  --grid: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'><rect x='15' width='1' height='16' fill='%23e6eef9'/><rect y='15' width='16' height='1' fill='%23e6eef9'/></svg>"); }
+[data-paper="kraft"] { --paper: #f2e3c6; --paper-line: #d8bf93; --paper-margin: #c98f6b; --pen: #4a3523; --hi: #ffe08a; --ph: #a68b66;
+  --rule: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='32'><rect y='31' width='8' height='1' fill='%23d8bf93'/></svg>");
+  --ring: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='26' height='18'><circle cx='13' cy='9' r='4' fill='%23b99c6c'/></svg>");
+  --grid: none; }
+[data-paper="pink"] { --paper: #fff5f7; --paper-line: #f7cdd8; --paper-margin: #f39ab0; --pen: #6b2a43; --hi: #ffd6e2; --ph: #d39aab;
+  --rule: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='32'><rect y='31' width='8' height='1' fill='%23f7cdd8'/></svg>");
+  --ring: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='26' height='18'><circle cx='13' cy='9' r='4' fill='%23efc0cc'/></svg>");
+  --grid: none; }
+[data-paper="night"] { --paper: #1f2940; --paper-line: #34446a; --paper-margin: #b07ad9; --pen: #eef3ff; --hi: rgba(176, 122, 217, 0.45); --ph: #7c8bb0;
+  --rule: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='32'><rect y='31' width='8' height='1' fill='%2334446a'/></svg>");
+  --ring: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='26' height='18'><circle cx='13' cy='9' r='4' fill='%233d4c72'/></svg>");
+  --grid: none; }
 /* 작성 창: 종이 + 위쪽 스프링 */
 body.diary #editor { background: var(--paper); }
-body.diary #editorForm {
-  background:
-    radial-gradient(circle at 50% 9px, var(--ring) 0 4px, transparent 4.5px) 0 0 / 26px 18px repeat-x,
-    var(--grid),
-    var(--paper);
-  padding-top: 26px;
-}
+body.diary #editorForm { background: var(--ring) 0 0 repeat-x, var(--grid), var(--paper); background-color: var(--paper); padding-top: 26px; }
 body.diary #editor .sheet-head { border-bottom: 2px solid var(--paper-margin); padding-bottom: 6px; }
 body.diary #editorTitle { font-family: var(--hand); font-weight: 700; font-size: 1.7rem; color: var(--pen); letter-spacing: 0.01em; }
 body.diary #editorTitle::before { content: '📔 '; font-size: 1.2rem; }
 body.diary #editorForm .field > span:not(.date-wrap):not(.combo) { font-family: var(--hand); font-weight: 700; font-size: 1.15rem; color: var(--pen);
-  background: linear-gradient(transparent 58%, var(--hi) 58%); width: fit-content; padding: 0 3px; }
+  box-shadow: inset 0 -0.5em 0 var(--hi); width: fit-content; padding: 0 3px; }
 /* 줄 공책 칸 (글자와 함께 줄이 같이 움직임) */
 body.diary #editorForm textarea {
   --lh: 32px;
   font-family: var(--hand); font-size: 1.3rem; line-height: var(--lh); color: var(--pen);
-  border: 0; border-radius: 0; box-shadow: none !important;
-  padding: 0 6px 0 18px; min-height: calc(var(--lh) * 3);
-  background:
-    linear-gradient(90deg, transparent 9px, var(--paper-margin) 9px, var(--paper-margin) 11px, transparent 11px),
-    repeating-linear-gradient(transparent 0 calc(var(--lh) - 1px), var(--paper-line) calc(var(--lh) - 1px) var(--lh));
-  background-color: transparent;
-  background-attachment: local;
+  border: 0; border-left: 2px solid var(--paper-margin); border-radius: 0; box-shadow: none !important;
+  padding: 0 6px 0 12px; margin-left: 8px; min-height: calc(var(--lh) * 3);
+  background: var(--rule) 0 0 repeat; background-attachment: local; background-color: transparent;
 }
 body.diary #editorForm textarea::placeholder { color: var(--ph); }
 body.diary #editorForm textarea:focus { background-color: rgba(255, 241, 168, 0.18); }
 body.diary #editorForm input[type="date"], body.diary #editorForm .date-text { background: #fffef9; }
 body.diary #editor .autosave-hint { font-family: var(--hand); font-size: 1rem; }
-body.diary[data-paper="night"] #editor .hint, body.diary[data-paper="night"] #editor .close-x, body.diary[data-paper="night"] #editorForm .field > span { color: #c9d3ee; }
+body.diary[data-paper="night"] #editor .hint, body.diary[data-paper="night"] #editorForm .field > span { color: #c9d3ee; }
 body.diary[data-paper="night"] #editorForm input[type="date"], body.diary[data-paper="night"] #editorForm .date-text { background: #2a3654; color: var(--pen); border-color: #3d4c72; }
 body.diary[data-paper="night"] .card.entry .pill { background: #2a3654; color: #c9d3ee; }
 body.diary[data-paper="night"] .card.entry .entry-times-line, body.diary[data-paper="night"] .card.entry .entry-date small { color: #a9b6d6; }
+/* 일지 목록: 종이 카드 + 왼쪽 빨간 줄 */
+body.diary .card.entry { background: var(--grid), var(--paper); background-color: var(--paper); border-color: var(--paper-line); border-left: 3px solid var(--paper-margin); }
+body.diary .card.entry .entry-date { font-family: var(--hand); font-weight: 700; font-size: 1.3rem; color: var(--pen); }
+body.diary .card.entry .entry-body { font-family: var(--hand); font-size: 1.15rem; line-height: 28px; color: var(--pen); }
 /* 종이 고르기 */
 .paper-picks { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 10px; }
 .paper-pick { border: 2px solid var(--line); border-radius: 12px; padding: 0 0 6px; background: #fff; cursor: pointer; overflow: hidden; font-size: 0.74rem; font-weight: 700; color: var(--ink); }
 .paper-pick.on { border-color: var(--navy); box-shadow: 0 0 0 2px var(--blue-100); }
-.paper-pick i { display: block; height: 44px; margin-bottom: 5px; }
-/* 일지 목록: 종이 카드 */
-body.diary .card.entry {
-  background:
-    linear-gradient(90deg, transparent 14px, var(--paper-margin) 14px, var(--paper-margin) 15.5px, transparent 15.5px),
-    var(--grid),
-    var(--paper);
-  border-color: var(--paper-line);
-  padding-left: 26px;
-}
-body.diary .card.entry .entry-date { font-family: var(--hand); font-weight: 700; font-size: 1.3rem; color: var(--pen); }
-body.diary .card.entry .entry-body { font-family: var(--hand); font-size: 1.15rem; line-height: 28px; color: var(--pen); }
+.paper-pick i { display: block; height: 44px; margin-bottom: 5px; background: var(--grid), var(--paper); background-color: var(--paper); }
+.paper-pick i:not([data-paper="grid"]) { background: var(--rule) 0 6px / 8px 12px repeat; background-color: var(--paper); }
