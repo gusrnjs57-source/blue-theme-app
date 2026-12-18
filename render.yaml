@@ -1,0 +1,14 @@
+# Render 설정 — '동영상 받기'(video-downloader 폴더)만 서버로 올린다. 업무일지와는 상관없음.
+services:
+  - type: web
+    name: video-downloader
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: video-downloader
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/status
+    envVars:
+      - key: APP_PASSWORD
+        sync: false

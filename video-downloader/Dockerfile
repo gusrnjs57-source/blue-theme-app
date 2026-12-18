@@ -6,4 +6,5 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 ENV PORT=8000
-CMD ["python", "app.py"]
+# 켤 때마다 yt-dlp를 새것으로 (유튜브가 바뀌어도 다시 켜지면 고쳐짐)
+CMD ["sh", "-c", "pip install -q -U yt-dlp; python app.py"]

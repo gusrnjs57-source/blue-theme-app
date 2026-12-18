@@ -17,7 +17,7 @@ import tempfile
 import threading
 import time
 import uuid
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, unquote, urlparse
 
 from flask import Flask, abort, jsonify, request, send_file, send_from_directory
 
@@ -47,7 +47,7 @@ def err(msg, code=400):
 
 
 def check_password():
-    if PASSWORD and request.headers.get("X-Password", "") != PASSWORD:
+    if PASSWORD and unquote(request.headers.get("X-Password", "")) != PASSWORD:
         abort(err("비밀번호가 맞지 않아요.", 401))
 
 

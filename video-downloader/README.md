@@ -28,13 +28,21 @@
 
 받은 파일은 휴대폰의 **다운로드** 폴더에 저장돼요.
 
-## 방법 2. 인터넷 서버에 올리기 (Render 무료)
-어디서나 접속되지만, **유튜브가 막는 일이 많아요.** 다른 사이트용으로는 괜찮아요.
+## 방법 2. 인터넷 서버에 올리기 (Render 무료) — 업무일지처럼 주소로 쓰기
+Termux 없이 주소 하나로 어디서나 써요. 다만 **유튜브는 서버 회사 주소를 자주 막아서 안 될 때가 있어요.**
 
-1. render.com 가입 → New → Web Service → 이 저장소 연결
-2. Root Directory: `video-downloader`, Runtime: **Docker**
-3. Environment에 `APP_PASSWORD`(아무나 못 쓰게 하는 비밀번호)를 꼭 넣기
-4. 무료는 한동안 안 쓰면 잠들어서 처음 열 때 1분쯤 걸려요.
+1. 아래 주소를 열어요:
+   **https://render.com/deploy?repo=https://github.com/gusrnjs57-source/blue-theme-app**
+2. **GitHub로 가입/로그인** → 저장소 접근 허락 (카드 등록은 안 해도 돼요)
+3. `APP_PASSWORD` 칸에 **나만 아는 비밀번호**를 넣어요 (아무나 내 서버를 못 쓰게)
+4. **Deploy Blueprint**(또는 Apply) 누르기 → 5~10분 기다리기
+5. 다 되면 `https://video-downloader-xxxx.onrender.com` 같은 주소가 생겨요. 휴대폰 크롬에서 열고 ⋮ → **홈 화면에 추가**
+6. 처음 열 때 비밀번호를 한 번 넣으면 기억해요.
+
+알아 둘 것
+- 무료라서 15분 동안 안 쓰면 잠들어요. 다시 열면 **1분쯤** 기다려야 해요.
+- 켜질 때마다 yt-dlp를 새것으로 받아요. 유튜브가 갑자기 안 되면 Render 화면에서 **Manual Deploy → Restart** 해 보세요.
+- 설정은 저장소 맨 위의 `render.yaml`에 있어요.
 
 ## 컴퓨터에서 켜기
 ```

@@ -99,7 +99,7 @@ $("pw").addEventListener("input", () => localStorage.setItem("vdPw", $("pw").val
 async function api(path, body) {
   const r = await fetch(path, {
     method: body ? "POST" : "GET",
-    headers: { "Content-Type": "application/json", "X-Password": pw() },
+    headers: { "Content-Type": "application/json", "X-Password": encodeURIComponent(pw()) },
     body: body ? JSON.stringify(body) : undefined,
   });
   let data = {};
