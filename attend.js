@@ -84,8 +84,78 @@ function renderAttendCal() {
       <div class="ac-grid">${cells}</div>
       <p class="hint ac-legend"><i class="dot w"></i> 근무 <i class="dot l"></i> 연차·휴가 · 날짜를 누르면 시간을 넣고 고칠 수 있어요</p>
     </section>
+    ${careerHTML()}
     ${autoClockHTML()}
     <section class="card">${topClockToggleHTML()}</section>`;
+}
+
+/* ---------- 🏢 회사 다닌 기록 (입사일부터 지금까지) ---------- */
+/** 입사일부터 오늘까지 기록 모아 보기. 근무일 = 출근 기록이 있는 날 (재택·출장 포함) */
+function careerStats(ref = todayKey()) {
+  const hire = state.settings.hireDate || '';
+  const keys = Object.keys(state.entries).filter((k) => k <= ref && (!hire || k >= hire)).sort();
+  const st = { hire, keys, days: 0, offDays: 0, work: 0, ot: 0, leaveDays: 0, ins: [], outs: [], early: null, late: null, months: new Map() };
+  for (const k of keys) {
+    const e = state.entries[k];
+    st.leaveDays += leaveDayValue(e);
+    if (!e?.start) continue;
+    const wk = liveWorked(e, k), ov = e.ot ? liveOver(e, k) : 0, w = fromKey(k).getDay();
+    st.days++; st.work += wk; st.ot += ov;
+    if (w === 0 || w === 6 || holidayOf(k)) st.offDays++;
+    const s = toMin(e.start);
+    st.ins.push(s);
+    if (!st.early || s < st.early.m) st.early = { m: s, k };
+    if (e.end) {
+      let en = toMin(e.end); if (en < s) en += 1440; // 자정 넘김
+      st.outs.push(en);
+      if (!st.late || en > st.late.m) st.late = { m: en, k };
+    }
+    const mk = k.slice(0, 7), mo = st.months.get(mk) || { days: 0, work: 0, ot: 0 };
+    mo.days++; mo.work += wk; mo.ot += ov; st.months.set(mk, mo);
+  }
+  st.leaveDays = round3(st.leaveDays);
+  return st;
+}
+function careerSpan(hire, ref = todayKey()) {
+  const days = daysBetween(hire, ref) + 1; // 입사일이 1일째
+  let y = 0; while (addYearsKey(hire, y + 1) <= ref) y++;
+  let m = 0; while (addMonthsKey(addYearsKey(hire, y), m + 1) <= ref) m++;
+  const d = daysBetween(addMonthsKey(addYearsKey(hire, y), m), ref);
+  return { days, text: [y && `${y}년`, m && `${m}개월`, `${d}일`].filter(Boolean).join(' ') };
+}
+function careerHTML() {
+  const st = careerStats();
+  const hire = st.hire;
+  if (!hire && !st.days) return '';
+  const avg = (a) => (a.length ? fromMin(Math.round(a.reduce((x, y) => x + y, 0) / a.length)) : '-');
+  const sp = hire && todayKey() >= hire ? careerSpan(hire) : null;
+  const li = leaveInfo();
+  const months = [...st.months.entries()].sort((a, b) => b[0].localeCompare(a[0]));
+  const tile = (v, l) => `<div class="cr-tile"><b>${v}</b><span>${l}</span></div>`;
+  return `<section class="card career">
+    <h3>🏢 회사 다닌 기록</h3>
+    ${sp ? `<div class="cr-hero"><span>입사 <b>${fmtYMD(hire)}</b></span><b class="cr-days">오늘 ${sp.days.toLocaleString()}일째</b><small>${sp.text} 다녔어요</small></div>`
+      : `<p class="hint" style="margin:0 0 8px">${hire ? `입사일 ${fmtYMD(hire)}부터 기록이 쌓여요.` : '<button type="button" class="link-btn" data-go="calset">입사일을 넣으면</button> 며칠째 다니는지도 보여 드려요.'}</p>`}
+    <div class="cr-grid">
+      ${tile(`${st.days}일`, '총 근무일')}
+      ${tile(`${Math.round(st.work / 60).toLocaleString()}시간`, '총 근무 시간')}
+      ${tile(st.days ? koDur(Math.round(st.work / st.days)) : '-', '하루 평균')}
+      ${tile(`${Math.round(st.ot / 60 * 10) / 10}시간`, '잔업 합계')}
+      ${tile(`${st.offDays}일`, '주말·공휴일 근무')}
+      ${tile(`${st.leaveDays}일`, '연차·휴가 쓴 날')}
+    </div>
+    <div class="cr-lines">
+      <p>⏰ 평균 출근 <b>${avg(st.ins)}</b> · 평균 퇴근 <b>${avg(st.outs)}</b></p>
+      ${st.early ? `<p>🌅 가장 이른 출근 <b>${fromMin(st.early.m)}</b> <small>${fmtDateKo(st.early.k)}</small></p>` : ''}
+      ${st.late ? `<p>🌙 가장 늦은 퇴근 <b>${fromMin(st.late.m)}</b> <small>${fmtDateKo(st.late.k)}</small></p>` : ''}
+      ${li ? `<p>🌴 연차 남은 <b>${li.left}일</b> <small>/ ${li.total}일 · ${fmtYMD(li.end)}까지</small></p>` : ''}
+      ${st.ot && otPay(st.ot) ? `<p>💰 잔업수당 대략 <b>${otPay(st.ot).toLocaleString()}원</b> <small>시급 × 1.5</small></p>` : ''}
+    </div>
+    ${months.length ? `<details class="cr-months"><summary>📆 월별로 보기 (${months.length}개월)</summary>
+      <table><thead><tr><th>달</th><th>근무일</th><th>근무 시간</th><th>잔업</th></tr></thead><tbody>
+      ${months.map(([mk, mo]) => `<tr><td>${mk.slice(0, 4)}. ${Number(mk.slice(5))}월</td><td>${mo.days}일</td><td>${koDur(mo.work)}</td><td>${mo.ot ? koDur(mo.ot) : '-'}</td></tr>`).join('')}
+      </tbody></table></details>` : ''}
+  </section>`;
 }
 
 /* ---------- 날짜 시트 ---------- */

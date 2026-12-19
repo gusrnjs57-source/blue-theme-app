@@ -222,6 +222,15 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
     check('휴대폰 알림 예약', r.length > 0, r.slice(0, 4));
   });
 
+  // 출퇴근 화면의 회사 다닌 기록 · 주말 일지 알림 스위치
+  await step('회사 다닌 기록', async () => {
+    await ev(() => go('attend')); await sleep(800);
+    const r = await ev(() => [!!document.querySelector('.career'), document.querySelector('.cr-tile b')?.textContent || '']);
+    check('회사 다닌 기록', r[0] && /일$/.test(r[1]), r);
+    const sk = await ev(() => [skipLogRemind('2026-12-19'), skipLogRemind('2026-12-18')]);
+    check('주말 일지 알림 안 받기', sk[0] === true && sk[1] === false, sk);
+  });
+
   // 백업 알림 기간 (설정) → 휴대폰 알림에 백업 알림이 들어가는지
   await step('백업 알림 기간', async () => {
     await ev(() => { localStorage.setItem('worklog.lastBackup', String(Date.now() - 10 * 86400000)); state.settings.backupRemindDays = 3; saveSettings(); });

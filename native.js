@@ -93,7 +93,7 @@ if (IS_APP && NP.Share && NP.Filesystem) {
 
 /* ---------- 휴대폰 알림 (앱이 꺼져 있어도) ---------- */
 const APP_NOTI = [
-  { id: 'nolog', label: '📒 일지 안 쓴 날', sub: '평일 18:30 · 그날 일지가 비어 있으면' },
+  { id: 'nolog', label: '📒 일지 안 쓴 날', sub: '18:30 · 그날 일지가 비어 있으면 (주말·공휴일은 설정 › 업무일지에서)' },
   { id: 'noEnd', label: '⏰ 퇴근 기록 없음', sub: '21:00 · 출근만 있고 퇴근이 없으면' },
   { id: 'wend', label: '🛡️ 무상기간 끝나는 제품', sub: '09:00 · 제품 30일 · 수리 보증 7일 전' },
   { id: 'leave', label: '🌴 연차 없어지는 날', sub: '09:00 · 60일 · 30일 · 7일 전' },
@@ -127,7 +127,8 @@ function appNotiPlan(now = new Date()) {
   if (o.nolog) {
     for (let i = 0; i < 14; i++) {
       const k = addDaysKey(today, i), w = fromKey(k).getDay(), e = state.entries[k];
-      if (w === 0 || w === 6 || holidayOf(k) || isLeave(e) || entryHasText(e)) continue;
+      if (skipLogRemind(k) || isLeave(e) || entryHasText(e)) continue;
+      if ((w === 0 || w === 6 || holidayOf(k)) && !e?.start) continue; // 쉬는 날은 출근했을 때만
       add(atTime(k, '18:30'), '📒 오늘 일지를 아직 안 썼어요', i === 0 && e?.start ? `${fmtDateKo(k)} · 출근 ${e.start} · 한 일을 적어 두세요` : `${fmtDateKo(k)} · 한 일을 적어 두세요`, `entry:${k}`);
     }
   }

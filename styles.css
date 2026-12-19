@@ -1707,3 +1707,21 @@ body.diary .card.entry .entry-body { font-family: var(--hand); font-size: 1.15re
 .paper-pick.on { border-color: var(--navy); box-shadow: 0 0 0 2px var(--blue-100); }
 .paper-pick i { display: block; height: 44px; margin-bottom: 5px; background: var(--grid), var(--paper); background-color: var(--paper); }
 .paper-pick i:not([data-paper="grid"]) { background: var(--rule) 0 6px / 8px 12px repeat; background-color: var(--paper); }
+
+/* ---------- 🏢 회사 다닌 기록 (출퇴근 화면) ---------- */
+.career .cr-hero { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 14px; background: var(--blue-50); margin-bottom: 12px; }
+.career .cr-hero > span { font-size: 0.82rem; color: var(--muted); }
+.career .cr-days { font-size: 1.6rem; color: var(--navy); letter-spacing: -.02em; }
+.career .cr-hero small { color: var(--blue-700); font-weight: 700; }
+.cr-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.cr-tile { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px 8px; text-align: center; display: flex; flex-direction: column; gap: 2px; }
+.cr-tile b { font-size: 1.02rem; color: var(--navy); }
+.cr-tile span { font-size: 0.74rem; color: var(--muted); }
+.cr-lines { margin-top: 12px; display: grid; gap: 6px; }
+.cr-lines p { margin: 0; font-size: 0.88rem; color: var(--ink); }
+.cr-lines small { color: var(--muted); }
+.cr-months { margin-top: 12px; }
+.cr-months summary { cursor: pointer; font-weight: 700; color: var(--blue-700); padding: 6px 0; }
+.cr-months table { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-top: 6px; }
+.cr-months th { text-align: left; color: var(--muted); font-weight: 700; border-bottom: 1px solid var(--line); padding: 6px 4px; }
+.cr-months td { padding: 7px 4px; border-bottom: 1px dashed var(--line); }

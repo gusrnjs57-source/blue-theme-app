@@ -785,6 +785,12 @@ function repairsWithoutCost() {
     .filter((r) => r.endDate && r.endDate >= from && !r.costFree && !(Number(r.cost) > 0) && (r.devices || []).some((d) => deviceFilled(d) && !d.failed))
     .sort((a, b) => a.endDate.localeCompare(b.endDate));
 }
+/** 주말·공휴일은 일지 알림 안 받기 (설정 · 기본 켬) */
+function skipLogRemind(k) {
+  if (state.settings.weekendLogRemind) return false;
+  const w = fromKey(k).getDay();
+  return w === 0 || w === 6 || !!holidayOf(k);
+}
 function notifications() {
   const out = [];
   const ns = notiState();
@@ -793,6 +799,7 @@ function notifications() {
   const nolog = [];
   for (let i = 0; i <= 7; i++) {
     const d = addDaysKey(todayKey(), -i), e = state.entries[d];
+    if (skipLogRemind(d)) continue;
     if (e?.start && e.end && !e.wip && !entryHasText(e)) nolog.push(d);
   }
   const nologSig = nolog.join(',');
@@ -2676,6 +2683,8 @@ function renderSettings() {
       <h3>📒 업무일지</h3>
       <label class="check-row switch-row"><input type="checkbox" data-plan-checklist ${st.planChecklist ? 'checked' : ''} /> <span>어제 적은 '내일 할 일'을 체크리스트로 보기</span></label>
       <p class="hint" style="margin:6px 0 0">켜면 다음 일지에서 할 일이 한 줄씩 체크 칸으로 나와요. 체크하면 '오늘 한 일'로 들어가고, 못 한 건 버튼 하나로 다시 '내일 할 일'로 넘겨요.</p>
+      <label class="check-row switch-row" style="margin-top:10px"><input type="checkbox" data-weekend-log ${st.weekendLogRemind ? '' : 'checked'} /> <span>🏖️ 주말·공휴일은 일지 알림 안 받기</span></label>
+      <p class="hint" style="margin:6px 0 0">켜 두면 주말이나 공휴일에 출근해도 '일지를 아직 안 썼어요' 알림이 안 떠요. 출퇴근 기록과 근무 시간 계산은 그대로예요.</p>
       <label class="check-row switch-row" style="margin-top:10px"><input type="checkbox" data-diary-look ${st.diaryLook !== false ? 'checked' : ''} /> <span>📔 일지를 다이어리처럼 보기</span></label>
       <p class="hint" style="margin:6px 0 0">종이 공책에 손글씨로 쓰는 느낌이에요. 보기만 바뀌고 기록과 기능은 그대로예요.</p>
       ${st.diaryLook !== false ? `<div class="paper-picks">${DIARY_PAPERS.map((p) => `<button type="button" class="paper-pick ${diaryPaper() === p.id ? 'on' : ''}" data-paper-pick="${p.id}" aria-label="${p.label}"><i data-paper="${p.id}"></i>${p.label}</button>`).join('')}</div>` : ''}
@@ -5014,6 +5023,13 @@ viewEl.addEventListener('change', (ev) => {
   saveSettings();
   toast(state.settings.backupRemindDays ? `백업한 지 ${state.settings.backupRemindDays}일 지나면 알려 드려요` : '백업 알림을 껐어요');
   render();
+}, true);
+viewEl.addEventListener('change', (ev) => {
+  if (!ev.target.matches('[data-weekend-log]')) return;
+  ev.stopImmediatePropagation();
+  state.settings.weekendLogRemind = !ev.target.checked;
+  saveSettings(); updateBell();
+  toast(ev.target.checked ? '🏖️ 주말·공휴일에는 일지 알림을 안 보여 줘요' : '주말·공휴일에도 일지 알림을 보여 줘요');
 }, true);
 viewEl.addEventListener('change', (ev) => {
   if (!ev.target.matches('[data-diary-look]')) return;
