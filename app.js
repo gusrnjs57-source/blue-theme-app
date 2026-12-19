@@ -851,6 +851,9 @@ function notifications() {
     const lsig = `${li.end}:${li.left}`;
     if (dl <= 60 && lsig !== ns.leaveSeen) out.push({ id: 'leaveexp', icon: '🌴', title: `연차 ${li.left}일이 ${fmtMD(li.end)}에 없어져요`, sub: `D-${dl} · 없어지기 전에 써 주세요`, go: 'calset', btn: '보기', dismiss: 'leave', sig: lsig });
   }
+  // 앱: 플렉스 알림 읽기가 꺼져 있음
+  const fo = typeof flexOffNotice === 'function' ? flexOffNotice() : null;
+  if (fo && fo.sig !== ns.flexOffSeen) out.push(fo);
   // 백업 (설정에서 고른 기간마다)
   const bd = backupDue();
   if (bd && !(ns.backupSnooze && Date.now() < ns.backupSnooze)) {
@@ -909,6 +912,7 @@ notiSheet.addEventListener('click', (ev) => {
     else if (dm.dataset.notiDismiss === 'nolog') ns.nologSeen = dm.dataset.sig;
     else if (dm.dataset.notiDismiss === 'leave') ns.leaveSeen = dm.dataset.sig;
     else if (dm.dataset.notiDismiss === 'wend') ns.wendSeen = dm.dataset.sig;
+    else if (dm.dataset.notiDismiss === 'flexoff') ns.flexOffSeen = dm.dataset.sig;
     else ns.waitSeen = dm.dataset.sig;
     saveNotiState(ns);
     if (dm.dataset.notiDismiss === 'backup' && typeof appRescheduleSoon === 'function') appRescheduleSoon();
@@ -2710,6 +2714,7 @@ function renderSettings() {
       </label>
       ${custom ? `<div class="backup-custom"><input type="number" inputmode="numeric" min="1" max="365" step="1" value="${cur || ''}" data-backup-days aria-label="며칠마다 알릴지" /><span>일 지나면 알려 주기</span><button type="button" class="btn btn-primary" data-backup-days-save>저장</button></div>
       <p class="hint" style="margin:4px 0 0">1일부터 365일까지 넣을 수 있어요.</p>` : ''}`; })()}
+      ${typeof autoBackupRowHTML === 'function' ? autoBackupRowHTML() : ''}
       ${(() => { const u = storageUsage(); return `<div class="storage-box ${u.pct >= 70 ? 'warn' : ''}">
         <div class="storage-top"><span>📦 앱 저장 공간</span><b>${u.mb < 0.1 ? '0.1MB 미만' : u.mb.toFixed(1) + 'MB'} / 약 5MB (${u.pct}%)</b></div>
         <div class="storage-bar"><i style="width:${Math.max(2, u.pct)}%"></i></div>

@@ -205,7 +205,7 @@ async function flexRefresh() {
     const was = flexState.enabled;
     flexState.enabled = !!(await NP.FlexBridge.isEnabled()).enabled;
     flexState.log = (await NP.FlexBridge.log()).events || [];
-    if (was !== flexState.enabled && state.view === 'attend') render();
+    if (was !== flexState.enabled) { if (state.view === 'attend') render(); else if (typeof updateBell === 'function') updateBell(); }
   } catch (e) { console.warn('flex', e); }
 }
 async function flexPull() {
@@ -231,6 +231,39 @@ async function flexPull() {
     return n;
   } catch (e) { console.warn('flex pull', e); return -1; } finally { flexBusy = false; }
 }
+/** 🔔 알림: 앱이 플렉스 알림을 못 읽는 상태면 알려 줌 (숨기면 그달에는 다시 안 뜸) */
+function flexOffNotice() {
+  if (!IS_APP || !NP.FlexBridge || flexState.enabled !== false) return null;
+  return { id: 'flexoff', icon: '📲', title: '플렉스 자동 출퇴근이 꺼져 있어요', sub: '알림 접근을 허용해야 출근·퇴근이 저절로 기록돼요', go: 'attend', btn: '켜기', dismiss: 'flexoff', sig: todayKey().slice(0, 7) };
+}
+
+/* ---------- 자동 백업 파일 (앱) ----------
+ * 일주일마다 앱을 열 때 다운로드 › 업무일지에 백업 파일을 조용히 저장. 앱을 지워도 파일은 남음.
+ */
+let autoBackupBusy = false;
+async function appAutoBackup(force = false) {
+  if (!IS_APP || !NP.SaveFile || autoBackupBusy || state.settings.autoBackup === false) return;
+  if (!(state.sites.length || Object.keys(state.entries).length)) return;
+  const last = Number(state.settings.autoBackupAt || 0);
+  if (!force && Date.now() - last < 7 * 86400000) return;
+  autoBackupBusy = true;
+  try {
+    const { text } = backupPayload();
+    const name = `backup_auto_${fileStamp()}.json`;
+    const r = await NP.SaveFile.save({ name, data: await blobToB64(new Blob([text], { type: 'application/json' })), mime: 'application/json' });
+    state.settings.autoBackupAt = Date.now();
+    saveSettings(); markBackedUp();
+    toast(`💾 자동 백업 파일을 저장했어요 · 다운로드 › 업무일지 › ${r?.name || name}`, 4000);
+    if (state.view === 'settings') render(); else if (typeof updateBell === 'function') updateBell();
+  } catch (e) { console.warn('auto backup', e); } finally { autoBackupBusy = false; }
+}
+function autoBackupRowHTML() {
+  if (!IS_APP || !NP.SaveFile) return '';
+  const on = state.settings.autoBackup !== false, at = Number(state.settings.autoBackupAt || 0);
+  return `<label class="check-row switch-row" style="margin-top:10px"><input type="checkbox" data-auto-backup ${on ? 'checked' : ''} /> <span>📱 일주일마다 백업 파일 자동 저장</span></label>
+    <p class="hint" style="margin:6px 0 0">앱을 열 때 일주일이 지났으면 <b>내 파일 › 다운로드 › 업무일지</b>에 백업 파일(backup_auto_…)을 저장해요. 앱을 지워도 파일은 남아요.${at ? ` · 마지막 자동 저장 ${fmtDateTime(new Date(at))}` : ''}</p>`;
+}
+
 /** 출퇴근 화면의 '플렉스 자동 출퇴근' 칸 맨 위 (앱에서만) */
 function flexCardHTML() {
   if (!IS_APP || !NP.FlexBridge) return '';
@@ -396,6 +429,15 @@ if (IS_APP) {
       window.download = (name, content, type) => appSaveFile(content instanceof Blob ? content : new Blob([content], { type: type || 'application/octet-stream' }), name);
       window.saveBlob = (blob, name) => appSaveFile(blob, name);
     }
+    // 자동 백업 파일 (일주일마다)
+    setTimeout(() => appAutoBackup(), 6000);
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(() => appAutoBackup(), 3000); });
+    viewEl.addEventListener('change', (ev) => {
+      if (!ev.target.matches('[data-auto-backup]')) return;
+      state.settings.autoBackup = ev.target.checked; saveSettings();
+      toast(ev.target.checked ? '💾 일주일마다 백업 파일을 자동으로 저장해요' : '자동 백업 파일 저장을 껐어요');
+      if (ev.target.checked) appAutoBackup();
+    });
     // 현장 도착 · 위젯
     const syncAll = () => { fenceSync(); fencePull(); widgetPull().then(widgetPush); NP.WorkWidget?.count().then((r) => { widgetCount = r.count; }).catch(() => {}); };
     setTimeout(syncAll, 1200);

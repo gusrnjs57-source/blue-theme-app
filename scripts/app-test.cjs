@@ -187,6 +187,14 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
       check(`파일 저장 · ${name}`, re.test(ls), ls.split('\n').slice(-4).join(' | '));
     });
   }
+  await step('자동 백업 파일', async () => {
+    await ev(() => { state.settings.autoBackupAt = 0; saveSettings(); return appAutoBackup(); }); await sleep(2500);
+    const ls = adb('ls /sdcard/Download/업무일지/ 2>&1');
+    const at = await ev(() => state.settings.autoBackupAt || 0);
+    check('자동 백업 파일', /backup_auto_.*\.json/.test(ls) && at > 0, ls.split('\n').slice(-3).join(' | '));
+    const fo = await ev(() => { const x = flexOffNotice(); return [flexState.enabled, x ? x.id : null]; });
+    check('플렉스 꺼짐 알림', (fo[0] === false) === (fo[1] === 'flexoff'), fo);
+  });
   await step('고객 보고서 PDF 저장', async () => {
     await clean();
     await ev(() => openSiteReport(siteKey('강남빌딩'))); await sleep(600);

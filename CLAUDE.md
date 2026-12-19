@@ -26,7 +26,7 @@
 - main에 올리면 GitHub Actions(`.github/workflows/android.yml`)가 APK를 만들어 Releases `app-latest`에 올림. 실패하면 Releases `app-build-log`에 기록(`build-log.txt`). 이 환경에서는 Actions API가 막혀 있어 Releases로 결과를 확인.
 - 서명 키 `android/app/release.keystore`는 비밀번호로 잠겨 커밋돼 있고, 비밀번호는 깃허브 Secrets `ANDROID_KEY_PASSWORD`에만. **키를 바꾸면 휴대폰에서 덮어 설치가 안 되니 절대 새로 만들지 않는다.**
 - 앱은 크롬과 저장 공간이 따로라 처음엔 백업 파일로 옮겨야 함. 웹(GitHub Pages)도 계속 유지.
-- 앱 자동 시험: 개발 브랜치에 올리면 `.github/workflows/android-test.yml`이 에뮬레이터에 시험용 앱을 깔고 `scripts/app-test.cjs`로 72가지를 눌러 봄. 결과는 Releases `app-test`(summary.txt, screens.zip). 앱 기능을 바꾸면 여기에도 시험을 더한다.
+- 앱 자동 시험: 개발 브랜치에 올리면 `.github/workflows/android-test.yml`이 에뮬레이터에 시험용 앱을 깔고 `scripts/app-test.cjs`로 74가지를 눌러 봄. 결과는 Releases `app-test`(summary.txt, screens.zip). 앱 기능을 바꾸면 여기에도 시험을 더한다.
 - 앱 단계: 1) 포장·파일·공유·휴대폰 알림 ✅ 2) 플렉스 알림 직접 읽기 ✅ (`FlexListener`·`FlexStore`·`FlexBridgePlugin` 자바 → `native.js` `flexPull`. 문구 "근무 기록을 시작"/"근무를 종료" + 앱 이름·패키지에 flex) 3) 꺼져 있을 때 현장 도착 알림 ✅ (`SiteFence` 지오펜스, play-services-location, 위치 '항상 허용' 필요) 4) 홈 화면 위젯 ✅ (`WorkWidget`, 퇴근은 5초 안에 두 번 누름). 자바 쪽은 모두 '휴대폰에 보관 → 앱 열 때 native.js가 가져와 기록' 방식 (웹 저장소는 앱이 켜져 있을 때만 쓸 수 있어서)
 
 ## 작업 흐름
@@ -49,6 +49,7 @@
 - 무언가를 지우는 기능을 새로 만들면 지우기 직전에 `snapBefore('…삭제 전')`을 부른다.
 - 출퇴근 화면(달력) 아래 🏢 회사 다닌 기록(`careerHTML`/`careerStats`): 입사일부터 며칠째, 총 근무일(출근 기록 있는 날), 근무·잔업 합계, 주말·공휴일 근무, 평균 출퇴근, 월별 표.
 - 일지 안 쓴 날 알림: 주말·공휴일은 기본으로 안 띄움 (`skipLogRemind`, 설정 › 업무일지 스위치 · `weekendLogRemind`가 true면 띄움). 알림창·휴대폰 알림 모두.
+- 앱 자동 백업 파일: 일주일마다 앱을 열 때 다운로드/업무일지에 `backup_auto_…json` 저장(`appAutoBackup`, 설정 `autoBackup` 기본 켬). 앱에서 플렉스 알림 읽기가 꺼져 있으면 🔔에 '플렉스 자동 출퇴근이 꺼져 있어요'(`flexOffNotice`, 숨기면 그달엔 안 뜸).
 - 백업 알림: 설정 › 백업 파일 저장에서 기간을 고름(`backupRemindDays`: 끔·3·7·14·30일 또는 직접 입력 1~365일, 기본 7). 알림창·앱 휴대폰 알림(12:30) 모두 이 기간을 따름.
 - 다이어리 종이 무늬는 그라데이션 줄무늬 말고 SVG 반복 그림·테두리로 그린다 (줄무늬 그라데이션에서 에뮬레이터가 통째로 멈춘 적 있음).
 - 일지 모양: 기본은 📔 다이어리처럼 보기(`body.diary`, 설정에서 끌 수 있음). 종이 5가지(`diaryPaper`: cream·grid·kraft·pink·night → `body[data-paper]`, CSS 변수로 색). 손글씨 글꼴 Gaegu는 `fonts/`에 자주 쓰는 한글 2350자만 잘라 넣음(OFL). 보기만 바뀌고 기능은 그대로.
