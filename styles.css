@@ -1725,3 +1725,6 @@ body.diary .card.entry .entry-body { font-family: var(--hand); font-size: 1.15re
 .cr-months table { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-top: 6px; }
 .cr-months th { text-align: left; color: var(--muted); font-weight: 700; border-bottom: 1px solid var(--line); padding: 6px 4px; }
 .cr-months td { padding: 7px 4px; border-bottom: 1px dashed var(--line); }
+.backup-custom { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 0.88rem; color: var(--navy); }
+.backup-custom input { width: 80px; padding: 8px 10px; border: 1.5px solid var(--blue-200); border-radius: 10px; font-size: 1rem; text-align: right; }
+.backup-custom span { flex: 1; }

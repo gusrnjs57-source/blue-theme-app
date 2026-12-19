@@ -2705,9 +2705,11 @@ function renderSettings() {
         ${canShareFiles() ? '<button class="btn btn-primary alt" data-action="share-json">📤 카톡·메일로 보내기</button>' : ''}
       </div>
       <p class="hint">마지막 백업: <b>${last ? fmtDateTime(new Date(last)) : '아직 없음'}</b></p>
-      <label class="backup-every">🔔 백업 안 했다고 알려 주기
-        <select data-backup-remind>${BACKUP_REMIND_OPTS.map((n) => `<option value="${n}" ${backupRemindDays() === n ? 'selected' : ''}>${n ? `${n}일 지나면` : '알리지 않기'}</option>`).join('')}</select>
+      ${(() => { const cur = backupRemindDays(), custom = backupCustomOpen || !BACKUP_REMIND_OPTS.includes(cur); return `<label class="backup-every">🔔 백업 안 했다고 알려 주기
+        <select data-backup-remind>${BACKUP_REMIND_OPTS.map((n) => `<option value="${n}" ${!custom && cur === n ? 'selected' : ''}>${n ? `${n}일 지나면` : '알리지 않기'}</option>`).join('')}<option value="custom" ${custom ? 'selected' : ''}>직접 입력</option></select>
       </label>
+      ${custom ? `<div class="backup-custom"><input type="number" inputmode="numeric" min="1" max="365" step="1" value="${cur || ''}" data-backup-days aria-label="며칠마다 알릴지" /><span>일 지나면 알려 주기</span><button type="button" class="btn btn-primary" data-backup-days-save>저장</button></div>
+      <p class="hint" style="margin:4px 0 0">1일부터 365일까지 넣을 수 있어요.</p>` : ''}`; })()}
       ${(() => { const u = storageUsage(); return `<div class="storage-box ${u.pct >= 70 ? 'warn' : ''}">
         <div class="storage-top"><span>📦 앱 저장 공간</span><b>${u.mb < 0.1 ? '0.1MB 미만' : u.mb.toFixed(1) + 'MB'} / 약 5MB (${u.pct}%)</b></div>
         <div class="storage-bar"><i style="width:${Math.max(2, u.pct)}%"></i></div>
@@ -4537,7 +4539,8 @@ function snapBefore(label) { if (typeof snapTake === 'function') snapTake('befor
 function markBackedUp() { safeSet(LAST_BACKUP_KEY, String(Date.now())); if (typeof appRescheduleSoon === 'function') appRescheduleSoon(); }
 /** 백업 알림 기간 (설정 · 0이면 끔) */
 const BACKUP_REMIND_OPTS = [0, 3, 7, 14, 30];
-function backupRemindDays() { const n = state.settings.backupRemindDays; return BACKUP_REMIND_OPTS.includes(n) ? n : 7; }
+/** 0 = 끔, 1~365일 (직접 입력 포함). 값이 없거나 이상하면 7일 */
+function backupRemindDays() { const n = state.settings.backupRemindDays; return Number.isInteger(n) && n >= 0 && n <= 365 ? n : 7; }
 /** 백업 알림을 보여 줄 때면 { days }(null = 한 번도 안 함), 아니면 null */
 function backupDue() {
   const every = backupRemindDays();
@@ -5015,15 +5018,34 @@ viewEl.addEventListener('input', (ev) => {
   if (pv) pv.style.color = ev.target.value;
 });
 viewEl.addEventListener('change', (ev) => { const k = ev.target.dataset?.calcolorInput; if (k) { setCalColor(k, ev.target.value); render(); } });
+let backupCustomOpen = false;
+function setBackupRemind(n) {
+  state.settings.backupRemindDays = n;
+  const ns = notiState(); delete ns.backupSnooze; saveNotiState(ns);
+  saveSettings();
+  toast(n ? `백업한 지 ${n}일 지나면 알려 드려요` : '백업 알림을 껐어요');
+  render();
+}
+function saveBackupDays() {
+  const inp = viewEl.querySelector('[data-backup-days]');
+  const n = Math.round(Number(inp?.value));
+  if (!Number.isFinite(n) || n < 1 || n > 365) { toast('1부터 365 사이 숫자를 넣어 주세요'); inp?.focus(); return; }
+  backupCustomOpen = !BACKUP_REMIND_OPTS.includes(n);
+  setBackupRemind(n);
+}
 viewEl.addEventListener('change', (ev) => {
   if (!ev.target.matches('[data-backup-remind]')) return;
   ev.stopImmediatePropagation();
-  state.settings.backupRemindDays = Number(ev.target.value);
-  const ns = notiState(); delete ns.backupSnooze; saveNotiState(ns);
-  saveSettings();
-  toast(state.settings.backupRemindDays ? `백업한 지 ${state.settings.backupRemindDays}일 지나면 알려 드려요` : '백업 알림을 껐어요');
-  render();
+  if (ev.target.value === 'custom') {
+    backupCustomOpen = true; render();
+    const inp = viewEl.querySelector('[data-backup-days]'); if (inp) { inp.focus(); inp.select(); }
+    return;
+  }
+  backupCustomOpen = false;
+  setBackupRemind(Number(ev.target.value));
 }, true);
+viewEl.addEventListener('click', (ev) => { if (ev.target.closest('[data-backup-days-save]')) saveBackupDays(); });
+viewEl.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.matches('[data-backup-days]')) { ev.preventDefault(); saveBackupDays(); } });
 viewEl.addEventListener('change', (ev) => {
   if (!ev.target.matches('[data-weekend-log]')) return;
   ev.stopImmediatePropagation();
