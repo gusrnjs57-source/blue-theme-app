@@ -5,7 +5,7 @@
 
 ## 구조
 - 빌드 없는 바닐라 JS PWA. 데이터는 전부 브라우저 localStorage (기기 한 대에만 저장).
-- 스크립트 순서: `native.js` → `app.js` → `attend.js` → `field.js` → `quote.js` → `snap.js` → `export.js` → `ship.js` → `visit.js` → `voice.js` (전역 공유). 첫 `render()`는 app.js 끝에서, 주소 실행(`runLaunchAction`)은 DOMContentLoaded 뒤.
+- 스크립트 순서: `native.js` → `app.js` → `attend.js` → `field.js` → `quote.js` → `snap.js` → `export.js` → `ship.js` → `visit.js` → `voice.js` → `import.js` (전역 공유). 첫 `render()`는 app.js 끝에서, 주소 실행(`runLaunchAction`)은 DOMContentLoaded 뒤.
   - `app.js`: 상태·저장·홈·수리/생산·일지·캘린더·출퇴근 계산(`isLeave`, `leaveMinutes`, `liveWorked`, `workCap`, `attStatus`)·업무 보고서·자동 출퇴근(`autoClock`)
   - `attend.js`: 출퇴근 달력·날짜 시트·플렉스 자동 출퇴근 안내·중계(ntfy.sh) 가져오기
   - `field.js`: 현장(생산 납품 + 수리를 현장 하나로)
@@ -15,6 +15,7 @@
   - `ship.js`: 출고 안내(문구 + 견적서 PDF 공유, `rec.shipNotice`), 고객용 장비 보고서 PDF(여러 쪽), 무상기간 끝나는 제품(`warrantyEnding`: 제품 30일·수리 보증 7일 전)
   - `visit.js`: 현장 도착 인식(GPS). 위치는 `state.field.meta[현장].geo`, 방문은 일지 `entry.visits`. 위치 권한을 이미 허락했을 때만, 앱이 열려 있을 때만 확인
   - `voice.js`: 말로 일지 쓰기(크롬 음성 인식). "내일" 뒤는 내일 할 일로(`splitVoice`)
+  - `import.js`: 엑셀(.xlsx)·CSV로 일지 한꺼번에 올리기. 제목 줄·칸을 짐작(`IMP_KEYS`) → 사용자가 확인·고침 → 미리 보기 → 가져오기(`snapBefore`). 날짜별로 합치고, 있던 일지는 덧붙이기/건너뛰기/바꾸기. 현장·거래처는 메모에 📍로. 출퇴근 시각은 빈 날에만. .xls는 못 읽음
   - `native.js`: 안드로이드 앱에서만 동작(`IS_APP`). 파일 저장(다운로드/업무일지, `SaveFilePlugin`)·공유 창·음성 인식·휴대폰 알림(`appNotiPlan`). 웹에서는 아무것도 안 함
 - **파일을 바꾸면 `sw.js`의 `CACHE` 버전을 꼭 올린다** (`worklog-vNN`). 새 JS 파일을 만들면 `sw.js` ASSETS, `index.html`, `scripts/build-www.mjs`(FILES)에도 추가. 새 폴더(예: `fonts/`)는 build-www.mjs DIRS에.
 
@@ -26,7 +27,7 @@
 - main에 올리면 GitHub Actions(`.github/workflows/android.yml`)가 APK를 만들어 Releases `app-latest`에 올림. 실패하면 Releases `app-build-log`에 기록(`build-log.txt`). 이 환경에서는 Actions API가 막혀 있어 Releases로 결과를 확인.
 - 서명 키 `android/app/release.keystore`는 비밀번호로 잠겨 커밋돼 있고, 비밀번호는 깃허브 Secrets `ANDROID_KEY_PASSWORD`에만. **키를 바꾸면 휴대폰에서 덮어 설치가 안 되니 절대 새로 만들지 않는다.**
 - 앱은 크롬과 저장 공간이 따로라 처음엔 백업 파일로 옮겨야 함. 웹(GitHub Pages)도 계속 유지.
-- 앱 자동 시험: 개발 브랜치에 올리면 `.github/workflows/android-test.yml`이 에뮬레이터에 시험용 앱을 깔고 `scripts/app-test.cjs`로 74가지를 눌러 봄. 결과는 Releases `app-test`(summary.txt, screens.zip). 앱 기능을 바꾸면 여기에도 시험을 더한다.
+- 앱 자동 시험: 개발 브랜치에 올리면 `.github/workflows/android-test.yml`이 에뮬레이터에 시험용 앱을 깔고 `scripts/app-test.cjs`로 75가지를 눌러 봄. 결과는 Releases `app-test`(summary.txt, screens.zip). 앱 기능을 바꾸면 여기에도 시험을 더한다.
 - 앱 단계: 1) 포장·파일·공유·휴대폰 알림 ✅ 2) 플렉스 알림 직접 읽기 ✅ (`FlexListener`·`FlexStore`·`FlexBridgePlugin` 자바 → `native.js` `flexPull`. 문구 "근무 기록을 시작"/"근무를 종료" + 앱 이름·패키지에 flex) 3) 꺼져 있을 때 현장 도착 알림 ✅ (`SiteFence` 지오펜스, play-services-location, 위치 '항상 허용' 필요) 4) 홈 화면 위젯 ✅ (`WorkWidget`, 퇴근은 5초 안에 두 번 누름). 자바 쪽은 모두 '휴대폰에 보관 → 앱 열 때 native.js가 가져와 기록' 방식 (웹 저장소는 앱이 켜져 있을 때만 쓸 수 있어서)
 
 ## 작업 흐름

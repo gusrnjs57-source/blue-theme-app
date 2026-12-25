@@ -187,6 +187,17 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
       check(`파일 저장 · ${name}`, re.test(ls), ls.split('\n').slice(-4).join(' | '));
     });
   }
+  await step('엑셀로 일지 올리기', async () => {
+    const r = await ev(async () => {
+      const f = new File(['\uFEFF작업일자,거래처,업무내용,비고\n2026-11-03,강남빌딩,에뮬레이터 가져오기 시험,비고1\n'], 'imp.csv', { type: 'text/csv' });
+      openImport();
+      impState.file = f.name; impState.sheets = await impReadFile(f); impSelectSheet(0); renderImport();
+      const n = impBuild().days.length; impApply();
+      const e = state.entries['2026-11-03'];
+      return [n, e?.done, e?.note, impSheet.open];
+    });
+    check('엑셀로 일지 올리기', r[0] === 1 && r[1] === '에뮬레이터 가져오기 시험' && /강남빌딩/.test(r[2] || '') && !r[3], r);
+  });
   await step('자동 백업 파일', async () => {
     await ev(() => { state.settings.autoBackupAt = 0; saveSettings(); return appAutoBackup(); }); await sleep(2500);
     const ls = adb('ls /sdcard/Download/업무일지/ 2>&1');

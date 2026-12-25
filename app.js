@@ -2574,6 +2574,7 @@ function renderLogs() {
   viewEl.innerHTML = `
     ${subHead('업무일지')}
     <div class="page-actions"><button class="btn btn-primary" data-action="write-today">✎ 오늘 일지 쓰기</button><button class="btn btn-ghost" data-go="report">🗒️ 보고서</button></div>
+    <button type="button" class="link-btn imp-open-link" data-imp-open>📥 엑셀 파일로 일지 한꺼번에 올리기 ›</button>
     <input class="search" type="search" placeholder="업무 내용, 현장명 검색" value="${escapeHTML(state.query)}" id="searchInput" />
     <div>${list}</div>`;
 }
@@ -2721,6 +2722,11 @@ function renderSettings() {
         ${u.pct >= 70 ? '<small>⚠️ 거의 찼어요. 백업한 뒤 오래된 임시저장글을 정리해 주세요.</small>' : ''}
         ${storagePersisted === 'app' ? '<small>🔒 앱 안에 저장돼요 · 앱을 지우지 않는 한 그대로 남아요. 휴대폰을 바꿀 때는 백업 파일로 옮겨요</small>' : storagePersisted === true ? '<small>🔒 데이터 보호 켜짐 · 휴대폰 공간이 부족해도 브라우저가 이 앱 데이터를 지우지 않아요</small>' : storagePersisted === false ? '<small>🔓 데이터 보호 꺼짐 · 앱을 홈 화면에 설치해 두면 켜지는 경우가 많아요. 백업을 자주 해 주세요</small>' : ''}
       </div>`; })()}
+    </section>
+    <section class="card">
+      <h3>📥 엑셀로 일지 한꺼번에 올리기</h3>
+      <p class="hint" style="margin:0 0 10px">회사 엑셀이나 이카운트에서 뽑은 파일(.xlsx·.csv)을 올리면 날짜별로 일지에 넣어요. 칸은 앱이 알아서 맞추고, 가져오기 전에 미리 보여 드려요.</p>
+      <button type="button" class="btn btn-primary btn-block" data-imp-open>📥 엑셀 파일 올리기</button>
     </section>
     <section class="card">
       <h3>📂 백업 파일 불러오기</h3>
