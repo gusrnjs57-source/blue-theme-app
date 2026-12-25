@@ -187,6 +187,10 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
       check(`파일 저장 · ${name}`, re.test(ls), ls.split('\n').slice(-4).join(' | '));
     });
   }
+  await step('새 기능 안내', async () => {
+    const r = await ev(() => { state.settings.whatsNewSeen = '1.0.0'; const a = notifications()[0]?.id; openWhatsNew(); const o = wnSheet.open, n = document.querySelectorAll('.wn-item').length; wnSheet.close(); return [a, o, n, whatsNewUnseen().length]; });
+    check('새 기능 안내', r[0] === 'whatsnew' && r[1] && r[2] > 0 && r[3] === 0, r);
+  });
   await step('엑셀로 일지 올리기', async () => {
     const r = await ev(async () => {
       const f = new File(['\uFEFF작업일자,거래처,업무내용,비고\n2026-11-03,강남빌딩,에뮬레이터 가져오기 시험,비고1\n'], 'imp.csv', { type: 'text/csv' });

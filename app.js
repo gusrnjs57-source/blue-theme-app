@@ -772,6 +772,71 @@ function go(view) {
  * ========================================================= */
 const NOTI_KEY = 'worklog.noti.v1'; // { backupSnooze: ts, waitSeen: 'id,id' }
 function notiState() { return loadJSON(NOTI_KEY, {}); }
+
+/* ---------- 📣 새 기능 안내 ----------
+ * 새 버전을 올릴 때 맨 앞에 한 줄씩 더함 (v: 앱 버전 · 웹도 같은 번호로 보여 줌).
+ * 아직 안 본 안내가 있으면 🔔·홈 '확인할 것' 맨 위에 "새 기능이 생겼어요"가 뜨고, 보면 사라짐. 설정에서 언제든 다시 봄.
+ */
+const WHATS_NEW = [
+  { v: '1.0.19', date: '2026-12-25', items: [
+    ['📣', '새 기능 안내', '업데이트하면 이렇게 바뀐 것을 알려 드려요. 설정 › 새 기능 안내에서 언제든 다시 볼 수 있어요.'],
+  ] },
+  { v: '1.0.18', date: '2026-12-25', items: [
+    ['📥', '엑셀로 일지 한꺼번에 올리기', '회사 엑셀·이카운트 파일(.xlsx·.csv)을 올리면 칸을 알아서 맞추고, 미리 본 뒤 날짜별 일지에 넣어요. 일지 목록 화면이나 설정에서 열어요.'],
+  ] },
+  { v: '1.0.17', date: '2026-12-19', items: [
+    ['📲', '플렉스 자동 출퇴근이 꺼져 있으면 알려 줘요', '🔔에 알림이 뜨고, 켜기를 누르면 바로 켜는 화면으로 가요.'],
+    ['💾', '일주일마다 백업 파일 자동 저장', '내 파일 › 다운로드 › 업무일지에 저장돼요. 앱을 지워도 파일은 남아요.'],
+  ] },
+  { v: '1.0.16', date: '2026-12-19', items: [
+    ['💾', '백업 알림 기간 직접 입력', '설정 › 백업 파일 저장에서 "직접 입력"을 고르고 1~365일을 넣어요.'],
+  ] },
+  { v: '1.0.15', date: '2026-12-19', items: [
+    ['🏢', '회사 다닌 기록', '출퇴근 화면 달력 아래에 입사 며칠째, 총 근무일·근무 시간·잔업, 평균 출퇴근, 월별 표가 나와요.'],
+    ['🏖️', '주말·공휴일은 일지 알림 안 받기', '설정 › 업무일지에서 켜고 끌 수 있어요 (처음부터 켜져 있어요).'],
+  ] },
+  { v: '1.0.14', date: '2026-12-18', items: [
+    ['📔', '일지 다이어리 모양', '손글씨 글꼴과 줄 공책 모양이에요. 종이 5가지는 설정 › 업무일지에서 골라요.'],
+    ['💾', '백업 알림 기간 고르기', '끔·3·7·14·30일 중에 골라요.'],
+    ['🎨', '달력 색 코드 입력', '연차·달력 화면에서 🎨를 누르고 #FF6B6B처럼 넣어요. 써 본 색은 남아요.'],
+    ['📲', '플렉스 자동 퇴근 고침', '화면을 켜 둔 동안 1분마다 확인하고, 문구가 다른 플렉스 알림도 내용을 남겨요.'],
+  ] },
+];
+function whatsNewUnseen() {
+  const seen = state.settings.whatsNewSeen || '';
+  return WHATS_NEW.filter((x) => verCmp(x.v, seen) > 0);
+}
+function verCmp(a, b) {
+  const pa = String(a || '0').split('.').map(Number), pb = String(b || '0').split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d; }
+  return 0;
+}
+const wnSheet = document.createElement('dialog');
+wnSheet.className = 'sheet wn-sheet';
+wnSheet.innerHTML = '<div class="sheet-body" id="wnBody"></div>';
+document.body.appendChild(wnSheet);
+function openWhatsNew(all = false) {
+  const unseen = whatsNewUnseen();
+  const list = all || !unseen.length ? WHATS_NEW : unseen;
+  document.getElementById('wnBody').innerHTML = `<div class="sheet-head"><h2>📣 새 기능 안내</h2><button type="button" class="icon-btn" data-wn-close aria-label="닫기">✕</button></div>
+    ${list.map((x) => `<section class="wn-ver"><b class="wn-v">${escapeHTML(x.v)} <small>${fmtYMD(x.date)}</small></b>
+      ${x.items.map(([ic, t, d]) => `<div class="wn-item"><span class="wn-ic">${ic}</span><div><b>${escapeHTML(t)}</b><small>${escapeHTML(d)}</small></div></div>`).join('')}</section>`).join('')}
+    ${!all && list.length < WHATS_NEW.length ? '<button type="button" class="link-btn" data-wn-all>지난 안내도 보기 ›</button>' : ''}
+    <button type="button" class="btn btn-primary btn-block" data-wn-close style="margin-top:14px">확인했어요</button>`;
+  // 본 것으로 표시
+  state.settings.whatsNewSeen = WHATS_NEW[0].v;
+  saveSettings();
+  if (!wnSheet.open) wnSheet.showModal();
+  if (typeof updateBell === 'function') updateBell();
+}
+document.addEventListener('click', (ev) => { if (ev.target.closest('[data-wn-open]')) openWhatsNew(true); });
+wnSheet.addEventListener('click', (ev) => {
+  const t = ev.target;
+  if (t === wnSheet || t.closest('[data-wn-close]')) { wnSheet.close(); render(); return; }
+  if (t.closest('[data-wn-all]')) openWhatsNew(true);
+});
+// 처음 쓰는 사람(기록이 없음)은 지난 안내를 띄우지 않음
+if (!state.settings.whatsNewSeen && !Object.keys(state.entries).length && !state.sites.length) { state.settings.whatsNewSeen = WHATS_NEW[0].v; saveSettings(); }
 function saveNotiState(v) { safeSet(NOTI_KEY, JSON.stringify(v)); }
 const WAIT_DAYS = 7;
 /** 수리 기록을 열고 수리비 칸으로 바로 이동 */
@@ -794,6 +859,9 @@ function skipLogRemind(k) {
 function notifications() {
   const out = [];
   const ns = notiState();
+  // 📣 새 기능 안내 (안 본 게 있으면 맨 위)
+  const wn = whatsNewUnseen();
+  if (wn.length) out.push({ id: 'whatsnew', icon: '📣', title: `새 기능이 생겼어요 · ${wn[0].v}`, sub: wn.flatMap((x) => x.items.map((i) => i[1])).slice(0, 3).join(' · '), action: 'whatsnew', btn: '보기' });
   // 임시저장글
   // 출퇴근은 찍혔는데 일지가 빈 날 (최근 7일)
   const nolog = [];
@@ -931,6 +999,7 @@ notiSheet.addEventListener('click', (ev) => {
     else if (a.dataset.notiAction.startsWith('rec:')) openCostOf(a.dataset.notiAction.slice(4));
     else if (a.dataset.notiAction.startsWith('site:')) openSite(a.dataset.notiAction.slice(5));
     else if (a.dataset.notiAction === 'wend') openWarrantyEnding();
+    else if (a.dataset.notiAction === 'whatsnew') { notiSheet.close(); openWhatsNew(); }
   }
 });
 
@@ -2684,6 +2753,7 @@ function renderSettings() {
   viewEl.innerHTML = `
     ${subHead('설정 · 백업')}
     <button type="button" class="card setting-link" data-go="homeset"><span><b>🏠 홈 화면 편집</b><small>홈에 보일 칸 고르기 · 순서 바꾸기</small></span><i>›</i></button>
+    <button type="button" class="card setting-link" data-wn-open><span><b>📣 새 기능 안내</b><small>버전마다 새로 생기고 바뀐 것 · 지금 ${WHATS_NEW[0].v}</small></span><i>›</i></button>
     <section class="card">
       <h3>📒 업무일지</h3>
       <label class="check-row switch-row"><input type="checkbox" data-plan-checklist ${st.planChecklist ? 'checked' : ''} /> <span>어제 적은 '내일 할 일'을 체크리스트로 보기</span></label>

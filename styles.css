@@ -1741,3 +1741,13 @@ body.diary .card.entry .entry-body { font-family: var(--hand); font-size: 1.15re
 .imp-day { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; margin: 6px 0; border-radius: 12px; background: var(--blue-50); font-size: 0.85rem; }
 .imp-day span { color: var(--ink); white-space: pre-line; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .imp-open-link { display: block; margin: -4px 0 12px auto; font-size: 0.85rem; }
+
+/* ---------- 📣 새 기능 안내 ---------- */
+.wn-ver { border-top: 1px dashed var(--line); padding: 10px 0 4px; }
+.wn-ver:first-of-type { border-top: 0; padding-top: 0; }
+.wn-v { display: block; color: var(--blue-700); font-size: 0.95rem; margin-bottom: 6px; }
+.wn-v small { color: var(--muted); font-weight: 600; margin-left: 4px; }
+.wn-item { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; margin: 6px 0; border-radius: 12px; background: var(--blue-50); }
+.wn-ic { font-size: 1.3rem; line-height: 1.2; }
+.wn-item b { display: block; color: var(--navy); font-size: 0.92rem; }
+.wn-item small { display: block; color: var(--ink); font-size: 0.82rem; line-height: 1.5; margin-top: 2px; }
