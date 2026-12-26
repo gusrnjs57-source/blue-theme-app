@@ -30,6 +30,8 @@
 - 앱 자동 시험: 개발 브랜치에 올리면 `.github/workflows/android-test.yml`이 에뮬레이터에 시험용 앱을 깔고 `scripts/app-test.cjs`로 76가지를 눌러 봄. 결과는 Releases `app-test`(summary.txt, screens.zip). 앱 기능을 바꾸면 여기에도 시험을 더한다.
 - 앱 단계: 1) 포장·파일·공유·휴대폰 알림 ✅ 2) 플렉스 알림 직접 읽기 ✅ (`FlexListener`·`FlexStore`·`FlexBridgePlugin` 자바 → `native.js` `flexPull`. 문구 "근무 기록을 시작"/"근무를 종료" + 앱 이름·패키지에 flex) 3) 꺼져 있을 때 현장 도착 알림 ✅ (`SiteFence` 지오펜스, play-services-location, 위치 '항상 허용' 필요) 4) 홈 화면 위젯 ✅ (`WorkWidget`, 퇴근은 5초 안에 두 번 누름). 자바 쪽은 모두 '휴대폰에 보관 → 앱 열 때 native.js가 가져와 기록' 방식 (웹 저장소는 앱이 켜져 있을 때만 쓸 수 있어서)
 
+- 샬레 로비(따로 만든 앱 `com.schale.lobby`)에서 말로 적은 일지 받기: `LobbyInbox`(ContentProvider, 부르는 앱의 이름과 서명 SHA-256을 확인) → 휴대폰에 보관 → 앱 열 때 `native.js` `lobbyPull`이 그날 일지 밑에 덧붙임(같은 줄은 건너뜀). 출퇴근은 받지 않고, 일지 내용을 밖으로 내보내지 않는다.
+
 ## 작업 흐름
 - **새 버전을 올릴 때마다 `app.js`의 `WHATS_NEW` 맨 앞에 그 버전(`v`: 다음 APK 번호)과 바뀐 것을 쉬운 말로 더한다.** 안 본 안내는 🔔·홈 '확인할 것' 맨 위에 뜨고(`whatsNewUnseen`), 설정 › 📣 새 기능 안내에서 다시 봄. 기록이 없는 새 사용자에게는 안 띄움.
 - 개발 브랜치 `claude/sweet-edison-y2wzts` → Playwright로 시험 → 커밋 → 브랜치 push → `main`을 fast-forward로 올림 (GitHub Pages로 바로 반영). 끝난 변경은 항상 main까지 올린다.

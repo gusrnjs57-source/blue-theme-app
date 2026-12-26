@@ -306,6 +306,16 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
     check('위젯 글자 보내기', true, r);
   });
 
+  // 샬레 로비가 보낸 일지: 다른 앱(여기서는 adb)이 넣으려 하면 거절, 받은 줄은 덧붙이기
+  await step('샬레 로비 일지', async () => {
+    const r = await sh('content call --uri content://com.bluetheme.worklog.lobby --method add --extra id:s:aaaaaa1 --extra date:s:2026-12-26 --extra planDate:s:2026-12-26 --extra done:s:fake');
+    check('다른 앱이 보낸 일지는 거절', String(r).includes('refused'), r);
+    const n = await ev(async () => (await Capacitor.Plugins.Lobby.pull()).events.length);
+    check('거절한 것은 보관하지 않음', n === 0, n);
+    const v = await ev(() => { const k = '2026-11-02'; upsertEntry(k, { done: '- 있던 줄' }); lobbyPut(k, 'done', ['있던 줄', '새 줄']); const d = state.entries[k].done; deleteEntry(k); return d; });
+    check('있던 줄은 두고 새 줄만 덧붙임', v === '- 있던 줄\n- 새 줄', v);
+  });
+
   // 뒤로가기: 화면 → 홈 → 종료 확인 → 종료
   await step('뒤로가기', async () => {
     await clean();

@@ -357,6 +357,49 @@ function widgetData() {
   d.week = `이번 주 ${fmtShort(wk) || '0h'} / 40h`;
   return d;
 }
+/* ---------- 샬레 로비에서 말로 적은 일지 ----------
+ * 로비 앱에서 "업무일지에 적어 줘"라고 하면 LobbyInbox(자바)가 휴대폰에 보관하고, 앱을 열 때 여기서 가져와 그날 일지 밑에 덧붙임.
+ * 이미 있는 줄은 건너뛰고, 원래 적혀 있던 내용은 바꾸지 않음.
+ */
+let lobbyBusy = false;
+function lobbyLines(text) { return String(text || '').split('\n').map((l) => l.replace(/^\s*[-•]\s*/, '').trim().slice(0, 500)).filter(Boolean).slice(0, 40); }
+function lobbyPut(k, part, lines) {
+  const open = editor.open && (form.date.value || editingKey) === k; // 그날 일지를 적는 중이면 적던 칸에 이어서 넣음
+  const cur = open ? form[part].value : state.entries[k]?.[part] || '';
+  const add = lines.filter((l) => !doneHasLine(cur, l));
+  if (!add.length) return 0;
+  if (open) { appendLines(form[part], add); renderPrevPlan(); clearTimeout(entryAutoTimer); saveEntryDraft(); }
+  else { const box = { value: cur }; appendLines(box, add); upsertEntry(k, { [part]: box.value }); }
+  return add.length;
+}
+async function lobbyPull() {
+  if (!NP.Lobby || lobbyBusy) return 0;
+  lobbyBusy = true;
+  try {
+    const events = ((await NP.Lobby.pull()).events || []).sort((a, b) => a.t - b.t);
+    if (!events.length) return 0;
+    const seen = new Set(state.settings.lobbySeen || []), days = new Set();
+    let n = 0;
+    for (const ev of events) {
+      if (seen.has(ev.id)) continue;
+      seen.add(ev.id);
+      for (const [k, part] of [[ev.date, 'done'], [ev.planDate, 'plan']]) {
+        const lines = lobbyLines(ev[part]);
+        if (!lines.length || !/^\d{4}-\d{2}-\d{2}$/.test(k || '') || toKey(fromKey(k)) !== k) continue;
+        const c = lobbyPut(k, part, lines);
+        if (c) { n += c; days.add(k); }
+      }
+    }
+    state.settings.lobbySeen = [...seen].slice(-300);
+    saveSettings();
+    await NP.Lobby.ack({ ids: events.map((e) => e.id) });
+    if (n) {
+      if (!document.querySelector('dialog[open]')) render();
+      toast(`🌸 샬레 로비에서 적은 ${n}줄을 ${days.size === 1 && days.has(todayKey()) ? '오늘' : [...days].map((k) => `${+k.slice(5, 7)}/${+k.slice(8)}`).join(', ')} 일지에 넣었어요`, 3500);
+    }
+    return n;
+  } catch (e) { console.warn('lobby pull', e); return -1; } finally { lobbyBusy = false; }
+}
 let widgetSig = '';
 async function widgetPush() {
   if (!NP.WorkWidget) return;
@@ -439,9 +482,10 @@ if (IS_APP) {
       if (ev.target.checked) appAutoBackup();
     });
     // 현장 도착 · 위젯
-    const syncAll = () => { fenceSync(); fencePull(); widgetPull().then(widgetPush); NP.WorkWidget?.count().then((r) => { widgetCount = r.count; }).catch(() => {}); };
+    const syncAll = () => { fenceSync(); fencePull(); lobbyPull(); widgetPull().then(widgetPush); NP.WorkWidget?.count().then((r) => { widgetCount = r.count; }).catch(() => {}); };
     setTimeout(syncAll, 1200);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncAll(); else widgetPush(); });
+    NP.Lobby?.addListener('lobbyAdd', () => { if (document.visibilityState === 'visible') lobbyPull(); });
     if (typeof saveField === 'function') { const sf = window.saveField; window.saveField = function (...a) { const out = sf.apply(this, a); setTimeout(() => fenceSync(), 300); return out; }; }
     viewEl.addEventListener('click', async (ev) => {
       if (ev.target.closest('[data-fence-perm]')) { await NP.SiteFence.openSettings(); return; }

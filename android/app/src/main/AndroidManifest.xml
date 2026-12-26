@@ -61,6 +61,12 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_work_info" />
         </receiver>
 
+        <!-- 샬레 로비 앱이 말로 적은 일지를 넘겨주는 곳. 이름과 서명을 확인하고 받음 (LobbyInbox) -->
+        <provider
+            android:name=".LobbyInbox"
+            android:authorities="${applicationId}.lobby"
+            android:exported="true" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -71,6 +77,11 @@
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
     </application>
+
+    <!-- 안드로이드 11부터 다른 앱의 서명을 확인하려면 이름을 적어 둬야 함 -->
+    <queries>
+        <package android:name="com.schale.lobby" />
+    </queries>
 
     <!-- Permissions -->
 
