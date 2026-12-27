@@ -778,6 +778,10 @@ function notiState() { return loadJSON(NOTI_KEY, {}); }
  * 아직 안 본 안내가 있으면 🔔·홈 '확인할 것' 맨 위에 "새 기능이 생겼어요"가 뜨고, 보면 사라짐. 설정에서 언제든 다시 봄.
  */
 const WHATS_NEW = [
+  { v: '1.0.21', date: '2026-12-27', items: [
+    ['🤖', '업무 비서', '위쪽 로봇 단추를 누르고 "이번 주 한 일 정리해 줘", "연차 며칠 남았어?", "강남빌딩 언제 갔어?"처럼 물어보세요. "오늘 카메라 교체했다고 적어 줘"라고 하면 일지에 적어요.'],
+    ['🌸', '샬레 로비와 이어져요', '안드로이드 앱에서만 돼요. 샬레 로비 2.2 이상에 받아 둔 AI로 일지를 짧게 정리하고 자유롭게 묻고 답해요. 로비에서 "업무일지에서 이번 주 한 일 알려 줘"라고 해도 여기서 답해요. 내용은 휴대폰 밖으로 나가지 않아요.'],
+  ] },
   { v: '1.0.20', date: '2026-12-26', items: [
     ['🌸', '샬레 로비에서 말로 일지 쓰기', '안드로이드 앱에서만 돼요. 샬레 로비 앱의 아로나에게 "오늘 강남빌딩 카메라 교체했다고 업무일지에 적어 줘"라고 하면, 업무일지를 열 때 그날 일지 밑에 들어가요.'],
   ] },
@@ -1055,6 +1059,7 @@ const DRAWER_GROUPS = () => {
   const li = leaveInfo();
   return [
     ['바로가기', [
+      ['assist', '🤖', '업무 비서', '일지·근무·연차·현장을 말로 묻고, 말로 적기'],
       ['attend', '⏰', '출퇴근', attendDesc()],
       ['home', '🏠', '홈', '수리·생산 현황'],
       ['sites', '🏗️', '현장', '생산 납품·수리를 현장별로 한곳에'],
@@ -1117,7 +1122,7 @@ drawer.addEventListener('click', (ev) => {
   const g = t.closest('[data-drawer-go]');
   if (g) {
     const v = g.dataset.drawerGo;
-    closeDrawer(() => { if (v === 'trace') openTrace(''); else if (v === 'noti') { renderNoti(); notiSheet.showModal(); } else go(v); });
+    closeDrawer(() => { if (v === 'assist') openAssist(); else if (v === 'trace') openTrace(''); else if (v === 'noti') { renderNoti(); notiSheet.showModal(); } else go(v); });
     return;
   }
   const a = t.closest('[data-drawer-action]');

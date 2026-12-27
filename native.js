@@ -482,10 +482,10 @@ if (IS_APP) {
       if (ev.target.checked) appAutoBackup();
     });
     // 현장 도착 · 위젯
-    const syncAll = () => { fenceSync(); fencePull(); lobbyPull(); widgetPull().then(widgetPush); NP.WorkWidget?.count().then((r) => { widgetCount = r.count; }).catch(() => {}); };
+    const syncAll = () => { fenceSync(); fencePull(); lobbyPull().then(asFromLobby); widgetPull().then(widgetPush); NP.WorkWidget?.count().then((r) => { widgetCount = r.count; }).catch(() => {}); };
     setTimeout(syncAll, 1200);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncAll(); else widgetPush(); });
-    NP.Lobby?.addListener('lobbyAdd', () => { if (document.visibilityState === 'visible') lobbyPull(); });
+    NP.Lobby?.addListener('lobbyAdd', () => { if (document.visibilityState === 'visible') lobbyPull().then(asFromLobby); });
     if (typeof saveField === 'function') { const sf = window.saveField; window.saveField = function (...a) { const out = sf.apply(this, a); setTimeout(() => fenceSync(), 300); return out; }; }
     viewEl.addEventListener('click', async (ev) => {
       if (ev.target.closest('[data-fence-perm]')) { await NP.SiteFence.openSettings(); return; }

@@ -1751,3 +1751,25 @@ body.diary .card.entry .entry-body { font-family: var(--hand); font-size: 1.15re
 .wn-ic { font-size: 1.3rem; line-height: 1.2; }
 .wn-item b { display: block; color: var(--navy); font-size: 0.92rem; }
 .wn-item small { display: block; color: var(--ink); font-size: 0.82rem; line-height: 1.5; margin-top: 2px; }
+
+/* ---------- 업무 비서 ---------- */
+.as-body { display: flex; flex-direction: column; height: min(86dvh, 760px); padding-bottom: calc(12px + env(safe-area-inset-bottom)); overflow: hidden; }
+.as-body .sheet-head h2 small { font-size: 0.72rem; font-weight: 600; color: #1f9d6b; margin-left: 4px; }
+.as-log { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 2px 0 10px; }
+.as-msg { max-width: 88%; padding: 10px 13px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); align-self: flex-start; }
+.as-msg.me { align-self: flex-end; background: #3b8cff; border-color: #3b8cff; color: #fff; }
+.as-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.93rem; line-height: 1.55; }
+.as-tag, .as-note { display: block; color: var(--muted); font-size: 0.74rem; }
+.as-tag { margin-bottom: 4px; } .as-note { margin-top: 6px; }
+.as-wait { color: var(--muted); font-size: 0.85rem; animation: asWait 1.4s ease-in-out infinite; }
+@keyframes asWait { 50% { opacity: 0.45; } }
+.as-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.as-acts .btn { padding: 8px 12px; font-size: 0.83rem; }
+.as-chips { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 10px; }
+.as-chips button { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 8px 12px; font: inherit; font-size: 0.82rem; }
+.as-form { display: flex; gap: 8px; align-items: center; }
+.as-form input { flex: 1; min-width: 0; margin: 0; padding: 11px 14px; border: 1.5px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); font: inherit; font-size: 1rem; }
+.as-form input:focus { outline: none; border-color: #3b8cff; }
+.as-form .btn { flex: none; padding: 11px 14px; }
+.as-mic { flex: none; width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); font-size: 1.05rem; }
+.as-mic.on { background: #ffe3e8; border-color: var(--danger); animation: asWait 1.2s ease-in-out infinite; }

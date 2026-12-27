@@ -67,10 +67,12 @@ public class LobbyInbox extends ContentProvider {
 
     private static boolean day(String s) { return s != null && s.matches("20\\d\\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])"); }
 
-    private boolean fromLobby() {
+    private boolean fromLobby() { return LOBBY.equals(getCallingPackage()) && realLobby(getContext()); }
+
+    /** 휴대폰에 깔린 샬레 로비가 진짜인지 서명으로 확인 */
+    static boolean realLobby(Context c) {
         try {
-            if (!LOBBY.equals(getCallingPackage())) return false;
-            PackageManager pm = getContext().getPackageManager();
+            PackageManager pm = c.getPackageManager();
             Signature[] all;
             if (Build.VERSION.SDK_INT >= 28) {
                 PackageInfo p = pm.getPackageInfo(LOBBY, PackageManager.GET_SIGNING_CERTIFICATES);
@@ -100,6 +102,11 @@ public class LobbyInbox extends ContentProvider {
             if ("ok".equals(result) && p != null) p.emit();
         } else if ("undo".equals(method) && arg != null) {
             result = remove(getContext(), new JSONArray().put(arg)) ? "ok" : "gone";
+        } else if ("ask".equals(method) && arg != null && !arg.trim().isEmpty() && arg.length() <= 300) {
+            // 로비에서 업무일지에 대해 물은 말. 답은 로비로 보내지 않고, 업무일지 화면에서 보여 줌
+            result = prefs(getContext()).edit().putString("ask", arg).putLong("askAt", System.currentTimeMillis()).commit() ? "ok" : "failed";
+            LobbyPlugin p = plugin;
+            if ("ok".equals(result) && p != null) p.emit();
         }
         out.putString("result", result);
         return out;

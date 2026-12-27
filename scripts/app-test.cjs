@@ -316,6 +316,20 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
     check('있던 줄은 두고 새 줄만 덧붙임', v === '- 있던 줄\n- 새 줄', v);
   });
 
+  // 업무 비서: 기록에서 답하기, 로비가 없을 때 안내, 다른 앱이 물으면 거절
+  await step('업무 비서', async () => {
+    const r = await sh("content call --uri content://com.bluetheme.worklog.lobby --method ask --arg fake");
+    const q = await ev(async () => (await Capacitor.Plugins.Lobby.question()).text);
+    check('다른 앱이 넘긴 물음은 거절', String(r).includes('refused') && q === '', [r, q]);
+    const st = await ev(async () => (await Capacitor.Plugins.Lobby.aiStatus()).state);
+    check('로비가 없으면 없다고', st === 'noapp', st);
+    await ev(() => { upsertEntry(todayKey(), { done: '- 비서 시험 줄' }); openAssist(); return asSay('오늘 한 일 정리해 줘'); });
+    await sleep(700); await shot('39-assist');
+    const t = await ev(() => document.getElementById('asLog').innerText);
+    check('비서가 오늘 한 일을 답함', t.includes('비서 시험 줄'), t.slice(-200));
+    await ev(() => { assistSheet.close(); });
+  });
+
   // 뒤로가기: 화면 → 홈 → 종료 확인 → 종료
   await step('뒤로가기', async () => {
     await clean();

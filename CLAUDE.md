@@ -5,7 +5,7 @@
 
 ## 구조
 - 빌드 없는 바닐라 JS PWA. 데이터는 전부 브라우저 localStorage (기기 한 대에만 저장).
-- 스크립트 순서: `native.js` → `app.js` → `attend.js` → `field.js` → `quote.js` → `snap.js` → `export.js` → `ship.js` → `visit.js` → `voice.js` → `import.js` (전역 공유). 첫 `render()`는 app.js 끝에서, 주소 실행(`runLaunchAction`)은 DOMContentLoaded 뒤.
+- 스크립트 순서: `native.js` → `app.js` → `attend.js` → `field.js` → `quote.js` → `snap.js` → `export.js` → `ship.js` → `visit.js` → `voice.js` → `import.js` → `assist.js` (전역 공유). 첫 `render()`는 app.js 끝에서, 주소 실행(`runLaunchAction`)은 DOMContentLoaded 뒤.
   - `app.js`: 상태·저장·홈·수리/생산·일지·캘린더·출퇴근 계산(`isLeave`, `leaveMinutes`, `liveWorked`, `workCap`, `attStatus`)·업무 보고서·자동 출퇴근(`autoClock`)
   - `attend.js`: 출퇴근 달력·날짜 시트·플렉스 자동 출퇴근 안내·중계(ntfy.sh) 가져오기
   - `field.js`: 현장(생산 납품 + 수리를 현장 하나로)
@@ -16,6 +16,7 @@
   - `visit.js`: 현장 도착 인식(GPS). 위치는 `state.field.meta[현장].geo`, 방문은 일지 `entry.visits`. 위치 권한을 이미 허락했을 때만, 앱이 열려 있을 때만 확인
   - `voice.js`: 말로 일지 쓰기(크롬 음성 인식). "내일" 뒤는 내일 할 일로(`splitVoice`)
   - `import.js`: 엑셀(.xlsx)·CSV로 일지 한꺼번에 올리기. 제목 줄·칸을 짐작(`IMP_KEYS`) → 사용자가 확인·고침 → 미리 보기 → 가져오기(`snapBefore`). 날짜별로 합치고, 있던 일지는 덧붙이기/건너뛰기/바꾸기. 현장·거래처는 메모에 📍로. 출퇴근 시각은 빈 날에만. .xls는 못 읽음
+  - `assist.js`: 업무 비서(위쪽 로봇 단추·메뉴). 기간·연차·근무·현장·수리·찾기·적기는 기록에서 바로 계산(`asRule`), 나머지 질문과 글 다듬기만 샬레 로비의 AI에게(`asAskAi`, 필요한 기록만 `asFacts`로 추려 보냄). 적기는 [적기]를 눌러야 들어가고 되돌리기 있음. 출퇴근은 찍지 않음. 대화는 저장하지 않음
   - `native.js`: 안드로이드 앱에서만 동작(`IS_APP`). 파일 저장(다운로드/업무일지, `SaveFilePlugin`)·공유 창·음성 인식·휴대폰 알림(`appNotiPlan`). 웹에서는 아무것도 안 함
 - **파일을 바꾸면 `sw.js`의 `CACHE` 버전을 꼭 올린다** (`worklog-vNN`). 새 JS 파일을 만들면 `sw.js` ASSETS, `index.html`, `scripts/build-www.mjs`(FILES)에도 추가. 새 폴더(예: `fonts/`)는 build-www.mjs DIRS에.
 
@@ -27,10 +28,11 @@
 - main에 올리면 GitHub Actions(`.github/workflows/android.yml`)가 APK를 만들어 Releases `app-latest`에 올림. 실패하면 Releases `app-build-log`에 기록(`build-log.txt`). 이 환경에서는 Actions API가 막혀 있어 Releases로 결과를 확인.
 - 서명 키 `android/app/release.keystore`는 비밀번호로 잠겨 커밋돼 있고, 비밀번호는 깃허브 Secrets `ANDROID_KEY_PASSWORD`에만. **키를 바꾸면 휴대폰에서 덮어 설치가 안 되니 절대 새로 만들지 않는다.**
 - 앱은 크롬과 저장 공간이 따로라 처음엔 백업 파일로 옮겨야 함. 웹(GitHub Pages)도 계속 유지.
-- 앱 자동 시험: 개발 브랜치에 올리면 `.github/workflows/android-test.yml`이 에뮬레이터에 시험용 앱을 깔고 `scripts/app-test.cjs`로 76가지를 눌러 봄. 결과는 Releases `app-test`(summary.txt, screens.zip). 앱 기능을 바꾸면 여기에도 시험을 더한다.
+- 앱 자동 시험: 개발 브랜치에 올리면 `.github/workflows/android-test.yml`이 에뮬레이터에 시험용 앱을 깔고 `scripts/app-test.cjs`로 79가지를 눌러 봄. 결과는 Releases `app-test`(summary.txt, screens.zip). 앱 기능을 바꾸면 여기에도 시험을 더한다.
 - 앱 단계: 1) 포장·파일·공유·휴대폰 알림 ✅ 2) 플렉스 알림 직접 읽기 ✅ (`FlexListener`·`FlexStore`·`FlexBridgePlugin` 자바 → `native.js` `flexPull`. 문구 "근무 기록을 시작"/"근무를 종료" + 앱 이름·패키지에 flex) 3) 꺼져 있을 때 현장 도착 알림 ✅ (`SiteFence` 지오펜스, play-services-location, 위치 '항상 허용' 필요) 4) 홈 화면 위젯 ✅ (`WorkWidget`, 퇴근은 5초 안에 두 번 누름). 자바 쪽은 모두 '휴대폰에 보관 → 앱 열 때 native.js가 가져와 기록' 방식 (웹 저장소는 앱이 켜져 있을 때만 쓸 수 있어서)
 
-- 샬레 로비(따로 만든 앱 `com.schale.lobby`)에서 말로 적은 일지 받기: `LobbyInbox`(ContentProvider, 부르는 앱의 이름과 서명 SHA-256을 확인) → 휴대폰에 보관 → 앱 열 때 `native.js` `lobbyPull`이 그날 일지 밑에 덧붙임(같은 줄은 건너뜀). 출퇴근은 받지 않고, 일지 내용을 밖으로 내보내지 않는다.
+- 샬레 로비(따로 만든 앱 `com.schale.lobby`)에서 말로 적은 일지 받기: `LobbyInbox`(ContentProvider, 부르는 앱의 이름과 서명 SHA-256을 확인) → 휴대폰에 보관 → 앱 열 때 `native.js` `lobbyPull`이 그날 일지 밑에 덧붙임(같은 줄은 건너뜀). 출퇴근은 받지 않는다.
+- 로비의 AI 빌려 쓰기(사용자 결정, 2026-12-27): `LobbyPlugin.aiAsk` → 로비의 `BrainDoor`(ContentProvider, 서로 이름과 서명을 확인). 사용자가 비서에게 물었을 때만, 그 물음에 필요한 기록만 같은 휴대폰의 로비 앱에 건넨다. **그 밖에는 일지 내용을 다른 앱이나 인터넷으로 내보내지 않는다.** 로비에서 업무일지에 대해 물으면 물은 말만 넘어오고(`LobbyInbox` `ask`) 답은 업무일지 화면에서 보여 준다. 앱 서명 키가 바뀌면 로비의 `BrainDoor.CERT`도 고쳐야 한다.
 
 ## 작업 흐름
 - **새 버전을 올릴 때마다 `app.js`의 `WHATS_NEW` 맨 앞에 그 버전(`v`: 다음 APK 번호)과 바뀐 것을 쉬운 말로 더한다.** 안 본 안내는 🔔·홈 '확인할 것' 맨 위에 뜨고(`whatsNewUnseen`), 설정 › 📣 새 기능 안내에서 다시 봄. 기록이 없는 새 사용자에게는 안 띄움.
