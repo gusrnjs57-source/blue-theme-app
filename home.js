@@ -126,6 +126,8 @@ async function openLetter() {
   if (!letterSheet.open) letterSheet.showModal();
   // 닫았던 편지나 비서의 답이 아직 멈추는 중이면 잠깐 기다림
   for (let i = 0; (ltWriting || asBusy) && i < 100; i++) { if (!i) document.getElementById('ltBox').innerHTML = '<div class="as-wait">봉투를 여는 중이에요…</div>'; await new Promise((r) => setTimeout(r, 200)); if (!letterSheet.open) return; }
+  // 홈이나 플렉스로 찍은 퇴근, 홈에서 끝낸 일이 아직 안 들어왔으면 먼저 넣고 씀
+  if (IS_APP) { await flexPull(); await widgetPull(); await lobbyPull(); if (!letterSheet.open) return; }
   const l = state.settings.letter;
   if (l?.k === todayKey() && LETTER_WHO[l.who]) letterDraw(l); else letterWrite();
 }
