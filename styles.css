@@ -1773,3 +1773,12 @@ body.diary .card.entry .entry-body { font-family: var(--hand); font-size: 1.15re
 .as-form .btn { flex: none; padding: 11px 14px; }
 .as-mic { flex: none; width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); font-size: 1.05rem; }
 .as-mic.on { background: #ffe3e8; border-color: var(--danger); animation: asWait 1.2s ease-in-out infinite; }
+
+/* ---------- 하루 끝 편지 ---------- */
+.lt-paper { position: relative; padding: 22px 20px 18px; border-radius: 6px 18px 18px 18px; background: #fffaf0; border: 1px solid #ecdcc0; color: #4b3a2a; box-shadow: 0 6px 18px rgba(90, 60, 20, 0.12); animation: ltOpen 0.45s ease-out; }
+.lt-paper::before { content: '🌸'; position: absolute; top: 14px; right: 16px; font-size: 1.2rem; }
+.lt-paper small { color: #8a6f4f; font-weight: 700; }
+.lt-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 10px 0 14px; font-family: 'Gaegu', cursive; font-size: 1.25rem; line-height: 1.6; }
+.lt-from { text-align: right; font-family: 'Gaegu', cursive; font-weight: 700; font-size: 1.2rem; }
+@keyframes ltOpen { from { transform: translateY(24px) scale(0.96); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .lt-paper { animation: none; } }

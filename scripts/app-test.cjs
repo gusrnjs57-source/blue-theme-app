@@ -374,6 +374,25 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
     await dshot('60-shortcut-log');
     await ev(() => editor.close());
   });
+  // 싯딤의 상자(홈 앱)에 보여 주는 문
+  await step('홈 앱과 연결', async () => {
+    const r = await sh('content call --uri content://com.bluetheme.worklog.home --method day');
+    check('홈 앱이 아니면 거절', r.includes('refused') && !r.includes('missions'), r);
+    await sh(`am start -W -n ${PKG}/.HomeAllowActivity`); await sleep(1500);
+    check('홈 앱이 부르지 않은 연결 창은 안 뜸', !(await resumedTop()).includes('HomeAllow'));
+    await launch();
+    const h = await ev(() => widgetData().home);
+    check('홈에 건넬 것', h.date && Array.isArray(h.missions) && h.next.off && !JSON.stringify(h).includes('에뮬레이터에서 쓴 일지'), h);
+    const st = await ev(async () => Capacitor.Plugins.WorkWidget.homeState());
+    check('홈 앱이 없으면 연결 안 됨', st.app === false && st.on === false, st);
+  });
+  await step('바로가기 · 오늘의 편지', async () => {
+    await sh(`am start -a android.intent.action.VIEW -d "com.bluetheme.worklog://launch?action=letter" ${PKG}`); await sleep(3500);
+    const t = await ev(() => letterSheet.open && document.getElementById('ltBox').textContent);
+    check('오늘의 편지', t && t.includes('선생님께') && t.includes('드림'), t);
+    await dshot('62-letter');
+    await ev(() => letterSheet.close());
+  });
   await step('전체 화면 (상태 표시줄)', async () => { await ev(() => go('home')); await sleep(800); await dshot('61-device-home'); check('전체 화면 (상태 표시줄)', true); });
 
   check('화면 오류 없음', report.console.filter((t) => !/ntfy|ERR_|net::|Failed to load resource|Share canceled/.test(t)).length === 0, report.console.slice(0, 10));

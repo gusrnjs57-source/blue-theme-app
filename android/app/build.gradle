@@ -49,6 +49,8 @@ dependencies {
     implementation project(':capacitor-android')
     implementation "com.google.android.gms:play-services-location:21.3.0" // 현장 도착 알림 (지오펜스)
     testImplementation "junit:junit:$junitVersion"
+    testImplementation "org.robolectric:robolectric:4.16"
+    testImplementation "androidx.test:core:1.7.0"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
 }

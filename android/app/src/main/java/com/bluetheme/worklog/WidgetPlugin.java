@@ -16,14 +16,34 @@ import org.json.JSONObject;
 @CapacitorPlugin(name = "WorkWidget")
 public class WidgetPlugin extends Plugin {
 
+    static volatile WidgetPlugin now;
+
+    @Override
+    public void load() { now = this; }
+
+    @Override
+    protected void handleOnDestroy() { if (now == this) now = null; }
+
+    void emit() { notifyListeners("widgetClock", new JSObject()); }
+
     /** { data: { date, state, main, sub, week, start } } → 위젯 글자 바꾸기 */
     @PluginMethod
     public void update(PluginCall call) {
         JSObject d = call.getObject("data", new JSObject());
         WorkWidget.prefs(getContext()).edit().putString("data", d.toString()).apply();
         WorkWidget.refreshAll(getContext());
+        HomeDoor.changed(getContext());
         call.resolve();
     }
+
+    /** 싯딤의 상자(홈 앱): { app: 깔려 있음, on: 연결됨 } */
+    @PluginMethod
+    public void homeState(PluginCall call) {
+        call.resolve(new JSObject().put("app", !HomeDoor.certOf(getContext()).isEmpty()).put("on", HomeDoor.allowed(getContext())));
+    }
+
+    @PluginMethod
+    public void homeCut(PluginCall call) { HomeDoor.allow(getContext(), false); call.resolve(); }
 
     /** 위젯 버튼으로 찍은 출퇴근 */
     @PluginMethod

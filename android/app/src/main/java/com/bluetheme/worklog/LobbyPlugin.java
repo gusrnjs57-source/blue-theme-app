@@ -79,7 +79,7 @@ public class LobbyPlugin extends Plugin {
             boolean has = getContext().getPackageManager().getLaunchIntentForPackage(LobbyInbox.LOBBY) != null;
             try (ContentProviderClient b = has ? brain() : null) {
                 Bundle r = b == null ? null : b.call("status", null, null);
-                o.put("state", !has ? "noapp" : b == null ? "old" : r == null ? "failed" : r.getString("state", "failed")).put("on", r != null && r.getBoolean("on"));
+                o.put("state", !has ? "noapp" : b == null ? "old" : r == null ? "failed" : r.getString("state", "failed")).put("on", r != null && r.getBoolean("on")).put("who", r == null ? "" : r.getString("who", ""));
             } catch (Exception e) { o.put("state", "failed"); }
             call.resolve(o);
         });

@@ -104,7 +104,7 @@ function appNotiOpt() { return { nolog: true, noEnd: true, wend: true, leave: tr
 let appVersion = '';
 function appNotiCardHTML() {
   if (!IS_APP) return '';
-  return appNotiCardHTMLInner() + fenceCardHTML() + widgetCardHTML() + `<p class="hint app-ver">📱 업무일지 앱 ${escapeHTML(appVersion || '')} · 새 버전은 깃허브 Releases에서 받아요</p>`;
+  return appNotiCardHTMLInner() + fenceCardHTML() + widgetCardHTML() + (typeof homeCardHTML === 'function' ? homeCardHTML() : '') + `<p class="hint app-ver">📱 업무일지 앱 ${escapeHTML(appVersion || '')} · 새 버전은 깃허브 Releases에서 받아요</p>`;
 }
 function appNotiCardHTMLInner() {
   if (!NP.LocalNotifications) return '';
@@ -355,6 +355,8 @@ function widgetData() {
   if (st.extra && st.kind !== 'leave') d.sub = [st.extra, d.sub].filter(Boolean).join(' · ');
   const wk = weekCredit(k);
   d.week = `이번 주 ${fmtShort(wk) || '0h'} / 40h`;
+  d.end = e?.end || '';
+  if (typeof homeData === 'function') d.home = homeData(k); // 싯딤의 상자(홈 앱)에 보여 줄 것
   return d;
 }
 /* ---------- 샬레 로비에서 말로 적은 일지 ----------
@@ -379,10 +381,11 @@ async function lobbyPull() {
     const events = ((await NP.Lobby.pull()).events || []).sort((a, b) => a.t - b.t);
     if (!events.length) return 0;
     const seen = new Set(state.settings.lobbySeen || []), days = new Set();
-    let n = 0;
+    let n = 0, home = 0;
     for (const ev of events) {
       if (seen.has(ev.id)) continue;
       seen.add(ev.id);
+      if (ev.src === 'home') home++;
       for (const [k, part] of [[ev.date, 'done'], [ev.planDate, 'plan']]) {
         const lines = lobbyLines(ev[part]);
         if (!lines.length || !/^\d{4}-\d{2}-\d{2}$/.test(k || '') || toKey(fromKey(k)) !== k) continue;
@@ -395,7 +398,7 @@ async function lobbyPull() {
     await NP.Lobby.ack({ ids: events.map((e) => e.id) });
     if (n) {
       if (!document.querySelector('dialog[open]')) render();
-      toast(`🌸 샬레 로비에서 적은 ${n}줄을 ${days.size === 1 && days.has(todayKey()) ? '오늘' : [...days].map((k) => `${+k.slice(5, 7)}/${+k.slice(8)}`).join(', ')} 일지에 넣었어요`, 3500);
+      toast(`${home === 0 ? '🌸 샬레 로비에서 적은' : home === events.length ? '🏠 홈에서 끝낸' : '🌸 홈과 로비에서 온'} ${n}줄을 ${days.size === 1 && days.has(todayKey()) ? '오늘' : [...days].map((k) => `${+k.slice(5, 7)}/${+k.slice(8)}`).join(', ')} 일지에 넣었어요`, 3500);
     }
     return n;
   } catch (e) { console.warn('lobby pull', e); return -1; } finally { lobbyBusy = false; }
@@ -414,6 +417,9 @@ async function widgetPull() {
   try {
     const events = ((await NP.WorkWidget.pull()).events || []).sort((a, b) => a.t - b.t);
     if (!events.length) return;
+    // 플렉스로 출근하고 홈에서 퇴근을 눌렀을 수 있으니 출근부터 넣음
+    while (flexBusy) await new Promise((r) => setTimeout(r, 40));
+    await flexPull();
     const seen = new Set(state.settings.widgetSeen || []);
     for (const ev of events) {
       if (seen.has(ev.id)) continue;
@@ -448,7 +454,7 @@ if (IS_APP) {
     const runShortcut = (url) => {
       try {
         const act = new URL(url).searchParams.get('action');
-        if (['clock-in', 'clock-out', 'write-today', 'new-repair'].includes(act)) runLaunchAction(new URLSearchParams({ action: act }));
+        if (['clock-in', 'clock-out', 'write-today', 'new-repair', 'letter'].includes(act)) runLaunchAction(new URLSearchParams({ action: act }));
       } catch { /* 잘못된 주소 */ }
     };
     NP.App?.getLaunchUrl?.().then((r) => { if (r?.url) setTimeout(() => runShortcut(r.url), 300); }).catch(() => {});
@@ -484,6 +490,9 @@ if (IS_APP) {
     // 현장 도착 · 위젯
     const syncAll = () => { fenceSync(); fencePull(); lobbyPull().then(asFromLobby); widgetPull().then(widgetPush); NP.WorkWidget?.count().then((r) => { widgetCount = r.count; }).catch(() => {}); };
     setTimeout(syncAll, 1200);
+    homeRefresh();
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') homeRefresh(); });
+    NP.WorkWidget?.addListener?.('widgetClock', () => { if (document.visibilityState === 'visible') widgetPull(); });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncAll(); else widgetPush(); });
     NP.Lobby?.addListener('lobbyAdd', () => { if (document.visibilityState === 'visible') lobbyPull().then(asFromLobby); });
     if (typeof saveField === 'function') { const sf = window.saveField; window.saveField = function (...a) { const out = sf.apply(this, a); setTimeout(() => fenceSync(), 300); return out; }; }

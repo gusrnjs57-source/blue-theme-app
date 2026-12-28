@@ -67,6 +67,17 @@
             android:authorities="${applicationId}.lobby"
             android:exported="true" />
 
+        <!-- 싯딤의 상자(홈 앱)에 오늘 근무와 할 일을 보여 주는 곳. 사용자가 연결을 누른 앱만 받음 (HomeDoor) -->
+        <provider
+            android:name=".HomeDoor"
+            android:authorities="${applicationId}.home"
+            android:exported="true" />
+        <activity
+            android:name=".HomeAllowActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.NoActionBar" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -81,6 +92,7 @@
     <!-- 안드로이드 11부터 다른 앱의 서명을 확인하려면 이름을 적어 둬야 함 -->
     <queries>
         <package android:name="com.schale.lobby" />
+        <package android:name="com.schale.mobile" />
     </queries>
 
     <!-- Permissions -->

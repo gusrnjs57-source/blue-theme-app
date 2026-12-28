@@ -97,14 +97,7 @@ public class WorkWidget extends AppWidgetProvider {
         String t = hm(now);
         try {
             if ("none".equals(st) || "leave".equals(st)) {
-                add(c, "clock-in", now);
-                JSONObject nd = new JSONObject();
-                nd.put("date", today());
-                nd.put("state", "working");
-                nd.put("main", t + " 출근 · 근무 중");
-                nd.put("sub", "앱을 열면 출퇴근에 들어가요");
-                nd.put("week", d.optString("week", ""));
-                prefs(c).edit().putString("data", nd.toString()).apply();
+                punch(c, d, "clock-in", now);
                 Toast.makeText(c, "⏰ " + t + " 출근 기록", Toast.LENGTH_SHORT).show();
             } else if ("working".equals(st)) {
                 if (prefs(c).getLong("confirmUntil", 0) < now) {
@@ -112,16 +105,54 @@ public class WorkWidget extends AppWidgetProvider {
                     Toast.makeText(c, "퇴근하려면 5초 안에 한 번 더 눌러 주세요", Toast.LENGTH_SHORT).show();
                 } else {
                     prefs(c).edit().putLong("confirmUntil", 0).apply();
-                    add(c, "clock-out", now);
-                    d.put("state", "done");
-                    d.put("main", (d.optString("start", "").isEmpty() ? "" : d.optString("start") + " ~ ") + t + " 퇴근");
-                    d.put("sub", "수고했어요! 앱을 열면 출퇴근에 들어가요");
-                    prefs(c).edit().putString("data", d.toString()).apply();
+                    punch(c, d, "clock-out", now);
                     Toast.makeText(c, "👏 " + t + " 퇴근 기록 · 수고했어요", Toast.LENGTH_SHORT).show();
                 }
             }
         } catch (Exception ignored) {}
         refreshAll(c);
+    }
+
+    /** 출퇴근을 보관하고, 앱을 열기 전까지 보여 줄 글자를 바꿈 */
+    private static void punch(Context c, JSONObject d, String act, long now) throws Exception {
+        String t = hm(now);
+        add(c, act, now);
+        if ("clock-in".equals(act)) {
+            JSONObject nd = new JSONObject();
+            nd.put("date", today());
+            nd.put("state", "working");
+            nd.put("start", t);
+            nd.put("main", t + " 출근 · 근무 중");
+            nd.put("sub", "앱을 열면 출퇴근에 들어가요");
+            nd.put("week", d.optString("week", ""));
+            nd.put("home", d.opt("home"));
+            d = nd;
+        } else {
+            d.put("state", "done");
+            d.put("end", t);
+            d.put("main", (d.optString("start", "").isEmpty() ? "" : d.optString("start") + " ~ ") + t + " 퇴근");
+            d.put("sub", "수고했어요! 앱을 열면 출퇴근에 들어가요");
+        }
+        prefs(c).edit().putString("data", d.toString()).commit();
+        HomeDoor.changed(c);
+        WidgetPlugin p = WidgetPlugin.now;
+        if (p != null) p.emit();
+    }
+
+    /** 홈 앱의 버튼으로 찍기(HomeDoor). 지금 상태와 맞지 않으면 아무것도 하지 않음 */
+    static synchronized String clock(Context c, String act) {
+        JSONObject d = data(c);
+        String st = HomeDoor.day(c).optString("state"); // 아직 들어가지 않은 플렉스 출퇴근까지 본 상태
+        boolean in = "clock-in".equals(act) && ("none".equals(st) || "leave".equals(st)), out = "clock-out".equals(act) && "working".equals(st);
+        if (!in && !out) return "no";
+        try {
+            if (out && !today().equals(d.optString("date"))) { // 플렉스로 출근한 뒤 업무일지를 한 번도 안 연 날
+                d = new JSONObject().put("date", today()).put("week", d.optString("week", "")).put("home", d.opt("home")).put("start", HomeDoor.day(c).optString("start"));
+            }
+            punch(c, d, act, System.currentTimeMillis());
+        } catch (Exception e) { return "failed"; }
+        refreshAll(c);
+        return "ok";
     }
 
     static synchronized void add(Context c, String act, long t) {

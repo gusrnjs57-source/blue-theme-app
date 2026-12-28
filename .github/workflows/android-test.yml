@@ -4,7 +4,7 @@ name: 앱 자동 시험 (에뮬레이터)
 
 on:
   push:
-    branches: [claude/sweet-edison-y2wzts]
+    branches: ['claude/**']
     paths-ignore: ['**.md']
   workflow_dispatch:
 
@@ -40,7 +40,7 @@ jobs:
           npm install --no-save --no-audit --no-fund playwright-core@1.66
           npm run build:www
           npx cap sync android
-          cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+          cd android && chmod +x gradlew && ./gradlew testDebugUnitTest assembleDebug --no-daemon
 
       - name: KVM 켜기
         run: |

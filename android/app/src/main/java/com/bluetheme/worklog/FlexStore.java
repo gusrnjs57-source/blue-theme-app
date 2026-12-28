@@ -73,6 +73,7 @@ public final class FlexStore {
 
         if (isFlex && !other) {
             notifyDone(c, act, t);
+            HomeDoor.changed(c);
             FlexBridgePlugin pl = plugin;
             if (pl != null) pl.emit(ev);
         }
