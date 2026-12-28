@@ -355,7 +355,7 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
     await sh(`am force-stop ${PKG}`); await sleep(1500); // 같은 프로세스가 남아 있으면 닫힌 화면을 잡아서
     await launch();
     const r = await ev(() => [state.sites.length, state.entries[todayKey()]?.done, state.entries[todayKey()]?.end]);
-    check('다시 켜도 기록 남음', r[0] === 3 && r[1] === '- 에뮬레이터에서 쓴 일지' && !!r[2], r);
+    check('다시 켜도 기록 남음', r[0] === 3 && r[1] === '- 비서 시험 줄' && !!r[2], r);
     await shot('50-relaunch');
   });
 
@@ -382,7 +382,7 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
     check('홈 앱이 부르지 않은 연결 창은 안 뜸', !(await resumedTop()).includes('HomeAllow'));
     await launch();
     const h = await ev(() => widgetData().home);
-    check('홈에 건넬 것', h.date && Array.isArray(h.missions) && h.next.off && !JSON.stringify(h).includes('에뮬레이터에서 쓴 일지'), h);
+    check('홈에 건넬 것', h.date && Array.isArray(h.missions) && h.next.off && !JSON.stringify(h).includes('비서 시험 줄'), h);
     const st = await ev(async () => Capacitor.Plugins.WorkWidget.homeState());
     check('홈 앱이 없으면 연결 안 됨', st.app === false && st.on === false, st);
   });
