@@ -32,6 +32,8 @@ android {
             keyPassword System.getenv("ANDROID_KEY_PASSWORD") ?: ""
         }
     }
+    // 시험에서 위젯 화면을 그려 봄 (CoverWorkTest)
+    testOptions { unitTests { includeAndroidResources = true } }
     buildTypes {
         release {
             minifyEnabled false

@@ -356,6 +356,7 @@ function widgetData() {
   const wk = weekCredit(k);
   d.week = `이번 주 ${fmtShort(wk) || '0h'} / 40h`;
   d.end = e?.end || '';
+  d.coverTodo = !!state.settings.coverTodo; // 커버 화면 위젯에 할 일 제목도 보일지
   if (typeof homeData === 'function') d.home = homeData(k); // 싯딤의 상자(홈 앱)에 보여 줄 것
   return d;
 }
@@ -442,6 +443,13 @@ function widgetCardHTML() {
     <p class="hint" style="margin:0 0 8px">홈 화면에 오늘 출퇴근 시간과 이번 주 근무를 보여 주고, <b>출근·퇴근 버튼</b>으로 앱을 안 열고 바로 찍어요. 퇴근은 실수로 눌리지 않게 <b>두 번</b> 눌러요.</p>
     <button type="button" class="btn btn-primary btn-block" data-widget-pin>🧩 홈 화면에 위젯 추가</button>
     <p class="hint">안 되면 홈 화면 빈 곳을 길게 누름 › <b>위젯</b> › <b>업무일지</b>를 끌어다 놓아요.</p>
+  </section>
+  <section class="card" id="coverCard">
+    <h3>📱 커버 화면 위젯 <small class="muted">갤럭시 Z 플립</small></h3>
+    <p class="hint" style="margin:0 0 8px">휴대폰을 접은 채로 근무 시간과 남은 할 일을 보고, 출근·퇴근을 눌러요. 잠금이 풀려 있을 때만 찍히고 퇴근은 <b>두 번</b> 눌러요.</p>
+    <p class="hint">휴대폰 설정 › <b>커버 화면</b> › <b>위젯</b>에서 <b>업무일지 오늘</b>을 켜 주세요.</p>
+    <label class="check-row switch-row" style="margin-top:10px"><input type="checkbox" data-cover-todo ${state.settings.coverTodo ? 'checked' : ''} /> <span>커버에 할 일 제목도 보이기</span></label>
+    <p class="hint">켜면 휴대폰이 잠겨 있어도 다른 사람이 할 일 제목을 볼 수 있어요.</p>
   </section>`;
 }
 
@@ -482,6 +490,11 @@ if (IS_APP) {
     setTimeout(() => appAutoBackup(), 6000);
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(() => appAutoBackup(), 3000); });
     viewEl.addEventListener('change', (ev) => {
+      if (ev.target.matches('[data-cover-todo]')) {
+        state.settings.coverTodo = ev.target.checked; saveSettings(); widgetPush();
+        toast(ev.target.checked ? '커버 화면에 할 일 제목이 보여요' : '커버 화면에는 할 일 개수만 보여요');
+        return;
+      }
       if (!ev.target.matches('[data-auto-backup]')) return;
       state.settings.autoBackup = ev.target.checked; saveSettings();
       toast(ev.target.checked ? '💾 일주일마다 백업 파일을 자동으로 저장해요' : '자동 백업 파일 저장을 껐어요');

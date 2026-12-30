@@ -61,6 +61,15 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_work_info" />
         </receiver>
 
+        <!-- 갤럭시 Z 플립 커버 화면 위젯 -->
+        <receiver android:name=".CoverWork" android:label="@string/cover_label" android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/cover_work_info" />
+            <meta-data android:name="com.samsung.android.appwidget.provider" android:resource="@xml/cover_work_samsung" />
+        </receiver>
+
         <!-- 샬레 로비 앱이 말로 적은 일지를 넘겨주는 곳. 이름과 서명을 확인하고 받음 (LobbyInbox) -->
         <provider
             android:name=".LobbyInbox"

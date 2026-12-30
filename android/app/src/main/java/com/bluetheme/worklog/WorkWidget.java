@@ -53,6 +53,7 @@ public class WorkWidget extends AppWidgetProvider {
     }
 
     static void refreshAll(Context c) {
+        CoverWork.refresh(c);
         AppWidgetManager mgr = AppWidgetManager.getInstance(c);
         int[] ids = mgr.getAppWidgetIds(new ComponentName(c, WorkWidget.class));
         if (ids == null || ids.length == 0) return;

@@ -30,7 +30,7 @@ public class WidgetPlugin extends Plugin {
     @PluginMethod
     public void update(PluginCall call) {
         JSObject d = call.getObject("data", new JSObject());
-        WorkWidget.prefs(getContext()).edit().putString("data", d.toString()).apply();
+        WorkWidget.prefs(getContext()).edit().putString("data", d.toString()).putBoolean("coverTodo", d.optBoolean("coverTodo")).apply();
         WorkWidget.refreshAll(getContext());
         HomeDoor.changed(getContext());
         call.resolve();

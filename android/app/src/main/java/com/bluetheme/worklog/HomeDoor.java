@@ -66,6 +66,7 @@ public class HomeDoor extends ContentProvider {
 
     /** 홈에 '바뀌었어요'라고만 알림. 내용은 홈이 다시 물어볼 때 확인하고 건넴 */
     static void changed(Context c) {
+        try { CoverWork.refresh(c); } catch (Exception ignored) {} // 커버 화면 위젯도 같은 내용을 보여 줌
         try { c.getContentResolver().notifyChange(Uri.parse("content://" + c.getPackageName() + ".home/day"), null); } catch (Exception ignored) {}
     }
 

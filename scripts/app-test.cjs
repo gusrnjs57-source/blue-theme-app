@@ -304,6 +304,13 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
   await step('위젯', async () => {
     const r = await ev(async () => { await widgetPush(); return Capacitor.Plugins.WorkWidget.count(); });
     check('위젯 글자 보내기', true, r);
+    const w = await sh('dumpsys appwidget');
+    check('커버 화면 위젯 등록', w.includes('CoverWork'), w.length);
+    await ev(() => go('settings')); await sleep(600);
+    const on = await ev(async () => { const b = document.querySelector('[data-cover-todo]'), before = b.checked; b.click(); const a = widgetData().coverTodo; b.scrollIntoView({ block: 'center' }); await new Promise((r) => setTimeout(r, 400)); return [before, a, state.settings.coverTodo]; });
+    await shot('63-cover-setting');
+    await ev(() => document.querySelector('[data-cover-todo]').click());
+    check('커버에 할 일 제목 켜고 끄기', on[0] === false && on[1] === true && on[2] === true && !(await ev(() => state.settings.coverTodo)), on);
   });
 
   // 샬레 로비가 보낸 일지: 다른 앱(여기서는 adb)이 넣으려 하면 거절, 받은 줄은 덧붙이기

@@ -6,6 +6,8 @@
     <string name="custom_url_scheme">com.bluetheme.worklog</string>
     <string name="widget_desc">오늘 출퇴근 · 출근/퇴근 버튼</string>
     <string name="widget_label">업무일지 출퇴근</string>
+    <string name="cover_label">업무일지 오늘</string>
+    <string name="cover_desc">커버 화면에서 오늘 근무와 할 일 보기</string>
     <string name="sc_clock_in">출근</string>
     <string name="sc_clock_in_long">지금 시각으로 출근 기록</string>
     <string name="sc_clock_out">퇴근</string>
