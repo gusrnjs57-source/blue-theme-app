@@ -5,18 +5,25 @@ import static org.junit.Assert.*;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.os.Bundle;
+import android.speech.SpeechRecognizer;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import androidx.test.core.app.ApplicationProvider;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 
@@ -46,7 +53,7 @@ public class CoverWorkTest {
         File f = new File("build/cover/" + name + ".png"); f.getParentFile().mkdirs();
         try (FileOutputStream o = new FileOutputStream(f)) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
         // 아래가 잘리지 않아야 함
-        View card = (View) v.findViewById(R.id.c_left).getParent();
+        View card = v.findViewById(R.id.c_say);
         assertTrue(name, card.getBottom() <= v.getHeight() - v.getPaddingBottom() && ((View) v.findViewById(R.id.c_date).getParent()).getTop() >= v.getPaddingTop());
         return v;
     }
@@ -55,9 +62,9 @@ public class CoverWorkTest {
     @Test public void titlesOnlyWhenTurnedOn() throws Exception {
         keep("working", "00:00", "", "🏁 09:00에 퇴근하면 8시간", false); View v = draw("working");
         assertEquals("근무 중", text(v, R.id.c_state)); assertEquals("퇴근", text(v, R.id.c_btn)); assertEquals("남은 할 일 3개", text(v, R.id.c_left)); assertNotNull(text(v, R.id.c_time));
-        assertTrue(text(v, R.id.c_sub).startsWith("00:00 출근\n🏁")); assertNull(text(v, R.id.c_todo1));
+        assertTrue(text(v, R.id.c_sub).startsWith("00:00 출근 · 🏁")); assertNull(text(v, R.id.c_todo1));
         keep("working", "00:00", "", "🏁 09:00에 퇴근하면 8시간", true); v = draw("titles");
-        assertTrue(text(v, R.id.c_todo1).endsWith("카메라 교체")); assertTrue(text(v, R.id.c_todo3).endsWith("자재 정리"));
+        assertTrue(text(v, R.id.c_todo1).endsWith("카메라 교체")); assertTrue(text(v, R.id.c_todo2).contains("아주 길어서"));
     }
 
     @Test public void otherDays() throws Exception {
@@ -66,6 +73,36 @@ public class CoverWorkTest {
         keep("leave", "", "", "", false); assertEquals("휴가", text(draw("leave"), R.id.c_state));
         keep("endOnly", "", "18:00", "", false); assertNull(text(draw("endOnly"), R.id.c_btn));
         WorkWidget.prefs(c).edit().clear().commit(); assertEquals("오늘 할 일 없음", text(draw("empty"), R.id.c_left)); // 한 번도 안 열었어도
+    }
+
+    static Bundle heard(String s) { Bundle b = new Bundle(); b.putStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION, new ArrayList<>(Arrays.asList(s))); return b; }
+
+    void draw(CoverSayActivity a, String name) throws Exception {
+        View v = ((ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0);
+        float p = c.getResources().getDisplayMetrics().density;
+        v.measure(View.MeasureSpec.makeMeasureSpec((int) (390 * p), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec((int) (340 * p), View.MeasureSpec.EXACTLY));
+        v.layout(0, 0, v.getMeasuredWidth(), v.getMeasuredHeight());
+        Bitmap b = Bitmap.createBitmap(v.getWidth(), v.getHeight(), Bitmap.Config.ARGB_8888); v.draw(new Canvas(b));
+        try (FileOutputStream o = new FileOutputStream("build/cover/" + name + ".png")) { b.compress(Bitmap.CompressFormat.PNG, 100, o); }
+    }
+
+    @Test public void sayAndSave() throws Exception {
+        new File("build/cover").mkdirs();
+        try (ActivityController<CoverSayActivity> k = Robolectric.buildActivity(CoverSayActivity.class).setup()) {
+            CoverSayActivity a = k.get(); draw(a, "say_empty"); assertFalse(a.save.isEnabled());
+            a.onRequestPermissionsResult(1, new String[0], new int[] { -1 }); assertTrue(a.note.getText().toString().contains("마이크"));
+            a.onPartialResults(heard("카메라 교")); assertTrue(a.words.getText().toString().contains("카메라 교"));
+            a.onResults(heard("카메라 교체했고 내일 서버 점검")); a.onResults(heard("잘못 말한 것")); a.undo.performClick();
+            a.onPartialResults(heard("자재 정리")); a.onError(SpeechRecognizer.ERROR_NO_MATCH); // 끊겨도 들은 데까지 남음
+            assertEquals(Arrays.asList("카메라 교체했고 내일 서버 점검", "자재 정리"), a.lines); draw(a, "say_text");
+            a.close.performClick(); assertFalse(a.isFinishing()); assertEquals(0, LobbyInbox.queue(c).length()); // 저장 전에는 한 번 더 물어봄
+        }
+        try (ActivityController<CoverSayActivity> k = Robolectric.buildActivity(CoverSayActivity.class).setup()) {
+            CoverSayActivity a = k.get(); assertEquals(2, a.lines.size()); // 닫았다 열어도 적던 글이 남음
+            a.save.performClick(); JSONArray q = LobbyInbox.queue(c); assertEquals(1, q.length()); JSONObject ev = q.getJSONObject(0);
+            assertEquals("cover", ev.getString("src")); assertEquals(WorkWidget.today(), ev.getString("date")); assertEquals("카메라 교체했고 내일 서버 점검\n자재 정리", ev.getString("done"));
+            assertFalse(a.save.isEnabled()); draw(a, "say_saved"); assertTrue(a.lines.isEmpty());
+        }
     }
 
     @Test public void pressing() throws Exception {

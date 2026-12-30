@@ -382,11 +382,16 @@ async function lobbyPull() {
     const events = ((await NP.Lobby.pull()).events || []).sort((a, b) => a.t - b.t);
     if (!events.length) return 0;
     const seen = new Set(state.settings.lobbySeen || []), days = new Set();
-    let n = 0, home = 0;
+    let n = 0, home = 0, cover = 0;
     for (const ev of events) {
       if (seen.has(ev.id)) continue;
       seen.add(ev.id);
       if (ev.src === 'home') home++;
+      if (ev.src === 'cover') { // 커버에서 말한 것. '내일' 뒤는 내일 할 일로
+        cover++;
+        const v = String(ev.done || '').split('\n').map(splitVoice);
+        ev.done = v.flatMap((x) => x.done).join('\n'); ev.plan = v.flatMap((x) => x.plan).join('\n');
+      }
       for (const [k, part] of [[ev.date, 'done'], [ev.planDate, 'plan']]) {
         const lines = lobbyLines(ev[part]);
         if (!lines.length || !/^\d{4}-\d{2}-\d{2}$/.test(k || '') || toKey(fromKey(k)) !== k) continue;
@@ -399,7 +404,7 @@ async function lobbyPull() {
     await NP.Lobby.ack({ ids: events.map((e) => e.id) });
     if (n) {
       if (!document.querySelector('dialog[open]')) render();
-      toast(`${home === 0 ? '🌸 샬레 로비에서 적은' : home === events.length ? '🏠 홈에서 끝낸' : '🌸 홈과 로비에서 온'} ${n}줄을 ${days.size === 1 && days.has(todayKey()) ? '오늘' : [...days].map((k) => `${+k.slice(5, 7)}/${+k.slice(8)}`).join(', ')} 일지에 넣었어요`, 3500);
+      toast(`${cover === events.length ? '🎤 커버에서 말한' : cover ? '밖에서 적은' : home === 0 ? '🌸 샬레 로비에서 적은' : home === events.length ? '🏠 홈에서 끝낸' : '🌸 홈과 로비에서 온'} ${n}줄을 ${days.size === 1 && days.has(todayKey()) ? '오늘' : [...days].map((k) => `${+k.slice(5, 7)}/${+k.slice(8)}`).join(', ')} 일지에 넣었어요`, 3500);
     }
     return n;
   } catch (e) { console.warn('lobby pull', e); return -1; } finally { lobbyBusy = false; }
@@ -446,7 +451,7 @@ function widgetCardHTML() {
   </section>
   <section class="card" id="coverCard">
     <h3>📱 커버 화면 위젯 <small class="muted">갤럭시 Z 플립</small></h3>
-    <p class="hint" style="margin:0 0 8px">휴대폰을 접은 채로 근무 시간과 남은 할 일을 보고, 출근·퇴근을 눌러요. 잠금이 풀려 있을 때만 찍히고 퇴근은 <b>두 번</b> 눌러요.</p>
+    <p class="hint" style="margin:0 0 8px">휴대폰을 접은 채로 근무 시간과 남은 할 일을 보고, 출근·퇴근을 눌러요. <b>🎤 말로 일지 쓰기</b>를 누르면 말한 글을 보고 저장할 수 있어요. 잠금이 풀려 있을 때만 찍히고 퇴근은 <b>두 번</b> 눌러요.</p>
     <p class="hint">휴대폰 설정 › <b>커버 화면</b> › <b>위젯</b>에서 <b>업무일지 오늘</b>을 켜 주세요.</p>
     <label class="check-row switch-row" style="margin-top:10px"><input type="checkbox" data-cover-todo ${state.settings.coverTodo ? 'checked' : ''} /> <span>커버에 할 일 제목도 보이기</span></label>
     <p class="hint">켜면 휴대폰이 잠겨 있어도 다른 사람이 할 일 제목을 볼 수 있어요.</p>

@@ -8,6 +8,7 @@ import android.appwidget.AppWidgetProvider;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -19,7 +20,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /**
- * 갤럭시 Z 플립 커버 화면의 위젯: 오늘 근무와 할 일 + 출근/퇴근 버튼.
+ * 갤럭시 Z 플립 커버 화면의 위젯: 오늘 근무와 할 일 + 출근/퇴근, 말로 일지 쓰기(CoverSayActivity) 버튼.
  * - 커버는 잠긴 채로도 보이므로 할 일은 몇 개인지만. 제목은 설정에서 켠 사람만 (coverTodo)
  * - 출퇴근은 잠금이 풀렸을 때만. 퇴근은 5초 안에 두 번
  */
@@ -27,7 +28,7 @@ public class CoverWork extends AppWidgetProvider {
     static final String ACTION = "com.bluetheme.worklog.COVER_CLOCK";
     /** 삼성이 정한 커버 화면 번호 */
     private static final int COVER = 1;
-    private static final int[] TODO = { R.id.c_todo1, R.id.c_todo2, R.id.c_todo3 };
+    private static final int[] TODO = { R.id.c_todo1, R.id.c_todo2 };
     /** 잠깐 보여 줄 말 */
     static volatile String note = "";
     private static volatile long asked = -9999;
@@ -44,7 +45,7 @@ public class CoverWork extends AppWidgetProvider {
             v.state = "근무 중"; v.btn = "퇴근"; v.act = "clock-out";
             v.sub = start + " 출근";
             // 몇 시에 퇴근하면 되는지는 업무일지가 계산해 둔 것을 씀
-            if (fresh && start.equals(d.optString("start")) && d.optString("sub").contains("🏁")) v.sub += "\n" + d.optString("sub");
+            if (fresh && start.equals(d.optString("start")) && d.optString("sub").contains("🏁")) v.sub += " · " + d.optString("sub");
             try { v.since = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.KOREA).parse(WorkWidget.today() + " " + start).getTime(); } catch (Exception ignored) {}
         } else if ("done".equals(st)) { v.state = "퇴근했어요"; v.sub = start + " ~ " + end; }
         else if ("endOnly".equals(st)) { v.state = "퇴근했어요"; v.sub = "출근 시간이 없어요"; }
@@ -85,7 +86,8 @@ public class CoverWork extends AppWidgetProvider {
         v.setViewVisibility(R.id.c_sub, note.isEmpty() && k.sub.isEmpty() ? View.GONE : View.VISIBLE);
         v.setTextViewText(R.id.c_left, k.todo);
         v.setTextViewText(R.id.c_week, k.week);
-        v.setViewVisibility(R.id.c_week, k.week.isEmpty() ? View.GONE : View.VISIBLE);
+        // 할 일 제목을 보일 때는 자리가 모자라 뺌
+        v.setViewVisibility(R.id.c_week, k.week.isEmpty() || k.titles.length > 0 ? View.GONE : View.VISIBLE);
         for (int i = 0; i < TODO.length; i++) {
             v.setViewVisibility(TODO[i], i < k.titles.length ? View.VISIBLE : View.GONE);
             v.setTextViewText(TODO[i], i < k.titles.length ? "○  " + k.titles[i] : "");
@@ -94,9 +96,10 @@ public class CoverWork extends AppWidgetProvider {
         v.setTextViewText(R.id.c_btn, k.btn);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
         v.setOnClickPendingIntent(R.id.c_btn, PendingIntent.getBroadcast(c, 9201, new Intent(c, CoverWork.class).setAction(ACTION).putExtra("act", k.act), flags));
-        // 접은 채로 커버에서 바로 열리게
+        Bundle here = ActivityOptions.makeBasic().setLaunchDisplayId(COVER).toBundle(); // 접은 채로 커버에서 바로 열리게
+        v.setOnClickPendingIntent(R.id.c_say, PendingIntent.getActivity(c, 9203, new Intent(c, CoverSayActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK), flags, here));
         Intent open = new Intent(c, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        v.setOnClickPendingIntent(R.id.c_root, PendingIntent.getActivity(c, 9202, open, flags, ActivityOptions.makeBasic().setLaunchDisplayId(COVER).toBundle()));
+        v.setOnClickPendingIntent(R.id.c_root, PendingIntent.getActivity(c, 9202, open, flags, here));
         return v;
     }
 

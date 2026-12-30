@@ -7,7 +7,10 @@
     android:background="@drawable/cover_work_bg"
     android:gravity="center_vertical"
     android:orientation="vertical"
-    android:padding="20dp">
+    android:paddingLeft="20dp"
+    android:paddingTop="14dp"
+    android:paddingRight="20dp"
+    android:paddingBottom="14dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -82,14 +85,14 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:ellipsize="end"
-        android:maxLines="2"
+        android:maxLines="1"
         android:textColor="#E6FFFFFF"
         android:textSize="14sp" android:layout_marginTop="6dp" android:visibility="gone" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="12dp"
         android:background="@drawable/cover_work_card"
         android:orientation="vertical"
         android:paddingLeft="16dp"
@@ -124,14 +127,6 @@
         android:textColor="#FFFFFFFF"
         android:textSize="14sp" android:layout_marginTop="4dp" android:visibility="gone" />
 
-        <TextView
-        android:id="@+id/c_todo3"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:maxLines="1"
-        android:textColor="#FFFFFFFF"
-        android:textSize="14sp" android:layout_marginTop="4dp" android:visibility="gone" />
 
         <TextView
         android:id="@+id/c_week"
@@ -142,4 +137,16 @@
         android:textColor="#E6FFFFFF"
         android:textSize="13sp" android:layout_marginTop="4dp" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/c_say"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_marginTop="10dp"
+        android:background="@drawable/cover_work_card"
+        android:gravity="center"
+        android:text="@string/cover_say"
+        android:textColor="#FFFFFFFF"
+        android:textSize="16sp"
+        android:textStyle="bold" />
 </LinearLayout>

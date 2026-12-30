@@ -317,6 +317,15 @@ setTimeout(() => { finish({ fatal: '전체 시간(20분) 초과' }); process.exi
   await step('샬레 로비 일지', async () => {
     const r = await sh('content call --uri content://com.bluetheme.worklog.lobby --method add --extra id:s:aaaaaa1 --extra date:s:2026-12-26 --extra planDate:s:2026-12-26 --extra done:s:fake');
     check('다른 앱이 보낸 일지는 거절', String(r).includes('refused'), r);
+    const c = await ev(async () => {
+      const L = Capacitor.Plugins.Lobby, k = '2026-11-03', p0 = L.pull, a0 = L.ack;
+      const box = NP.Lobby; NP.Lobby = { pull: async () => ({ events: [{ id: 'ctest01', t: 1, src: 'cover', date: k, planDate: k, done: '카메라 교체했고 내일 서버 점검', plan: '' }] }), ack: async () => {} };
+      const made = await lobbyPull(); NP.Lobby = box; const e = { ...state.entries[k] }; deleteEntry(k); return [made, e.done, e.plan];
+    });
+    check('커버에서 말한 일지를 나눠 넣음', c[0] === 2 && c[1].includes('카메라 교체했음') && c[2].includes('서버 점검'), c);
+    const open = await sh(`am start -W -n ${PKG}/.CoverSayActivity`);
+    check('커버 일지 화면은 밖에서 열 수 없음', /Permission Denial|SecurityException|not exported/i.test(open) || !(await resumedTop()).includes('CoverSay'), open);
+    await launch();
     const n = await ev(async () => (await Capacitor.Plugins.Lobby.pull()).events.length);
     check('거절한 것은 보관하지 않음', n === 0, n);
     const v = await ev(() => { const k = '2026-11-02'; upsertEntry(k, { done: '- 있던 줄' }); lobbyPut(k, 'done', ['있던 줄', '새 줄']); const d = state.entries[k].done; deleteEntry(k); return d; });

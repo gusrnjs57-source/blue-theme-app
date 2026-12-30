@@ -61,6 +61,18 @@
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_work_info" />
         </receiver>
 
+        <!-- 커버 화면에서 말로 일지 쓰기 -->
+        <activity
+            android:name=".CoverSayActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/cover_say"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:taskAffinity="com.bluetheme.worklog.cover"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+
         <!-- 갤럭시 Z 플립 커버 화면 위젯 -->
         <receiver android:name=".CoverWork" android:label="@string/cover_label" android:exported="false">
             <intent-filter>
