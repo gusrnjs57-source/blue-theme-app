@@ -61,10 +61,10 @@ val Accent = Color(0xFF6FA8FF)
 @Composable
 fun AppTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     val scheme = if (dark) darkColorScheme(
-        primary = Accent, onPrimary = Color(0xFF06224F), secondaryContainer = Color(0xFF26364F), onSecondaryContainer = Color(0xFFD6E5FF),
+        primary = Accent, onPrimary = Color(0xFF06224F), primaryContainer = Color(0xFF1F4FA8), onPrimaryContainer = Color(0xFFE3EDFF), secondaryContainer = Color(0xFF26364F), onSecondaryContainer = Color(0xFFD6E5FF),
         background = Color(0xFF0E1116), surface = Color(0xFF0E1116), onSurface = Color(0xFFE8EBF0), onSurfaceVariant = Color(0xFF9BA5B4),
     ) else lightColorScheme(
-        primary = Color(0xFF2B62D9), secondaryContainer = Color(0xFFDDE8FF), onSecondaryContainer = Color(0xFF12336F),
+        primary = Color(0xFF2B62D9), primaryContainer = Color(0xFF2B62D9), onPrimaryContainer = Color.White, secondaryContainer = Color(0xFFDDE8FF), onSecondaryContainer = Color(0xFF12336F),
         background = Color(0xFFF7F8FB), surface = Color(0xFFF7F8FB), onSurface = Color(0xFF14181F), onSurfaceVariant = Color(0xFF5C6675),
     )
     MaterialTheme(scheme) { CompositionLocalProvider(LocalContentColor provides scheme.onSurface, content = content) }
@@ -263,7 +263,7 @@ private fun Home(a: MainActivity) {
             val last = recent.firstOrNull { it.second.resumeAt > 0 }
             if (last != null && picked.isEmpty() && query == null && folder == null && tab != 2) ExtendedFloatingActionButton(
                 onClick = { val l = all.filter { it.folderId == last.first.folderId }; a.play(l, l.indexOf(last.first)) },
-                icon = { Icon(painterResource(R.drawable.ic_play_arrow), null) }, text = { Text("이어보기") },
+                icon = { Icon(painterResource(R.drawable.ic_play_arrow), "이어보기") }, text = { Text("이어보기") },
             )
         },
     ) { pad ->

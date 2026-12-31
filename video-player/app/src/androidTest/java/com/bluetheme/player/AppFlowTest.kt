@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import org.junit.Assert.assertEquals
@@ -65,6 +66,8 @@ class AppFlowTest {
     }
 
     @Before fun setUp() {
+        // 영상은 화면이 늘 바뀌므로 '화면이 멈출 때까지' 기다리지 않게
+        Configurator.getInstance().waitForIdleTimeout = 0
         d.pressHome(); SystemClock.sleep(800)
         d.executeShellCommand("appops set $pkg MANAGE_EXTERNAL_STORAGE allow")
         ins.runOnMainSync { Store.forgetAll(); Store.speed = 1f; Store.holdSpeed = 2f; Store.leave = "pause"; Store.sort = "name"; Store.subOn = true; Store.grid = false }
@@ -112,10 +115,10 @@ class AppFlowTest {
         assertTrue("가로 영상은 가로로 돌아감", w > h)
         val p = pos
         d.click(w * 85 / 100, h / 2); SystemClock.sleep(80); d.click(w * 85 / 100, h / 2)
-        waitFor("두 번 눌러 10초 뒤로") { Playback.player!!.currentPosition >= p + 9500 }
+        waitFor("두 번 눌러 10초 뒤로", 3000) { Playback.player!!.currentPosition >= p + 9500 }
         val b = pos
         d.swipe(w * 3 / 10, h / 2, w * 6 / 10, h / 2, 40)
-        waitFor("끌어서 이동") { Playback.player!!.currentPosition > b + 8000 }
+        waitFor("끌어서 이동", 4000) { Playback.player!!.currentPosition > b + 8000 }
         val v = main { waitActivityNow()!!.brightness() }
         d.swipe(w / 4, h * 7 / 10, w / 4, h * 3 / 10, 30)
         waitFor("밝기 올리기") { waitActivityNow()!!.brightness() > v || v > 0.99f }
@@ -131,8 +134,8 @@ class AppFlowTest {
         waitFor("DTS 소리") { Playback.player!!.audioFormat != null && Playback.player!!.audioDecoderCounters?.let { it.ensureUpdated(); it.renderedOutputBufferCount > 5 } == true }
         ins.runOnMainSync { Playback.player!!.seekTo(12_000) }
         SystemClock.sleep(1500); val before = pos
-        d.pressBack(); find(By.text("이어보기")); SystemClock.sleep(800); shot("08-resume")
-        tap(By.text("이어보기"))
+        d.pressBack(); find(By.desc("이어보기")); SystemClock.sleep(800); shot("08-resume")
+        tap(By.desc("이어보기"))
         waitFor("보던 곳부터") { Playback.current?.title == "여행 10화" && Playback.player!!.isPlaying }
         assertTrue("이어진 곳 $pos / $before", pos in before - 1500..before + 4000)
     }

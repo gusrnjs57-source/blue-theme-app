@@ -15,6 +15,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import android.util.Log
 import android.util.Rational
 import android.view.PixelCopy
 import android.view.SurfaceView
@@ -200,9 +201,10 @@ class PlayerActivity : ComponentActivity() {
         if (subKey != v.key) manualRotation = false
         title = v.title
         error = null
-        videoSize = VideoSize.UNKNOWN
+        // 화면 크기가 같은 영상으로 넘어가면 크기를 다시 알려 주지 않으므로 지우지 않고 지금 값을 씀
+        player.videoSize.let { if (it.width > 0) videoSize = it }
+        if (Store.autoRotate && !manualRotation) fitOrientation()
         tracks = player.currentTracks
-        player.videoSize.let { if (it.width > 0 && subKey == null) videoSize = it }
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverrides()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
         subKey = v.key
@@ -412,9 +414,9 @@ class PlayerActivity : ComponentActivity() {
         val bmp = Bitmap.createBitmap(Math.round(s.width * s.pixelWidthHeightRatio), s.height, Bitmap.Config.ARGB_8888)
         val name = "${title}_${clock(player.currentPosition).replace(':', '-')}"
         PixelCopy.request(sv, bmp, { r ->
-            if (r != PixelCopy.SUCCESS) { toast("장면을 저장하지 못했어요"); return@request }
+            if (r != PixelCopy.SUCCESS) { Log.w("Player", "PixelCopy $r"); toast("장면을 저장하지 못했어요"); return@request }
             lifecycleScope.launch {
-                val ok = withContext(Dispatchers.IO) { runCatching { savePicture(bmp, name) }.isSuccess }
+                val ok = withContext(Dispatchers.IO) { runCatching { savePicture(bmp, name) }.onFailure { Log.w("Player", "장면 저장", it) }.isSuccess }
                 toast(if (ok) "갤러리의 '내 플레이어' 앨범에 저장했어요" else "장면을 저장하지 못했어요")
             }
         }, Handler(Looper.getMainLooper()))

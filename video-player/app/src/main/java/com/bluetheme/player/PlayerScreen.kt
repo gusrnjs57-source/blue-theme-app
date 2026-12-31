@@ -84,7 +84,7 @@ fun PlayerScreen(a: PlayerActivity) = AppTheme(dark = true) {
         val foldDp = with(density) { a.foldY.toDp() }
         val videoArea = if (flex) Modifier.fillMaxWidth().height(foldDp) else Modifier.fillMaxSize()
 
-        VideoSurface(a, videoArea, zoom, pan)
+        VideoSurface(a, videoArea, zoom, pan, controls && !locked && !flex)
 
         if (!a.inPip) {
             // 손짓: 두 번 누르기, 길게 누르기, 좌우·위아래로 끌기, 벌리기
@@ -275,7 +275,7 @@ private fun Modifier.safe() = windowInsetsPadding(WindowInsets.displayCutout.uni
 /** 영상과 자막을 그리는 곳 */
 @OptIn(UnstableApi::class)
 @Composable
-private fun VideoSurface(a: PlayerActivity, modifier: Modifier, zoom: Float, pan: Offset) {
+private fun VideoSurface(a: PlayerActivity, modifier: Modifier, zoom: Float, pan: Offset, controls: Boolean) {
     var frame by remember { mutableStateOf<AspectRatioFrameLayout?>(null) }
     var subs by remember { mutableStateOf<SubtitleView?>(null) }
     val size = a.videoSize
@@ -323,7 +323,9 @@ private fun VideoSurface(a: PlayerActivity, modifier: Modifier, zoom: Float, pan
                 // 세로로 볼 때는 화면 맨 아래 말고 영상 바로 밑에
                 val videoH = if (size.width > 0 && fit == "fit") w * size.height / (size.width * size.pixelWidthHeightRatio) else h.toFloat()
                 val gap = ((h - videoH) / 2 - 72 * dm.density).toInt()
-                setPadding(0, 0, 0, if (h > w && gap > 0) gap else 0)
+                // 단추가 떠 있는 동안은 그 위로
+                val floor = if (controls) (112 * dm.density).toInt() else 0
+                setPadding(0, 0, 0, maxOf(if (h > w) gap else 0, floor))
             }
         }
     }
