@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: video-player-test
@@ -18,6 +18,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
     defaults:
       run:
         working-directory: video-player
@@ -50,8 +52,12 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash video-player/scripts/run-app-test.sh
-      - uses: actions/upload-artifact@v4
+      # Actions 결과 저장소는 개발 환경에서 못 열어서 Releases에 올림
+      - name: 결과 올리기
         if: always()
-        with:
-          name: video-player-test
-          path: video-player/out
+        run: |
+          mkdir -p out && echo "${GITHUB_SHA}" > out/sha.txt
+          (cd out && zip -q -r ../result.zip .)
+          T=video-player-test
+          gh release view $T >/dev/null 2>&1 || gh release create $T --prerelease --title "동영상 플레이어 시험 결과" --notes "에뮬레이터 시험 결과" --target "$GITHUB_SHA"
+          gh release upload $T result.zip --clobber
