@@ -8,6 +8,9 @@ adb install -r -g app/build/outputs/apk/debug/app-debug.apk
 adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 # 전체 화면 안내창이 첫 터치를 가로채지 않게
 adb shell settings put secure immersive_mode_confirmations confirmed
+# 그래픽 칩 없이 그리므로 화면을 작게 해서 버벅임을 줄임
+adb shell wm size 720x1600
+adb shell wm density 280
 adb shell mkdir -p /sdcard/Movies
 adb push media/. /sdcard/Movies/
 adb shell content call --uri content://media --method scan_volume --arg external_primary

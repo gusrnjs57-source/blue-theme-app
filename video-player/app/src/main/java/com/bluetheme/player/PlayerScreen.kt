@@ -336,11 +336,15 @@ private fun VideoSurface(a: PlayerActivity, modifier: Modifier, zoom: Float, pan
     LaunchedEffect(track, subs) {
         val t = subs ?: return@LaunchedEffect
         if (track == null) return@LaunchedEffect
+        var shown: List<SubCue>? = null
         try {
             while (true) {
-                t.setCues(track.at(a.player.currentPosition - a.subOffset).map {
-                    Cue.Builder().setText(Html.fromHtml(it.text.replace("\n", "<br>"), Html.FROM_HTML_MODE_COMPACT)).build()
-                })
+                val now = track.at(a.player.currentPosition - a.subOffset)
+                // 바뀔 때만 다시 그림
+                if (now != shown) {
+                    shown = now
+                    t.setCues(now.map { Cue.Builder().setText(Html.fromHtml(it.text.replace("\n", "<br>"), Html.FROM_HTML_MODE_COMPACT)).build() })
+                }
                 delay(80)
             }
         } finally { t.setCues(emptyList()) }
