@@ -84,7 +84,7 @@ fun PlayerScreen(a: PlayerActivity) = AppTheme(dark = true) {
         val foldDp = with(density) { a.foldY.toDp() }
         val videoArea = if (flex) Modifier.fillMaxWidth().height(foldDp) else Modifier.fillMaxSize()
 
-        VideoSurface(a, videoArea, zoom, pan, controls && !locked && !flex)
+        VideoSurface(a, videoArea, zoom, pan, controls && !flex)
 
         if (!a.inPip) {
             // 손짓: 두 번 누르기, 길게 누르기, 좌우·위아래로 끌기, 벌리기

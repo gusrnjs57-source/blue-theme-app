@@ -51,7 +51,13 @@ class AppFlowTest {
 
     /** 단추가 숨어 있으면 가운데를 눌러 띄움 */
     private fun controls() {
-        if (!d.hasObject(By.desc("화면 잠금"))) { d.click(d.displayWidth / 2, d.displayHeight / 4); find(By.desc("화면 잠금")) }
+        // 화면이 돌아가는 중에 누른 것은 먹지 않을 수 있어 몇 번 해 봄
+        repeat(4) {
+            if (d.hasObject(By.desc("화면 잠금"))) return
+            d.click(d.displayWidth / 2, d.displayHeight / 4)
+            if (d.wait(Until.hasObject(By.desc("화면 잠금")), 2500)) return
+        }
+        throw AssertionError("재생 단추가 안 나타남")
     }
 
     private fun home() {
@@ -123,9 +129,9 @@ class AppFlowTest {
         d.swipe(w / 4, h * 7 / 10, w / 4, h * 3 / 10, 30)
         waitFor("밝기 올리기") { waitActivityNow()!!.brightness() > v || v > 0.99f }
         // 길게 누르는 동안 2배속, 떼면 원래대로
-        val t = Thread { d.swipe(w / 2, h / 3, w / 2, h / 3, 400) }.apply { start() }
+        val t = Thread { d.swipe(w / 2, h / 3, w / 2, h / 3, 1200) }.apply { start() }
         waitFor("길게 눌러 2배속", 4000) { Playback.player!!.playbackParameters.speed == 2f }
-        shot("07-hold"); t.join()
+        SystemClock.sleep(300); shot("07-hold"); t.join()
         waitFor("떼면 1배속") { Playback.player!!.playbackParameters.speed == 1f }
     }
 
