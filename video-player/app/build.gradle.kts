@@ -29,8 +29,8 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            ndk { abiFilters += "arm64-v8a" }
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            ndk { abiFilters += (System.getenv("PLAYER_ABI") ?: "arm64-v8a") } // 에뮬레이터 시험은 x86_64
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }

@@ -14,4 +14,19 @@ adb logcat -c
 timeout 900 adb shell am instrument -w $P.test/androidx.test.runner.AndroidJUnitRunner | tee out/result.txt
 adb logcat -d -v time > out/logcat.txt
 adb pull /sdcard/Android/data/$P/files/shots out/shots
-grep -q '^OK (' out/result.txt
+grep -q '^OK (' out/result.txt; FLOW=$?
+
+# 실제로 나눠 줄 배포판(코드 줄인 것)도 켜서 DTS 소리 영상을 틀어 봄
+adb uninstall $P.test; adb uninstall $P
+adb install -g app/build/outputs/apk/release/app-release.apk
+adb logcat -c
+ID=$(adb shell "content query --uri content://media/external/video/media --projection _id:mime_type" | grep matroska | head -1 | sed 's/.*_id=\([0-9]*\).*/\1/')
+adb shell am start -W -a android.intent.action.VIEW -t video/x-matroska -d "content://media/external/video/media/$ID" $P/.PlayerActivity
+sleep 8
+adb exec-out screencap -p > out/shots/20-release.png
+adb logcat -d -v time > out/logcat-release.txt
+adb shell dumpsys media_session | grep -A12 "$P" > out/release-session.txt
+adb shell dumpsys media.audio_flinger > out/release-audio.txt
+if grep -q 'FATAL EXCEPTION' out/logcat-release.txt || ! grep -q 'state=PLAYING' out/release-session.txt; then echo '배포판 실패' | tee -a out/result.txt; exit 1; fi
+echo "배포판 재생됨 (영상 $ID)" | tee -a out/result.txt
+exit $FLOW
