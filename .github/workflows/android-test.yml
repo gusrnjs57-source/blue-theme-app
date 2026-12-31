@@ -5,7 +5,7 @@ name: 앱 자동 시험 (에뮬레이터)
 on:
   push:
     branches: ['claude/**']
-    paths-ignore: ['**.md']
+    paths-ignore: ['**.md', 'video-player/**', '.github/workflows/video-player-test.yml', '.github/workflows/android.yml']
   workflow_dispatch:
 
 permissions:
