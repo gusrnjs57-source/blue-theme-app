@@ -88,7 +88,7 @@ fun PlayerScreen(a: PlayerActivity) = AppTheme(dark = true) {
 
         if (!a.inPip) {
             // 손짓: 두 번 누르기, 길게 누르기, 좌우·위아래로 끌기, 벌리기
-            Box(Modifier.fillMaxSize().pointerInput(locked) {
+            Box(Modifier.fillMaxSize().pointerInput(locked, flex) {
                 var lastTap = 0L
                 var lastX = 0f
                 var hideHint: Job? = null
@@ -115,14 +115,15 @@ fun PlayerScreen(a: PlayerActivity) = AppTheme(dark = true) {
                     // 가장자리에서 시작한 것은 휴대폰의 뒤로가기·알림창 손짓일 수 있음
                     val atEdge = down.position.x < edge || down.position.x > w - edge || down.position.y < edge || down.position.y > h - edge
                     var normalSpeed = 1f
+                    // 화면이 버벅여 늦게 전해져도 짧은 터치를 길게 누른 것으로 보지 않게, 시각은 터치가 일어난 때로 셈
                     val until = down.uptimeMillis + 450
+                    var upAt = down.uptimeMillis
                     try {
                         while (true) {
                             val e = if (mode == Drag.NONE) {
-                                val left = until - (android.os.SystemClock.uptimeMillis())
+                                val left = until - android.os.SystemClock.uptimeMillis()
                                 try {
-                                    if (left <= 0) throw PointerEventTimeoutCancellationException(0)
-                                    withTimeout(left) { awaitPointerEvent() }
+                                    withTimeout(left.coerceAtLeast(80)) { awaitPointerEvent() }
                                 } catch (_: PointerEventTimeoutCancellationException) {
                                     if (a.player.isPlaying) {
                                         mode = Drag.HOLD
@@ -134,7 +135,7 @@ fun PlayerScreen(a: PlayerActivity) = AppTheme(dark = true) {
                                 }
                             } else awaitPointerEvent()
                             val pressed = e.changes.filter { it.pressed }
-                            if (pressed.isEmpty()) break
+                            if (pressed.isEmpty()) { upAt = e.changes.first().uptimeMillis; break }
                             if (pressed.size >= 2 && (mode == Drag.NONE || mode == Drag.ZOOM)) {
                                 mode = Drag.ZOOM
                                 val z = (zoom * e.calculateZoom()).coerceIn(1f, 5f)
@@ -184,10 +185,11 @@ fun PlayerScreen(a: PlayerActivity) = AppTheme(dark = true) {
                         if (mode == Drag.SEEK) { a.seek(target); scrub = null }
                         if (mode != Drag.NONE && mode != Drag.ZOOM) { hideHint?.cancel(); hint = null }
                     }
-                    if (mode != Drag.NONE || moved.getDistance() > viewConfiguration.touchSlop * 1.3f) return@awaitEachGesture
-                    val now = android.os.SystemClock.uptimeMillis()
+                    val short = upAt - down.uptimeMillis <= 450
+                    if ((mode != Drag.NONE && !(mode == Drag.HOLD && short)) || moved.getDistance() > viewConfiguration.touchSlop * 1.3f) return@awaitEachGesture
+                    if (!short) return@awaitEachGesture
+                    val now = down.uptimeMillis
                     val x = down.position.x
-                    if (now - down.uptimeMillis > 450) return@awaitEachGesture
                     val side = if (x < w * 0.35f) -1 else if (x > w * 0.65f) 1 else 0
                     if (now - lastTap < 320 && abs(x - lastX) < w * 0.25f) {
                         tapJob?.cancel()

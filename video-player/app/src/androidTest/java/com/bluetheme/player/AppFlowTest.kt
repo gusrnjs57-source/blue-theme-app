@@ -153,7 +153,7 @@ class AppFlowTest {
         shot("09-locked"); tap(By.text("잠금 풀기"))
         ins.runOnMainSync { Playback.player!!.seekTo(5000); Playback.loopA = 5000; Playback.loopB = 7000 }
         SystemClock.sleep(5000); assertTrue("구간 반복 $pos", pos in 4500..7600)
-        controls(); tap(By.desc("더보기")); SystemClock.sleep(500); shot("10-more"); d.pressBack()
+        ins.runOnMainSync { Playback.player!!.pause() }; controls(); tap(By.desc("더보기")); SystemClock.sleep(500); shot("10-more"); d.pressBack()
         controls(); tap(By.desc("다음 동영상"))
         waitFor("다음 동영상") { Playback.current?.title == "여행 10화" }
     }
