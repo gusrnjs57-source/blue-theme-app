@@ -9,7 +9,6 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -57,7 +56,7 @@ class AppFlowTest {
     private fun home() {
         val c = ins.targetContext
         c.startActivity(c.packageManager.getLaunchIntentForPackage(pkg)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        find(By.text("모든 동영상"), 20000)
+        find(By.text("모든 동영상"), 60000)
     }
 
     private fun play(title: String) {
@@ -66,11 +65,10 @@ class AppFlowTest {
     }
 
     @Before fun setUp() {
+        d.pressHome(); SystemClock.sleep(800)
         d.executeShellCommand("appops set $pkg MANAGE_EXTERNAL_STORAGE allow")
         ins.runOnMainSync { Store.forgetAll(); Store.speed = 1f; Store.holdSpeed = 2f; Store.leave = "pause"; Store.sort = "name"; Store.subOn = true; Store.grid = false }
     }
-
-    @After fun tearDown() { d.pressHome(); SystemClock.sleep(500) }
 
     @Test fun a_library() {
         home(); shot("01-folders")

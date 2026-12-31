@@ -6,6 +6,8 @@ P=com.bluetheme.player
 mkdir -p out
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk
 adb install -r -g app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+# 전체 화면 안내창이 첫 터치를 가로채지 않게
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell mkdir -p /sdcard/Movies
 adb push media/. /sdcard/Movies/
 adb shell content call --uri content://media --method scan_volume --arg external_primary
